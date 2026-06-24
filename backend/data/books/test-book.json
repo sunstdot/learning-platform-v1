@@ -1,0 +1,83 @@
+{
+  "book_id": "test-book",
+  "title": "Test Book",
+  "chunks": [
+    {
+      "id": "chunk_001",
+      "heading": "Chapter 1: Getting Started",
+      "level": 1,
+      "chapter_path": [],
+      "content": "This chapter covers how to set up your environment.",
+      "content_type": "concept"
+    },
+    {
+      "id": "chunk_002",
+      "heading": "1.1 Installation",
+      "level": 2,
+      "chapter_path": [
+        "Chapter 1: Getting Started"
+      ],
+      "content": "Run the following commands to install:\n\n```bash\npip install torch\n```\n\nMake sure Python 3.8+ is installed.",
+      "content_type": "concept"
+    },
+    {
+      "id": "chunk_003",
+      "heading": "1.2 What is PyTorch",
+      "level": 2,
+      "chapter_path": [
+        "Chapter 1: Getting Started"
+      ],
+      "content": "PyTorch is a deep learning framework. It provides tensor computation with GPU acceleration.",
+      "content_type": "concept"
+    },
+    {
+      "id": "chunk_004",
+      "heading": "1.2.1 Core Components",
+      "level": 3,
+      "chapter_path": [
+        "Chapter 1: Getting Started",
+        "1.2 What is PyTorch"
+      ],
+      "content": "PyTorch has three core components:\n- Tensor library\n- Autograd\n- Neural network module",
+      "content_type": "concept"
+    },
+    {
+      "id": "chunk_005",
+      "heading": "1.3 Common Issues",
+      "level": 2,
+      "chapter_path": [
+        "Chapter 1: Getting Started"
+      ],
+      "content": "If you encounter cuda not available error, check your GPU driver.",
+      "content_type": "concept"
+    },
+    {
+      "id": "chunk_006",
+      "heading": "Chapter 2: Tensors",
+      "level": 1,
+      "chapter_path": [],
+      "content": "",
+      "content_type": "concept"
+    },
+    {
+      "id": "chunk_007",
+      "heading": "2.1 Creating Tensors",
+      "level": 2,
+      "chapter_path": [
+        "Chapter 2: Tensors"
+      ],
+      "content": "Here is how to create tensors:\n\n```python\nimport torch\nx = torch.tensor([1, 2, 3])\n```",
+      "content_type": "concept"
+    },
+    {
+      "id": "chunk_008",
+      "heading": "2.2 Tensor Operations",
+      "level": 2,
+      "chapter_path": [
+        "Chapter 2: Tensors"
+      ],
+      "content": "You can reshape, slice and perform math on tensors.",
+      "content_type": "concept"
+    }
+  ]
+}
