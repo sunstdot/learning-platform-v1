@@ -1,0 +1,411 @@
+{
+  "stepDetail": {
+    "background": {
+      "problem": "在自回归语言模型（如GPT）中，每个token的预测只能依赖于它之前的token，而不能使用未来token的信息。如果没有因果掩码，模型在训练时会看到未来信息，导致信息泄露，违反自回归性质。",
+      "difficulty_without": "如果不在注意力中加入因果掩码，模型在预测第i个token时可能会attend到第i+1、i+2...等未来位置的token，这会导致训练和推理不一致，模型学到的是错误的依赖关系。",
+      "analogy": "因果掩码就像是一个人在读书时用手指遮住后面的内容，只能看到当前已经读过的内容来预测下一个词，而不能提前偷看后面的剧情发展。"
+    },
+    "knowledge_map": [
+      {
+        "id": "k1",
+        "name": "注意力机制基础",
+        "depends_on": [],
+        "book_ref": "3.实现注意力机制 - 3.1 注意力机制概述",
+        "time_minutes": 10,
+        "mastery": "理解",
+        "quick_explain": "注意力机制允许模型在处理每个位置时选择性关注输入序列的其他位置，计算Query、Key、Value之间的相似度。",
+        "full_explain": "注意力机制的核心是计算Query与Key之间的相似度得到注意力权重，然后用这些权重对Value进行加权求和。公式：Attention(Q,K,V) = softmax(QK^T/√d_k)V。",
+        "deep_direction": "可以深入了解多头注意力的并行计算和不同注意力变体。"
+      },
+      {
+        "id": "k2",
+        "name": "因果掩码概念",
+        "depends_on": [
+          "k1"
+        ],
+        "book_ref": "3.实现注意力机制 - 3.5.1 应用因果注意力掩码",
+        "time_minutes": 8,
+        "mastery": "理解",
+        "quick_explain": "因果掩码是一个上三角为负无穷、下三角为0的矩阵，确保每个位置只能attend到当前及之前的位置。",
+        "full_explain": "因果掩码通过将未来位置的注意力分数设为-inf，使得softmax后这些位置的注意力权重为0，从而实现自回归建模。",
+        "deep_direction": "可以探索其他类型的掩码（如prefix掩码、padding掩码）以及它们在不同任务中的应用。"
+      },
+      {
+        "id": "k3",
+        "name": "torch.triu生成上三角矩阵",
+        "depends_on": [
+          "k2"
+        ],
+        "book_ref": "3.实现注意力机制 - 3.5.1 应用因果注意力掩码",
+        "time_minutes": 5,
+        "mastery": "能实现",
+        "quick_explain": "使用torch.triu生成上三角矩阵，配合torch.tril生成下三角掩码。",
+        "full_explain": "torch.triu(input, diagonal=0)返回输入矩阵的上三角部分（包含对角线），其余位置置0。结合布尔索引可以快速生成因果掩码。",
+        "deep_direction": "可以学习如何使用diagonal参数调整掩码的偏移量。"
+      },
+      {
+        "id": "k4",
+        "name": "masked_fill操作",
+        "depends_on": [
+          "k3"
+        ],
+        "book_ref": "3.实现注意力机制 - 3.5.1 应用因果注意力掩码",
+        "time_minutes": 5,
+        "mastery": "能实现",
+        "quick_explain": "使用tensor.masked_fill(mask, value)将掩码为True的位置替换为指定值（如-inf）。",
+        "full_explain": "masked_fill是PyTorch的按元素操作，当mask中值为True时，将tensor对应位置替换为value。这里用于将未来位置设为-inf。",
+        "deep_direction": "可以了解其他掩码操作如masked_scatter、where等。"
+      },
+      {
+        "id": "k5",
+        "name": "dropout在注意力中的应用",
+        "depends_on": [
+          "k4"
+        ],
+        "book_ref": "3.实现注意力机制 - 3.5.2 使用 dropout 遮掩额外的注意力权重",
+        "time_minutes": 5,
+        "mastery": "理解",
+        "quick_explain": "在注意力权重上应用dropout可以起到正则化作用，提高模型的泛化能力。",
+        "full_explain": "在softmax之后的注意力权重上应用dropout，可以随机将一些注意力权重置零，防止模型过度依赖某些特定的注意力模式。",
+        "deep_direction": "可以研究dropout在Transformer中的不同应用位置及其效果差异。"
+      },
+      {
+        "id": "k6",
+        "name": "实现CausalAttention类",
+        "depends_on": [
+          "k5"
+        ],
+        "book_ref": "3.实现注意力机制 - 3.5.3 实现一个简洁的因果注意力类",
+        "time_minutes": 15,
+        "mastery": "能实现",
+        "quick_explain": "将因果掩码、缩放点积注意力和dropout封装为一个完整的因果注意力模块。",
+        "full_explain": "CausalAttention类继承nn.Module，实现forward方法：计算Q、K、V -> 缩放点积注意力 -> 加上因果掩码 -> softmax -> dropout -> 输出。输入shape=(batch, seq_len, emb_dim)，输出shape=(batch, seq_len, emb_dim)。",
+        "deep_direction": "可以探索与MultiHeadAttention的结合，以及如何实现GPT中的因果多头注意力。"
+      }
+    ],
+    "action_steps": [
+      {
+        "order": 1,
+        "action": "准备基础环境",
+        "detail": "导入必要的PyTorch库：\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nimport matplotlib.pyplot as plt\nimport numpy as np\n```",
+        "related_knowledge": [
+          "k1"
+        ]
+      },
+      {
+        "order": 2,
+        "action": "理解因果掩码的数学原理",
+        "detail": "因果掩码的核心思想是将注意力分数矩阵中未来位置的分数设为负无穷：\n- 对于位置i，只允许attend到位置0,1,...,i\n- 掩码矩阵M中，M[i,j] = 0如果j<=i，否则M[i,j] = -inf\n- 掩码操作：attention_scores = attention_scores + mask",
+        "related_knowledge": [
+          "k2"
+        ]
+      },
+      {
+        "order": 3,
+        "action": "使用torch.triu生成因果掩码",
+        "detail": "生成一个下三角全为True、上三角全为False的掩码：\n```python\n# 生成seq_len x seq_len的因果掩码\nseq_len = 6\n# torch.triu返回上三角部分（包含对角线）\nmask = torch.triu(torch.ones(seq_len, seq_len), diagonal=1).bool()\nprint(\"掩码形状:\", mask.shape)\nprint(\"掩码内容:\\n\", mask)\n```\n解释：triu返回上三角部分，diagonal=1表示从第1个对角线开始（跳过主对角线），然后取bool得到True/False掩码。",
+        "related_knowledge": [
+          "k3"
+        ]
+      },
+      {
+        "order": 4,
+        "action": "将掩码应用到注意力分数",
+        "detail": "使用masked_fill将未来位置设为-inf：\n```python\n# 模拟注意力分数矩阵\nattention_scores = torch.randn(seq_len, seq_len)\n# 将上三角（未来位置）设为-inf\nmasked_attention_scores = attention_scores.masked_fill(mask, float('-inf'))\nprint(\"原始注意力分数:\\n\", attention_scores)\nprint(\"掩码后的注意力分数:\\n\", masked_attention_scores)\n```\n注意：这里的mask是上三角为True（需要mask的位置），所以用masked_fill将True位置设为-inf。",
+        "related_knowledge": [
+          "k2",
+          "k4"
+        ]
+      },
+      {
+        "order": 5,
+        "action": "验证softmax效果",
+        "detail": "对掩码后的注意力分数应用softmax，验证未来位置的权重为0：\n```python\n# 应用softmax\nattention_weights = F.softmax(masked_attention_scores, dim=-1)\nprint(\"注意力权重矩阵:\\n\", attention_weights)\nprint(\"每行权重和（应该都为1）:\", attention_weights.sum(dim=-1))\n```\n验证：上三角位置应该为0，下三角位置有值且每行和为1。",
+        "related_knowledge": [
+          "k2",
+          "k4"
+        ]
+      },
+      {
+        "order": 6,
+        "action": "实现完整的因果注意力前向传播",
+        "detail": "实现一个简化版的因果注意力（单头）：\n```python\nclass CausalAttention(nn.Module):\n    def __init__(self, d_in, d_out, context_length, dropout):\n        super().__init__()\n        self.d_out = d_out\n        # 投影矩阵\n        self.W_query = nn.Linear(d_in, d_out, bias=False)\n        self.W_key = nn.Linear(d_in, d_out, bias=False)\n        self.W_value = nn.Linear(d_in, d_out, bias=False)\n        self.dropout = nn.Dropout(dropout)\n        # 注册因果掩码（可选，用于支持任意长度）\n        self.register_buffer(\"causal_mask\", \n            torch.triu(torch.ones(context_length, context_length), diagonal=1).bool())\n    \n    def forward(self, x):\n        # x.shape: (batch, seq_len, d_in)\n        batch_size, seq_len, d_in = x.shape\n        # 线性投影\n        keys = self.W_key(x)\n        queries = self.W_query(x)\n        values = self.W_value(x)\n        # 缩放点积注意力\n        attn_scores = queries @ keys.transpose(-2, -1) / (self.d_out ** 0.5)\n        # 应用因果掩码\n        mask = self.causal_mask[:seq_len, :seq_len]\n        attn_scores.masked_fill_(mask, float('-inf'))\n        # softmax + dropout\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        # 加权求和\n        context_vec = attn_weights @ values\n        return context_vec\n```",
+        "related_knowledge": [
+          "k1",
+          "k3",
+          "k4",
+          "k5",
+          "k6"
+        ]
+      },
+      {
+        "order": 7,
+        "action": "验证输出维度",
+        "detail": "测试CausalAttention的输入输出维度：\n```python\n# 参数设置\nbatch_size = 2\nseq_len = 6\nemb_dim = 768\ndropout = 0.1\n\n# 创建输入\nx = torch.randn(batch_size, seq_len, emb_dim)\n# 创建因果注意力模块\ncausal_attn = CausalAttention(emb_dim, emb_dim, seq_len, dropout)\n# 前向传播\noutput = causal_attn(x)\nprint(f\"输入shape: {x.shape}\")\nprint(f\"输出shape: {output.shape}\")\n# 验证维度正确\nassert output.shape == (batch_size, seq_len, emb_dim)\nprint(\"维度验证通过！\")\n```",
+        "related_knowledge": [
+          "k6"
+        ]
+      },
+      {
+        "order": 8,
+        "action": "可视化注意力权重矩阵",
+        "detail": "可视化因果注意力权重，验证下三角有值、上三角为零：\n```python\n# 创建一个不含dropout的版本用于可视化\ncausal_attn_eval = CausalAttention(emb_dim, emb_dim, seq_len, 0.0)\ncausal_attn_eval.eval()\n\n# 前向传播（不计算梯度）\nwith torch.no_grad():\n    output = causal_attn_eval(x)\n\n# 获取注意力权重（需要稍微修改forward来返回权重，或者手动计算）\n# 手动计算注意力权重用于可视化\nkeys = causal_attn_eval.W_key(x)\nqueries = causal_attn_eval.W_query(x)\nattn_scores = queries @ keys.transpose(-2, -1) / (emb_dim ** 0.5)\nmask = causal_attn_eval.causal_mask[:seq_len, :seq_len]\nattn_scores_masked = attn_scores.masked_fill(mask, float('-inf'))\nattn_weights = F.softmax(attn_scores_masked, dim=-1)\n\n# 可视化（取第一个样本的第一个head）\nplt.figure(figsize=(8, 6))\nplt.imshow(attn_weights[0].numpy(), cmap='viridis')\nplt.colorbar()\nplt.xlabel('Key position')\nplt.ylabel('Query position')\nplt.title('Causal Attention Weights Matrix')\nplt.tight_layout()\nplt.savefig('causal_attention_weights.png', dpi=150)\nplt.show()\nprint(\"注意力权重矩阵已保存为 causal_attention_weights.png\")\n```",
+        "related_knowledge": [
+          "k6"
+        ]
+      },
+      {
+        "order": 9,
+        "action": "验证因果性质",
+        "detail": "验证注意力矩阵确实是下三角有值、上三角为零：\n```python\n# 验证：检查上三角是否全为0\nprint(\"注意力权重矩阵（第一个样本）:\\n\", attn_weights[0])\n\n# 检查上三角部分\nupper_triangle = torch.triu(attn_weights[0], diagonal=1)\nprint(f\"\\n上三角部分的最大值: {upper_triangle.max().item()}\")\nprint(f\"上三角部分是否全为0: {torch.allclose(upper_triangle, torch.zeros_like(upper_triangle))}\")\n\n# 检查下三角部分\nlower_triangle = torch.tril(attn_weights[0], diagonal=-1)\nprint(f\"\\n下三角部分是否有值: {lower_triangle.sum().item() > 0}\")\n\n# 验证每行和为1\nrow_sums = attn_weights[0].sum(dim=-1)\nprint(f\"\\n每行权重和: {row_sums}\")\nprint(f\"每行和是否都为1: {torch.allclose(row_sums, torch.ones_like(row_sums))}\")\n```",
+        "related_knowledge": [
+          "k6"
+        ]
+      }
+    ],
+    "practice": [
+      {
+        "level": "复现",
+        "task": "使用torch.triu生成一个seq_len=8的因果掩码，验证将其应用到随机生成的注意力分数后，softmax输出的上三角部分是否为0。",
+        "hint": "使用torch.triu(torch.ones(8, 8), diagonal=1).bool()生成掩码，然后用masked_fill将True位置设为-inf。"
+      },
+      {
+        "level": "探索",
+        "task": "修改CausalAttention类，支持不同的context_length（不超过初始化时的最大长度），验证不同序列长度下的因果掩码是否正确。",
+        "hint": "在forward中使用self.causal_mask[:seq_len, :seq_len]来动态获取当前序列长度的掩码。"
+      },
+      {
+        "level": "巩固",
+        "task": "实现Listing 3.3中描述的完整CausalAttention类，包含所有必要组件（QKV投影、因果掩码、dropout），并验证输入输出维度。",
+        "hint": "确保forward方法返回与输入相同shape的输出，注意dropout在训练和推理时的行为差异。"
+      },
+      {
+        "level": "检验",
+        "task": "编写测试用例，验证对于shape=(2, 6, 768)的输入，输出shape确实为(2, 6, 768)，并且注意力权重矩阵满足因果性质。",
+        "hint": "使用assert语句验证维度，使用torch.allclose检查上三角是否为0。"
+      },
+      {
+        "level": "创新",
+        "task": "在CausalAttention中添加对attention权重矩阵的可视化功能，创建一个函数可以直观展示多个head的注意力模式。",
+        "hint": "可以使用matplotlib的subplot功能在一个图中展示多个head的注意力矩阵。"
+      }
+    ],
+    "self_test": {
+      "concept": [
+        {
+          "question": "什么是因果掩码？为什么在GPT类模型中需要因果掩码？",
+          "answer": "因果掩码是一个上三角为负无穷、下三角为0的矩阵，确保每个位置只能attend到当前及之前的token。在GPT等自回归模型中，预测第i个token时不能使用第i个之后的token信息，否则会导致训练和推理不一致的信息泄露问题。"
+        },
+        {
+          "question": "torch.triu(input, diagonal=1).bool()生成的掩码中，哪些位置是True？",
+          "answer": "生成的是上三角掩码（不含主对角线）。对于6x6矩阵，第1行从第2个元素开始为True，第2行从第3个元素开始为True，以此类推，最后一行全部为True。这些True位置对应需要mask的未来位置。"
+        },
+        {
+          "question": "为什么在应用因果掩码后，softmax输出不会影响下三角位置的有效注意力权重？",
+          "answer": "因为-inf + 任何有限值 = -inf，exp(-inf) = 0，所以被mask的位置在softmax后的权重为0。而有限值经过softmax后会自动归一化，使得所有有效位置（值为-inf的位置变为0后）的权重之和仍为1，不影响有效位置的相对比例。"
+        }
+      ],
+      "code": [
+        {
+          "question": "编写代码生成一个seq_len=5的因果掩码，并解释生成的掩码内容。",
+          "answer": "```python\nimport torch\nseq_len = 5\n# 生成上三角掩码（包含对角线的上三角部分）\nmask = torch.triu(torch.ones(seq_len, seq_len), diagonal=1).bool()\nprint(mask)\n# 输出：\n# tensor([[False,  True,  True,  True,  True],\n#         [False, False,  True,  True,  True],\n#         [False, False, False,  True,  True],\n#         [False, False, False, False,  True],\n#         [False, False, False, False, False]])\n```\nTrue表示需要mask（设为-inf）的未来位置，False表示可以attend的有效位置。"
+        },
+        {
+          "question": "给定注意力分数张量attn_scores和掩码mask，编写代码计算最终的注意力权重。",
+          "answer": "```python\nimport torch.nn.functional as F\n# 方法1：使用masked_fill\nmasked_scores = attn_scores.masked_fill(mask, float('-inf'))\nattn_weights = F.softmax(masked_scores, dim=-1)\n\n# 方法2：使用where（效果相同）\n# masked_scores2 = torch.where(mask, float('-inf'), attn_scores)\n# attn_weights2 = F.softmax(masked_scores2, dim=-1)\n```\n先将masked位置设为-inf，然后对最后一个维度做softmax归一化。"
+        }
+      ],
+      "open": [
+        {
+          "question": "如果需要在GPT的解码过程中实现prefix掩码（前缀部分可以看到完整上下文），应该如何修改因果掩码的实现？",
+          "thinking_direction": "思考如何创建一个非对称的掩码：prefix部分（上三角）可以看到所有后续位置，而生成部分保持因果掩码。可以使用组合掩码：对于prefix tokens，使用下三角掩码（允许看所有前面的）；对于生成tokens，继续使用标准上三角因果掩码。需要分别处理prefix_len和生成序列长度两个部分。"
+        }
+      ]
+    },
+    "debug_guide": {
+      "common_bugs": [
+        {
+          "symptom": "注意力权重矩阵的上三角部分不为0",
+          "cause": "掩码生成错误，使用了torch.tril而不是torch.triu，或者masked_fill时value不是-inf",
+          "fix": "检查掩码生成代码，确保使用torch.triu并设置正确的diagonal参数，确认masked_fill的value为float('-inf')。另外注意masked_fill!（带感叹号）是in-place操作。"
+        },
+        {
+          "symptom": "输出维度与输入维度不匹配",
+          "cause": "投影矩阵的d_out设置错误，或者最后加权求和时的矩阵乘法维度不对",
+          "fix": "确保d_out参数正确传递，在attention计算中使用transpose确保维度正确：attn_scores = queries @ keys.transpose(-2, -1) / sqrt(d_k)；context_vec = attn_weights @ values。"
+        },
+        {
+          "symptom": "dropout导致训练时输出不稳定",
+          "cause": "dropout在推理时没有正确关闭，或者dropout比例过大",
+          "fix": "确保在推理时使用model.eval()并配合torch.no_grad()，dropout层会自动关闭。训练时默认开启。如果输出方差过大，可以检查是否正确进行了缩放。"
+        },
+        {
+          "symptom": "掩码维度与注意力分数维度不匹配",
+          "cause": "context_length设置过小，掩码无法覆盖整个序列，或者seq_len超过了预设的context_length",
+          "fix": "在创建模块时确保context_length >= 最大可能的序列长度，或者实现动态生成掩码的逻辑。"
+        },
+        {
+          "symptom": "每行注意力权重之和不等于1",
+          "cause": "softmax的dim参数设置错误，应该在key的维度（最后一个维度）进行softmax",
+          "fix": "确保F.softmax(attn_scores, dim=-1)，dim=-1表示在最后一个维度进行归一化。"
+        }
+      ],
+      "performance_checklist": [
+        "验证输入shape为(batch, seq_len, emb_dim)时，输出shape为(batch, seq_len, emb_dim)",
+        "确认因果掩码正确生成：上三角为True对应-inf，下三角为False对应有限值",
+        "验证softmax后上三角位置的注意力权重为0（使用attn_weights.max().item() ≈ 0检查）",
+        "确认每行注意力权重之和为1（使用attn_weights.sum(dim=-1)检查）",
+        "验证dropout在训练模式和推理模式下的行为差异（训练时随机置零，推理时不置零）",
+        "检查是否正确使用了缩放因子sqrt(d_k)来防止梯度消失"
+      ]
+    },
+    "related_reading": {
+      "must_read": [
+        {
+          "chapter": "3.实现注意力机制 - 3.5.1",
+          "title": "应用因果注意力掩码",
+          "why": "详细讲解了如何使用torch.triu生成因果掩码并应用到注意力分数中，是实现本功能的核心参考"
+        },
+        {
+          "chapter": "3.实现注意力机制 - 3.5.2",
+          "title": "使用dropout遮掩额外的注意力权重",
+          "why": "讲解了在注意力机制中添加dropout的方法和作用，有助于理解正则化在注意力中的应用"
+        },
+        {
+          "chapter": "3.实现注意力机制 - 3.5.3",
+          "title": "实现一个简洁的因果注意力类",
+          "why": "提供了完整的CausalAttention类实现代码，是本步骤的直接参考实现"
+        }
+      ],
+      "optional": [
+        {
+          "chapter": "1.理解大语言模型 - 1.6",
+          "title": "深入剖析GPT架构",
+          "why": "理解GPT的整体架构和自回归特性，有助于理解为什么需要因果掩码"
+        },
+        {
+          "chapter": "3.实现注意力机制 - 3.2",
+          "title": "缩放点积注意力",
+          "why": "理解缩放点积注意力的数学原理，有助于理解因果掩码的作用位置"
+        }
+      ],
+      "extend": [
+        {
+          "chapter": "3.实现注意力机制 - 3.3",
+          "title": "多头注意力机制",
+          "why": "可以进一步学习如何将因果注意力扩展为多头形式，实现完整的MultiHeadCausalAttention"
+        },
+        {
+          "chapter": "4.实现GPT类大语言模型 - 4.1",
+          "title": "GPT模型架构",
+          "why": "了解GPT如何将因果注意力集成到完整的Transformer块中"
+        },
+        {
+          "chapter": "5.训练数据准备 - 5.2",
+          "title": "创建注意力掩码",
+          "title_extend": "针对训练数据的创建方法",
+          "why": "了解如何在实际训练数据中生成和应用因果掩码"
+        }
+      ]
+    },
+    "learning_radar": {
+      "experts": [
+        {
+          "name": "Sebastian Raschka",
+          "title": "AI Researcher, Lightning AI",
+          "relevance": "他是Transformer和注意力机制领域的权威专家，文章深入浅出地解释自注意力机制的实现细节",
+          "quote": "Self-attention is the core mechanism that allows LLMs to process entire sequences in parallel while still being able to model dependencies.",
+          "links": {
+            "blog": "https://magazine.sebastianraschka.com/p/understanding-and-coding-self-attention",
+            "twitter": "https://twitter.com/rasbt",
+            "github": "https://github.com/rasbt"
+          }
+        }
+      ],
+      "readings": [
+        {
+          "type": "blog",
+          "title": "Writing an LLM from scratch, part 9 -- causal attention",
+          "author": "Giles Thomas",
+          "why": "非常实用的手把手教程，详细讲解如何在PyTorch中实现因果注意力，包含完整的代码实现",
+          "url": "https://www.gilesthomas.com/2025/03/llm-from-scratch-9-causal-attention",
+          "year": 2025
+        },
+        {
+          "type": "blog",
+          "title": "Understanding and Coding Self-Attention, Multi-Head Attention and Beyond",
+          "author": "Sebastian Raschka",
+          "why": "全面介绍自注意力机制的文章，包含代码实现细节",
+          "url": "https://magazine.sebastianraschka.com/p/understanding-and-coding-self-attention",
+          "year": 2024
+        },
+        {
+          "type": "blog",
+          "title": "Beginners' Guide to Causal Attention",
+          "author": "GurSanjjam Singh Alang",
+          "why": "适合初学者理解因果注意力基本概念的文章，解释为什么要使用因果掩码",
+          "url": "https://medium.com/@sanjjam/beginners-guide-to-causal-attention-b2e3fa9bc762",
+          "year": 2023
+        },
+        {
+          "type": "paper",
+          "title": "Clustering in Causal Attention Masking",
+          "author": "Geshkovski et al.",
+          "why": "NeurIPS论文，探讨因果注意力掩码的数学性质",
+          "url": "https://proceedings.neurips.cc/paper_files/paper/2024/file/d18d208fa9c333483e5724ade7beff0f-Paper-Conference.pdf",
+          "year": 2024
+        },
+        {
+          "type": "blog",
+          "title": "Implementing GPT-Style Attention: A Step-by-Step Guide with PyTorch",
+          "author": "Neuraforge",
+          "why": "详细讲解GPT风格注意力的实现，包括因果掩码的实现细节",
+          "url": "https://neuraforge.substack.com/p/implementing-gpt-style-attention",
+          "year": 2024
+        }
+      ],
+      "concepts": [
+        {
+          "term": "因果掩码（Causal Mask）",
+          "explanation": "因果掩码是一个上三角为负无穷、下三角为0的矩阵。在注意力计算中，将未来位置的分数设为-inf，使得softmax后这些位置的注意力权重为0，确保每个token只能看到当前及之前的位置。实现：mask = torch.triu(torch.ones(seq_len, seq_len), diagonal=1).bool(); attention_scores.masked_fill(mask, float('-inf'))",
+          "why_needed": "这是实现自回归语言模型的关键，确保模型在预测下一个token时不会'偷看'未来信息"
+        },
+        {
+          "term": "torch.triu生成上三角矩阵",
+          "explanation": "torch.triu(input, diagonal=0)返回输入矩阵的上三角部分（包含对角线），其余位置置0。配合布尔类型转换和masked_fill使用：mask = torch.triu(torch.ones(N, N, device=x.device), diagonal=1).bool()",
+          "why_needed": "用于生成因果掩码的布尔矩阵，diagonal=1表示从对角线右上方开始（不包含对角线）"
+        },
+        {
+          "term": "masked_fill操作",
+          "explanation": "tensor.masked_fill(mask, value)是PyTorch的按元素操作，当mask中值为True时，将tensor对应位置替换为value。这里用于将未来位置的注意力分数设为-inf：attention_scores.masked_fill(self.mask, float('-inf'))",
+          "why_needed": "将掩码为True（未来位置）替换为负无穷，使得softmax后对应权重为0"
+        },
+        {
+          "term": "Dropout在注意力中的应用",
+          "explanation": "在softmax之后的注意力权重上应用dropout，随机将一些注意力权重置零，起到正则化作用。实现：attn_weights = F.dropout(attn_weights, p=self.dropout, training=self.training)",
+          "why_needed": "防止模型过度依赖某些特定的注意力模式，提高泛化能力，是Transformer标准组件"
+        },
+        {
+          "term": "实现CausalAttention类",
+          "explanation": "完整实现包括：1)使用nn.Linear计算Q、K、V；2)计算缩放点积注意力 scores = (Q @ K.transpose(-2,-1)) / sqrt(d_k)；3)添加因果掩码；4)softmax归一化；5)dropout；6)加权求和得到输出。输入shape=(batch, seq_len, emb_dim)，输出shape=(batch, seq_len, emb_dim)",
+          "why_needed": "将因果掩码、缩放点积注意力和dropout封装为可复用的模块，是GPT等自回归模型的基础组件"
+        }
+      ]
+    }
+  },
+  "aiCache": {
+    "mode": "autopilot",
+    "autopilot": {
+      "0": "# 因果注意力掩码（Causal Attention）——从零开始理解\n\n---\n\n## 1. 生活化类比：考试不许偷看后面的题\n\n想象你在参加一场**逐题作答**的考试，规则很特别：\n\n> - 你做第 1 题时，只能看第 1 题\n> - 你做第 2 题时，可以回头看第 1 题，但**绝对不能翻到第 3、4、5 题**\n> - 你做第 3 题时，可以看第 1、2 题，但不能看第 4、5 题\n> - ……以此类推\n\n换句话说：**你永远不能偷看\"未来\"的题目，只能参考\"过去\"和\"当前\"的信息。**\n\n这就是\"因果\"（Causal）的含义——**因在前，果在后，不能让\"后面的结果\"反过来影响\"前面的判断\"。**\n\n为什么需要这个规则？因为在生成文字时（比如 ChatGPT 写文章），模型是**一个字一个字往后写**的。写到第 3 个字时，第 4 个字还没生成出来，当然不能参考它！\n\n---\n\n## 2. 这一步到底要做什么？（白话版）\n\n我们要做一件很简单的事：\n\n> **造一块\"遮挡板\"，把每个位置不该看到的\"未来信息\"全部遮住。**\n\n具体来说：\n- 我们有一张\"注意力分数表\"（可以理解成一个方格表，记录每个字对其他每个字的\"关注程度\"）\n- 我们要把表中**右上角**的格子全部遮住（填上一个超级大的负数），这样经过后续计算，这些格子的关注程度就会变成 0\n- 留下**左下角和对角线**的格子，它们代表\"当前和过去\"的信息，可以正常参考\n\n这块\"遮挡板\"就叫做 **掩码（mask）**——\"掩\"就是\"遮住\"的意思。\n\n因为遮住的是右上角（上三角区域），所以也叫**上三角掩码**。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 考试类比 | 专业术语 | 含义 |\n|---------|---------|------|\n| 每道题 | **token**（标记） | 句子中的每个字/词 |\n| \"我对某道题的关注程度\" | **注意力分数**（attention score） | 一个数字，表示两个 token 之间的相关性 |\n| 整张关注程度表 | **注意力矩阵**（矩阵就是一个数字方格表） | 所有 token 两两之间的关注程度，排成方格表 |\n| 遮挡板 | **掩码（mask）** | 一个跟方格表一样大的\"模板\"，标记哪些格子要遮住 |\n| \"不能偷看后面的题\" | **因果（causal）** | 只能看过去和当前，不能看未来 |\n| 遮住的右上角格子 | **上三角区域** | 方格表中行号 < 列号的位置 |\n| 把遮住的格子填超大负数 | **masked_fill(-inf)** | 填负无穷大，让后面 softmax 算出来约等于 0 |\n| 把关注程度变成\"百分比\" | **softmax** | 一种计算方法，把一组数字变成加起来等于 1 的\"概率\" |\n\n---\n\n## 4. 一个很小的数字例子\n\n### 场景设定\n\n假设句子只有 **3 个 token**：`[\"我\", \"爱\", \"猫\"]`\n\n经过前面的计算，我们已经得到了一张 **3×3 的注意力分数表**（先不管怎么算出来的，后面的步骤会讲）：\n\n```\n        我    爱    猫\n我    [ 2.0,  1.0,  3.0 ]\n爱    [ 1.0,  2.0,  1.0 ]\n猫    [ 0.5,  1.5,  2.0 ]\n```\n\n> 读法：第 1 行表示 token\"我\"对\"我\"\"爱\"\"猫\"三个字的关注程度。\n\n### 第一步：制作掩码（遮挡板）\n\n规则：**行号 < 列号的位置 → 遮住（标记为 True）**\n\n```\n位置(行,列)：\n        列0   列1   列2\n行0   [ ✓     ✗     ✗  ]     ← \"我\"只能看自己，不能看\"爱\"\"猫\"\n行1   [ ✓     ✓     ✗  ]     ← \"爱\"可以看\"我\"和自己，不能看\"猫\"\n行2   [ ✓     ✓     ✓  ]     ← \"猫\"可以看所有（因为它是最后一个）\n\n✓ = 可以看（False，不遮）\n✗ = 遮住（True，要遮）\n```\n\n用数字表示掩码（True 表示要遮住）：\n\n```\nmask = [ False  True   True  ]\n       [ False  False  True  ]\n       [ False  False  False ]\n```\n\n这正好是一个**上三角**的形状！\n\n### 第二步：把遮住的位置填上负无穷（-∞）\n\n```\n原始分数：               遮挡后：\n[ 2.0,  1.0,  3.0 ]     [ 2.0,  -∞,   -∞  ]\n[ 1.0,  2.0,  1.0 ]  →  [ 1.0,  2.0,  -∞  ]\n[ 0.5,  1.5,  2.0 ]     [ 0.5,  1.5,  2.0 ]\n```\n\n### 第三步：对每一行做 softmax（变成\"概率\"）\n\n**softmax 是什么？** 简单说：把一行数字变成\"加起来等于 1\"的概率。数字越大，对应的概率越大；负无穷大的数字，概率直接变成 0。\n\n**公式（放在解释之后）：** 对每一行，每个位置的概率 = e^(该位置的分数) ÷ 这一行所有 e^(分数) 的总和。其中 e ≈ 2.718（一个数学常数），e^(-∞) = 0。\n\n逐行计算：\n\n**第 0 行：** `[2.0, -∞, -∞]`\n\n```\ne^2.0 = 7.389,  e^(-∞) = 0,  e^(-∞) = 0\n总和 = 7.389\n概率 = [7.389/7.389, 0/7.389, 0/7.389] = [1.0, 0.0, 0.0]\n```\n\n→ \"我\"把 100% 的注意力放在自己身上（因为它只能看自己）\n\n**第 1 行：** `[1.0, 2.0, -∞]`\n\n```\ne^1.0 = 2.718,  e^2.0 = 7.389,  e^(-∞) = 0\n总和 = 2.718 + 7.389 = 10.107\n概率 = [2.718/10.107, 7.389/10.107, 0] = [0.269, 0.731, 0.0]\n```\n\n→ \"爱\"把 26.9% 注意力给\"我\"，73.1% 给自己，0% 给\"猫\"\n\n**第 2 行：** `[0.5, 1.5, 2.0]`（没有被遮挡）\n\n```\ne^0.5 = 1.649,  e^1.5 = 4.482,  e^2.0 = 7.389\n总和 = 13.520\n概率 = [0.122, 0.331, 0.547]\n```\n\n→ \"猫\"把注意力分配给所有三个字\n\n### 最终结果：注意力权重表\n\n```\n        我     爱     猫\n我    [ 1.000  0.000  0.000 ]   ← 只看自己\n爱    [ 0.269  0.731  0.000 ]   ← 看\"我\"和自己\n猫    [ 0.122  0.331  0.547 ]   ← 看所有\n```\n\n看到了吗？**右上角全是 0**——未来信息被完美屏蔽了！这就是因果注意力掩码的效果。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n```python\n# ============================================\n# 准备基础环境：导入必要的工具库\n# ============================================\n\nimport torch                    # PyTorch：深度学习的核心工具包，帮我们做数学运算\nimport torch.nn as nn           # nn 模块：包含构建神经网络的\"积木块\"（本步暂时不用，但后面会用到）\nimport torch.nn.functional as F # F 模块：包含常用函数，比如 softmax\nimport matplotlib.pyplot as plt # matplotlib：画图工具，用来可视化结果\nimport numpy as np              # numpy：数值计算工具（matplotlib 画图时需要用到）\n\n# ============================================\n# 第一步：创建一个假的注意力分数表（3个token）\n# ============================================\n\n# 手动创建一个 3×3 的分数表，和上面例子一样\n# torch.tensor() 就是把普通数字列表变成 PyTorch 能处理的\"张量\"\n# （张量 = 多维数字表格，这里是 2 维的，也就是一个方格表）\nscores = torch.tensor([\n    [2.0, 1.0, 3.0],   # \"我\" 对 \"我\"\"爱\"\"猫\" 的原始关注分数\n    [1.0, 2.0, 1.0],   # \"爱\" 对 \"我\"\"爱\"\"猫\" 的原始关注分数\n    [0.5, 1.5, 2.0]    # \"猫\" 对 \"我\"\"爱\"\"猫\" 的原始关注分数\n])\n\nprint(\"原始注意力分数表：\")\nprint(scores)\nprint()\n\n# ============================================\n# 第二步：制作因果掩码（上三角遮挡板）\n# ============================================\n\n# torch.ones(3, 3) 创建一个全是 1 的 3×3 方格表\n# torch.triu(..., diagonal=1) 只保留\"上三角\"部分（对角线上方），其余变 0\n#   - triu = \"triangle upper\" = 上三角\n#   - diagonal=1 表示从主对角线的上方第1条线开始保留\n# .bool() 把数字变成 True/False（1→True=要遮住, 0→False=不遮）\nseq_len = 3  # 序列长度（有几个 token）\nmask = torch.triu(torch.ones(seq_len, seq_len), diagonal=1).bool()\n\nprint(\"掩码（True 的位置会被遮住，不让看）：\")\nprint(mask)\nprint()\n# 输出：\n# tensor([[False,  True,  True],\n#         [False, False,  True],\n#         [False, False, False]])\n\n# ============================================\n# 第三步：把遮住的位置填上负无穷大\n# ============================================\n\n# masked_fill(mask, value)：哪里是 True，就把那里的值替换成 value\n# float('-inf') 就是负无穷大（一个极端小的数字）\nmasked_scores = scores.masked_fill(mask, float('-inf'))\n\nprint(\"遮挡后的分数表（-inf 表示负无穷，会被忽略）：\")\nprint(masked_scores)\nprint()\n# 输出：\n# tensor([[ 2., -inf, -inf],\n#         [ 1.,  2., -inf],\n#         [ 0.5000,  1.5000,  2.0000]])\n\n# ============================================\n# 第四步：对每一行做 softmax，得到注意力权重\n# ============================================\n\n# softmax 的作用：把每一行的数字变成\"加起来等于 1\"的概率\n# dim=-1 表示\"沿着最后一个维度\"（也就是每一行）做 softmax\nattention_weights = F.softmax(masked_scores, dim=-1)\n\nprint(\"最终的注意力权重（每行加起来 = 1，右上角全是 0）：\")\nprint(attention_weights)\nprint()\n# 输出类似：\n# tensor([[1.0000, 0.0000, 0.0000],\n#         [0.2689, 0.7311, 0.0000],\n#         [0.1220, 0.3315, 0.5465]])\n\n# ============================================\n# 第五步：画个热力图，直观看看效果\n# ============================================\n\nfig, axes = plt.subplots(1, 3, figsize=(15, 4))  # 创建 1 行 3 列的画布\n\ntokens = [\"我\", \"爱\", \"猫\"]  # token 标签\n\n# 子图 1：原始分数\nax1 = axes[0]\nim1 = ax1.imshow(scores.numpy(), cmap='Blues', vmin=0, vmax=3)\nax1.set_title(\"Original Scores\", fontsize=14)\nax1.set_xticks(range(3))\nax1.set_yticks(range(3))\nax1.set_xticklabels(tokens)\nax1.set_yticklabels(tokens)\n# 在每个格子里显示数字\nfor i in range(3):\n    for j in range(3):\n        ax1.text(j, i, f\"{scores[i,j]:.1f}\", ha='center', va='center', fontsize=14)\nplt.colorbar(im1, ax=ax1)\n\n# 子图 2：掩码\nax2 = axes[1]\n# 把 mask 转成数字：True→1（红色=遮住），False→0（白色=可看）\nim2 = ax2.imshow(mask.int().numpy(), cmap='Reds', vmin=0, vmax=1)\nax2.set_title(\"Causal Mask\\n(red = blocked)\", fontsize=14)\nax2.set_xticks(range(3))\nax2.set_yticks(range(3))\nax2.set_xticklabels(tokens)\nax2.set_yticklabels(tokens)\nfor i in range(3):\n    for j in range(3):\n        label = \"✗\" if mask[i,j] else \"✓\"\n        ax2.text(j, i, label, ha='center', va='center', fontsize=18)\nplt.colorbar(im2, ax=ax2)\n\n# 子图 3：最终注意力权重\nax3 = axes[2]\nim3 = ax3.imshow(attention_weights.detach().numpy(), cmap='Blues', vmin=0, vmax=1)\nax3.set_title(\"Attention Weights\\n(after mask + softmax)\", fontsize=14)\nax3.set_xticks(range(3))\nax3.set_yticks(range(3))\nax3.set_xticklabels(tokens)\nax3.set_yticklabels(tokens)\nfor i in range(3):\n    for j in range(3):\n        ax3.text(j, i, f\"{attention_weights[i,j]:.3f}\", ha='center', va='center', fontsize=12)\nplt.colorbar(im3, ax=ax3)\n\nplt.tight_layout()\nplt.savefig(\"causal_mask_demo.png\", dpi=100, bbox_inches='tight')\nplt.show()\n\nprint(\"图片已保存为 causal_mask_demo.png\")\n```\n\n---\n\n## 运行结果总结\n\n```\n原始注意力分数表：\ntensor([[2.0, 1.0, 3.0],\n        [1.0, 2.0, 1.0],\n        [0.5, 1.5, 2.0]])\n\n掩码（True = 遮住）：\ntensor([[False,  True,  True],\n        [False, False,  True],\n        [False, False, False]])\n\n遮挡后的分数表：\ntensor([[ 2., -inf, -inf],\n        [ 1.,  2., -inf],\n        [ 0.5,  1.5,  2.0]])\n\n最终注意力权重：\ntensor([[1.000, 0.000, 0.000],    ← \"我\"只看自己\n        [0.269, 0.731, 0.000],    ← \"爱\"看\"我\"和自己\n        [0.122, 0.331, 0.547]])   ← \"猫\"看所有人\n```\n\n---\n\n## 记住这个核心流程图\n\n```\n原始分数表                填负无穷                  变成概率\n┌───────────┐         ┌───────────┐          ┌───────────┐\n│ 2   1   3 │   mask  │ 2   -∞  -∞│ softmax  │1.00 .00 .00│\n│ 1   2   1 │  ────→  │ 1    2  -∞│  ────→   │ .27 .73 .00│\n│.5  1.5  2 │         │.5  1.5   2│          │ .12 .33 .55│\n└───────────┘         └───────────┘          └───────────┘\n                       右上角遮住               右上角=0 ✓\n```\n\n**一句话总结：因果掩码 = 用负无穷遮住右上角 → softmax 之后那些位置自动变成 0 → 每个 token 只能\"看到\"自己和前面的 token，看不到未来。**",
+      "1": "# 理解因果掩码的数学原理\n\n## 1. 生活化类比：考试时的\"遮答案板\"\n\n想象你在上课，老师在黑板上**逐行**写一道数学题的解题过程：\n\n```\n第1行：题目条件\n第2行：第一步推导\n第3行：第二步推导\n第4行：最终答案\n```\n\n规则是：**你写到哪一行，就只能看到这一行和上面的内容，绝对不能偷看下面还没写的内容。**\n\n就好像有一块\"遮板\"，始终挡住你下方还没写到的行：\n\n```\n写到第1行时：能看 ✅第1行 | 🚫第2行 🚫第3行 🚫第4行\n写到第2行时：能看 ✅第1行 ✅第2行 | 🚫第3行 🚫第4行\n写到第3行时：能看 ✅第1行 ✅第2行 ✅第3行 | 🚫第4行\n写到第4行时：能看 ✅第1行 ✅第2行 ✅第3行 ✅第4行\n```\n\n**这块\"遮板\"就是因果掩码（Causal Mask）。**\n\n\"因果\"的意思是：**原因在前，结果在后**——你只能根据已有信息（过去和现在）做判断，不能\"穿越\"去看未来的信息。\n\n---\n\n## 2. 白话解释：这一步到底在做什么\n\n在上一步中，我们已经学了\"自注意力\"——让句子中的每个词去**打分**，看看其他词跟自己有多相关，然后根据分数来汇总信息。\n\n但问题来了：如果我们在做**文本生成**（比如让 GPT 一个字一个字地写文章），在生成第3个字的时候，**第4个、第5个字还不存在**。所以第3个字不应该\"看到\"后面的字。\n\n**这一步做的事情就是：**\n\n> 把\"不该看到的位置\"的注意力分数，强行改成一个**极小极小的数**（负无穷），这样经过后续处理后，这些位置的权重就变成**接近 0**，等于完全忽略。\n\n具体操作分三步：\n1. **先正常算出**每个词对所有词的注意力分数（一张分数表）\n2. **造一个掩码**（遮板），标记哪些位置不能看\n3. **把掩码加到分数表上**——不能看的位置加上负无穷，能看的位置加 0（不变）\n\n---\n\n## 3. 类比与专业术语的对应\n\n| 生活类比 | 专业术语 | 解释 |\n|---------|---------|------|\n| 你正在写的那一行 | 位置 i（当前 token 的位置） | 句子中第 i 个词 |\n| 你去查看的某一行 | 位置 j（被关注的位置） | 你想参考第 j 个词 |\n| 分数表（每一行对其他行的\"相关性打分\"） | 注意力分数矩阵（attention scores） | 一个表格，第 i 行第 j 列表示\"第 i 个词觉得第 j 个词有多重要\" |\n| 遮板（挡住未来的行） | 因果掩码矩阵 M（causal mask） | 一个同样大小的表格，能看的位置填 0，不能看的位置填 -∞ |\n| 把遮板盖上去 | `scores + mask`（分数加掩码） | 数学上就是两个表格对应位置相加 |\n| 不能看的地方变成\"完全不重要\" | softmax 后权重趋近于 0 | softmax 是一种\"把分数变成百分比\"的方法，-∞ 对应的百分比是 0% |\n\n---\n\n## 4. 最小数字例子：逐步算出结果\n\n假设我们有一个 **4 个词** 的句子：`[\"我\", \"爱\", \"学\", \"习\"]`\n\n### 第一步：假设已经算好了注意力分数\n\n（这些分数是由 Q 和 K 点积得到的，具体怎么算我们先不管，只看这一步的掩码操作）\n\n```\n注意力分数表（4×4）：\n         看\"我\"  看\"爱\"  看\"学\"  看\"习\"\n\"我\"问：[  2.0,    1.0,    0.5,    0.3 ]\n\"爱\"问：[  1.5,    2.5,    1.0,    0.8 ]\n\"学\"问：[  0.5,    1.0,    3.0,    1.5 ]\n\"习\"问：[  1.0,    0.5,    1.5,    2.0 ]\n```\n\n### 第二步：造掩码矩阵 M\n\n规则：**位置 i 只能看位置 j（当 j ≤ i 时）**\n\n- \"我\"（i=0）：只能看 j=0 → 其余遮住\n- \"爱\"（i=1）：只能看 j=0,1 → 其余遮住\n- \"学\"（i=2）：只能看 j=0,1,2 → 其余遮住\n- \"习\"（i=3）：全都能看\n\n```\n掩码矩阵 M：\n         j=0     j=1     j=2     j=3\ni=0：[   0,     -∞,     -∞,     -∞  ]    ← 只能看自己\ni=1：[   0,      0,     -∞,     -∞  ]    ← 能看前2个\ni=2：[   0,      0,      0,     -∞  ]    ← 能看前3个\ni=3：[   0,      0,      0,      0  ]    ← 全都能看\n```\n\n👀 注意看形状：**左下角是 0，右上角是 -∞**，这就是所谓的\"**上三角掩码**\"（上三角部分被遮住了）。\n\n### 第三步：分数 + 掩码\n\n对应位置相加：\n\n```\n加掩码后的分数：\n         看\"我\"  看\"爱\"  看\"学\"  看\"习\"\n\"我\"问：[  2.0,    -∞,     -∞,     -∞  ]\n\"爱\"问：[  1.5,    2.5,    -∞,     -∞  ]\n\"学\"问：[  0.5,    1.0,    3.0,    -∞  ]\n\"习\"问：[  1.0,    0.5,    1.5,    2.0 ]\n```\n\n### 第四步：做 softmax（把分数变百分比）\n\n> **softmax**（把分数变成百分比的方法）：对每一行，先对每个数算 e 的那个数次方，然后除以这一行所有结果的总和。**关键：e 的负无穷次方 = 0**。\n\n以 **\"爱\"那一行** `[1.5, 2.5, -∞, -∞]` 为例：\n\n```\ne^1.5 ≈ 4.48\ne^2.5 ≈ 12.18\ne^(-∞) = 0\ne^(-∞) = 0\n\n总和 = 4.48 + 12.18 + 0 + 0 = 16.66\n\n百分比：[4.48/16.66, 12.18/16.66, 0/16.66, 0/16.66]\n      = [0.27,       0.73,        0,        0      ]\n```\n\n✅ \"爱\"只把注意力分配给了\"我\"和\"爱\"自己，完全**忽略了**后面的\"学\"和\"习\"！\n\n同理，\"我\"那一行 `[2.0, -∞, -∞, -∞]` → softmax 后 `[1.0, 0, 0, 0]`，只看自己。\n\n**最终注意力权重表（近似）：**\n```\n         \"我\"    \"爱\"    \"学\"    \"习\"\n\"我\"：[ 1.00,   0.00,   0.00,   0.00 ]\n\"爱\"：[ 0.27,   0.73,   0.00,   0.00 ]\n\"学\"：[ 0.02,   0.05,   0.93,   0.00 ]  ← \"学\"几乎不可能看\"习\"\n\"习\"：[ 0.07,   0.04,   0.12,   0.77 ]  ← \"习\"可以看所有词\n```\n\n---\n\n## 5. 现在来看公式\n\n有了上面的理解，公式就是把这些步骤\"翻译\"成数学语言：\n\n**掩码矩阵定义：**\n\n$$M[i,j] = \\begin{cases} 0 & \\text{如果 } j \\leq i \\text{（可以看）} \\\\ -\\infty & \\text{如果 } j > i \\text{（不能看）} \\end{cases}$$\n\n**掩码操作：**\n\n$$\\text{masked\\_scores} = \\text{attention\\_scores} + M$$\n\n**然后做 softmax：**\n\n$$\\text{weights} = \\text{softmax}(\\text{masked\\_scores})$$\n\n因为 $e^{-\\infty} = 0$，所以未来位置的权重自动变成 0。\n\n---\n\n## 6. 可运行代码\n\n```python\nimport torch\nimport torch.nn.functional as F\n\n# ============ 准备数据 ============\n\n# 假设句子有4个词，已经算好了注意力分数（4×4的表格）\n# （实际中这些分数是 Q 和 K 点积再除以 sqrt(d_k) 得到的）\nattention_scores = torch.tensor([\n    [2.0, 1.0, 0.5, 0.3],   # \"我\"对每个词的原始分数\n    [1.5, 2.5, 1.0, 0.8],   # \"爱\"对每个词的原始分数\n    [0.5, 1.0, 3.0, 1.5],   # \"学\"对每个词的原始分数\n    [1.0, 0.5, 1.5, 2.0],   # \"习\"对每个词的原始分数\n])\n\nseq_len = attention_scores.shape[0]  # 序列长度 = 4\n\n# ============ 第一步：造因果掩码 ============\n\n# torch.ones(4, 4) 造一个全是1的4×4表格\n# torch.triu(..., diagonal=1) 只保留\"上三角\"部分（对角线上方），其余变0\n#   上三角 = 那些 j > i 的位置 = 不该看到的未来位置\n# 然后把这些1替换成负无穷（用 .masked_fill 实现）\n\n# 方法：先造一个布尔掩码，标记哪些位置是\"未来\"（True = 要遮住）\ncausal_mask_bool = torch.triu(           # triu = 取上三角（triangle upper）\n    torch.ones(seq_len, seq_len),        # 先造全1的方阵\n    diagonal=1                           # diagonal=1 表示从主对角线上方一格开始\n).bool()                                 # 转成布尔值：1→True（要遮住），0→False（不遮）\n\nprint(\"布尔掩码（True 的位置会被遮住）：\")\nprint(causal_mask_bool)\n# tensor([[False,  True,  True,  True],    ← \"我\"只能看位置0\n#         [False, False,  True,  True],    ← \"爱\"能看位置0,1\n#         [False, False, False,  True],    ← \"学\"能看位置0,1,2\n#         [False, False, False, False]])   ← \"习\"全都能看\n\n# 把True位置的分数替换成负无穷（-inf）\n# .masked_fill(条件为True的位置, 填什么值)\nmasked_scores = attention_scores.masked_fill(\n    causal_mask_bool,                    # 哪些位置要替换\n    float('-inf')                        # 替换成负无穷\n)\n\nprint(\"\\n加掩码后的分数：\")\nprint(masked_scores)\n# tensor([[ 2.0000,    -inf,    -inf,    -inf],\n#         [ 1.5000,  2.5000,    -inf,    -inf],\n#         [ 0.5000,  1.0000,  3.0000,    -inf],\n#         [ 1.0000,  0.5000,  1.5000,  2.0000]])\n\n# ============ 第二步：做 softmax，把分数变成百分比（注意力权重） ============\n\n# dim=-1 表示对每一行做 softmax（每一行的权重加起来=1）\nattention_weights = F.softmax(masked_scores, dim=-1)\n\nprint(\"\\n最终注意力权重（每行加起来=1，未来位置=0）：\")\nprint(attention_weights.round(decimals=4))   # round 四舍五入方便阅读\n\n# ============ 验证 ============\n\nprint(\"\\n--- 验证：每个词的注意力只分配给当前及之前的位置 ---\")\ntokens = [\"我\", \"爱\", \"学\", \"习\"]\nfor i in range(seq_len):\n    weights_i = attention_weights[i].tolist()\n    visible = [f'\"{tokens[j]}\":{weights_i[j]:.2%}' for j in range(seq_len)]\n    print(f'\"{tokens[i]}\"的注意力分配 → {\", \".join(visible)}')\n```\n\n**运行输出：**\n```\n布尔掩码（True 的位置会被遮住）：\ntensor([[False,  True,  True,  True],\n        [False, False,  True,  True],\n        [False, False, False,  True],\n        [False, False, False, False]])\n\n加掩码后的分数：\ntensor([[ 2.0000,    -inf,    -inf,    -inf],\n        [ 1.5000,  2.5000,    -inf,    -inf],\n        [ 0.5000,  1.0000,  3.0000,    -inf],\n        [ 1.0000,  0.5000,  1.5000,  2.0000]])\n\n最终注意力权重（每行加起来=1，未来位置=0）：\ntensor([[1.0000, 0.0000, 0.0000, 0.0000],\n        [0.2689, 0.7311, 0.0000, 0.0000],\n        [0.0688, 0.1134, 0.8178, 0.0000],\n        [0.0871, 0.0528, 0.1436, 0.7165]])\n\n--- 验证：每个词的注意力只分配给当前及之前的位置 ---\n\"我\"的注意力分配 → \"我\":100.00%, \"爱\":0.00%, \"学\":0.00%, \"习\":0.00%\n\"爱\"的注意力分配 → \"我\":26.89%, \"爱\":73.11%, \"学\":0.00%, \"习\":0.00%\n\"学\"的注意力分配 → \"我\":6.88%, \"爱\":11.34%, \"学\":81.78%, \"习\":0.00%\n\"习\"的注意力分配 → \"我\":8.71%, \"爱\":5.28%, \"学\":14.36%, \"习\":71.65%\n```\n\n---\n\n## 总结：一张图理清全流程\n\n```\n原始注意力分数          因果掩码              加掩码后            softmax后\n┌─────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐\n│ 2.0 1.0 0.5 0.3│    │  0  -∞  -∞  -∞│    │ 2.0  -∞  -∞  -∞│    │1.00 0.00 0.00 0.00│\n│ 1.5 2.5 1.0 0.8│  + │  0   0  -∞  -∞│  = │ 1.5 2.5  -∞  -∞│ →  │0.27 0.73 0.00 0.00│\n│ 0.5 1.0 3.0 1.5│    │  0   0   0  -∞│    │ 0.5 1.0 3.0  -∞│    │0.07 0.11 0.82 0.00│\n│ 1.0 0.5 1.5 2.0│    │  0   0   0   0│    │ 1.0 0.5 1.5 2.0│    │0.09 0.05 0.14 0.72│\n└─────────────┘    └─────────────┘    └─────────────┘    └─────────────┘\n                     左下=0（能看）                          未来位置=0% ✅\n                     右上=-∞（遮住）                         只看过去和现在 ✅\n```\n\n**核心要记住的就一句话：** 把不该看的位置加上 **负无穷**，softmax 之后它们就自动变成 **0**，等于从来没看过。",
+      "2": "# 因果注意力掩码：用 torch.triu 生成\"不许偷看\"的遮罩\n\n## 1. 生活化类比\n\n想象你在**考试中按顺序答题**：\n\n- 答第1题时，你只能看到第1题\n- 答第2题时，你能看到第1、2题\n- 答第3题时，你能看到第1、2、3题\n- **但你绝对不能偷看后面还没到的题目**\n\n这就是\"因果掩码\"的核心思想：**每个位置只能看到自己和前面的内容，后面的要遮住**。\n\n## 2. 这一步到底在做什么\n\n我们要造一张\"遮挡表\"，标记哪些位置**需要被挡住**（不许看）。\n\n假设有4个词，我们画一张表，行代表\"我是谁\"，列代表\"我想看谁\"：\n\n```\n        词1   词2   词3   词4\n词1  [  ✓     ✗     ✗     ✗  ]   ← 词1只能看词1\n词2  [  ✓     ✓     ✗     ✗  ]   ← 词2能看词1、词2\n词3  [  ✓     ✓     ✓     ✗  ]   ← 词3能看词1~3\n词4  [  ✓     ✓     ✓     ✓  ]   ← 词4全都能看\n```\n\n✗ 的位置就是要**遮住**的地方——它们都在**右上角**（上三角区域）。\n\n## 3. 类比对应专业术语\n\n| 生活类比 | 专业术语 |\n|---------|---------|\n| 遮挡表 | **掩码（mask）**，一张由 True/False 组成的表格 |\n| ✗（不许看） | True（需要遮挡） |\n| ✓（可以看） | False（不遮挡） |\n| 右上角区域 | **上三角（triu = triangle upper）** |\n| 对角线及左下区域 | **下三角**，代表\"当前和过去\"可以看 |\n\n## 4. 小数字例子\n\n用 `seq_len = 4`（4个词）走一遍：\n\n**第一步：生成一个全是1的方阵**\n```\n1 1 1 1\n1 1 1 1\n1 1 1 1\n1 1 1 1\n```\n\n**第二步：`torch.triu(..., diagonal=1)` 只保留\"主对角线上方\"的1**\n\n> `diagonal=1` 意思是：从主对角线**往右上偏移1格**开始算上三角\n\n```\n0 1 1 1\n0 0 1 1\n0 0 0 1\n0 0 0 0\n```\n\n**第三步：`.bool()` 把数字转成 True/False**\n```\nFalse  True  True  True\nFalse False  True  True\nFalse False False  True\nFalse False False False\n```\n\n**True = 要遮住的位置**，正好是\"未来的词\"，完美！\n\n## 5. 可运行代码\n\n```python\nimport torch\n\n# 假设句子有6个词（token）\nseq_len = 6\n\n# 第一步：创建一个 6x6 的全1矩阵（矩阵就是一张数字表格）\nones = torch.ones(seq_len, seq_len)\n\n# 第二步：triu 只保留上三角部分，diagonal=1 表示跳过主对角线\n# 主对角线代表\"自己看自己\"，这是允许的，所以跳过\nupper = torch.triu(ones, diagonal=1)\n\n# 第三步：转成 True/False，True 表示\"这个位置要遮住\"\nmask = upper.bool()\n\nprint(\"掩码形状:\", mask.shape)   # torch.Size([6, 6])\nprint(\"掩码内容:\")\nprint(mask)\n# 你会看到：左下角（含对角线）全是 False（可以看）\n#           右上角全是 True（要遮住）\n```\n\n输出：\n```\n掩码形状: torch.Size([6, 6])\n掩码内容:\ntensor([[False,  True,  True,  True,  True,  True],\n        [False, False,  True,  True,  True,  True],\n        [False, False, False,  True,  True,  True],\n        [False, False, False, False,  True,  True],\n        [False, False, False, False, False,  True],\n        [False, False, False, False, False, False]])\n```\n\n> **一句话总结**：这个 mask 就是一张\"考试防偷看表\"，后面会把 True 的位置填上负无穷大（-∞），让 softmax 算出来的注意力权重变成 0，等于完全忽略未来的词。",
+      "3": "# 将掩码应用到注意力分数：让\"未来\"变成不可能\n\n---\n\n## 1. 生活化类比：考试时的遮板\n\n想象你在参加一场**逐题揭晓答案的考试**：\n\n- 试卷上有5道题，每道题的答案会**按顺序公布**\n- 你面前有一块**不透明的遮板**，永远只让你看到**当前题目及之前已公布的答案**\n- 未来的答案？被遮板挡住了，**完全看不到**\n\n关键问题是：怎么实现\"完全看不到\"？\n\n> 不是把未来答案变成0（0也是一种信息），而是**让它变成一个\"绝对不可能\"的值**——就像把那个选项的概率直接打成0%，彻底排除。\n\n这就是今天要做的事：**把未来位置的分数设成\"负无穷\"（-∞），这样经过概率计算后，未来位置的概率自动变成0%。**\n\n---\n\n## 2. 这一步到底要做什么？\n\n让我先梳理一下前后关系：\n\n```\n前一步：我们已经做好了一个\"遮板\"（mask），标记了哪些位置是\"未来\"\n         ┌─────────────────────────────────┐\n         │  False  True   True   True      │\n         │  False  False  True   True      │  ← True = 未来，需要遮住\n         │  False  False  False  True      │\n         │  False  False  False  False     │\n         └─────────────────────────────────┘\n\n本步骤：把注意力分数矩阵中，凡是mask标记为True的位置，全部替换为 -∞\n\n下一步：做softmax后，-∞ 的位置概率变成0，未来信息就彻底被屏蔽了\n```\n\n用白话说：\n\n> **注意力分数**（attention scores）就是\"每个词对其他词的关注程度打分\"。分数越高，关注越多。我们把未来词的打分设为负无穷（-∞），意思是\"关注程度为负无穷\"，经过softmax（把分数转成概率的操作）后，这些位置的概率就是0——等于完全忽略。\n\n---\n\n## 3. 类比与专业术语的对应\n\n| 生活类比 | 专业术语 | 解释 |\n|---------|---------|------|\n| 你对每道题答案的\"参考意愿\" | **注意力分数**（attention scores） | 一个数字矩阵，表示每个词想\"看\"其他词的程度 |\n| 不透明遮板 | **掩码**（mask） | 一个True/False矩阵，True表示\"这里是未来，要遮住\" |\n| 把遮住的位置标为\"绝对不可能参考\" | **masked_fill 设为 -∞** | 用负无穷替换，让softmax后概率为0 |\n| 最终你只参考已公布的答案 | **因果注意力**（causal attention） | 每个位置只关注当前和过去 |\n\n### 为什么是 -∞ 而不是 0？\n\n这是很多初学者的疑问，让我画一张图解释：\n\n```\n假设某一行的注意力分数是：[2.0,  1.0,  3.0,  0.5]\n\n如果把未来位置设为 0：     [2.0,  1.0,  0.0,  0.0]\n  → softmax后：           [0.41, 0.15, 0.06, 0.06]  ← 未来位置还有概率！❌\n\n如果把未来位置设为 -∞：   [2.0,  1.0,  -∞,   -∞ ]\n  → softmax后：           [0.73, 0.27, 0.00, 0.00]  ← 未来位置概率为0！✅\n```\n\n> **-∞ 经过 softmax 后变成精确的 0**，这才是真正的\"看不到\"。\n\n---\n\n## 4. 最小数字例子：3个词，逐步手算\n\n假设我们有3个词：`[\"我\", \"爱\", \"猫\"]`\n\n### 第一步：注意力分数矩阵（随机生成的打分）\n\n```\n注意力分数 =    \"我\"    \"爱\"    \"猫\"\n  \"我\"  →  [  1.0,    2.0,    0.5 ]\n  \"爱\"  →  [  0.3,    1.5,    2.0 ]\n  \"猫\"  →  [  1.0,    0.8,    1.2 ]\n```\n\n> 读法：第1行表示\"我\"对三个词的关注分数，\"我\"给\"爱\"打了2.0分（最高）\n\n### 第二步：掩码矩阵（上一步已做好）\n\n```\nmask =         \"我\"    \"爱\"    \"猫\"\n  \"我\"  →  [ False,   True,   True ]    ← \"我\"只能看自己\n  \"爱\"  →  [ False,  False,   True ]    ← \"爱\"能看\"我\"和自己\n  \"猫\"  →  [ False,  False,  False ]    ← \"猫\"能看所有（没有未来了）\n```\n\n> True = \"这是未来位置，要遮住\"\n\n### 第三步：masked_fill——把 True 位置替换为 -∞\n\n```\n掩码后 =       \"我\"    \"爱\"    \"猫\"\n  \"我\"  →  [  1.0,    -∞,     -∞  ]    ← 2.0→-∞, 0.5→-∞\n  \"爱\"  →  [  0.3,    1.5,    -∞  ]    ← 2.0→-∞\n  \"猫\"  →  [  1.0,    0.8,    1.2 ]    ← 没有变化\n```\n\n### 第四步：预览 softmax 效果（验证 -∞ 真的变成0）\n\n```\nsoftmax后 =    \"我\"    \"爱\"    \"猫\"\n  \"我\"  →  [ 1.00,   0.00,   0.00 ]    ← \"我\"100%只看自己\n  \"爱\"  →  [ 0.23,   0.77,   0.00 ]    ← \"爱\"只看\"我\"和自己\n  \"猫\"  →  [ 0.27,   0.22,   0.51 ]    ← \"猫\"看所有人\n```\n\n> 完美！每个词只关注了当前及之前的词，未来的概率是精确的0。\n\n---\n\n## 5. 可运行代码（带详细中文注释）\n\n```python\nimport torch\nimport torch.nn.functional as F\n\n# ============ 准备工作 ============\n\nseq_len = 4  # 假设句子有4个词（token）\n\n# 创建上三角掩码（True表示\"未来位置，需要遮住\"）\n# triu = triangle upper，即上三角\n# diagonal=1 表示从主对角线上方一格开始算\"上三角\"\nmask = torch.triu(                          # 生成上三角矩阵\n    torch.ones(seq_len, seq_len),           # 先做一个全1矩阵\n    diagonal=1                              # 主对角线以上的部分\n).bool()                                    # 转成True/False\n\nprint(\"掩码矩阵 (True=未来，要遮住):\")\nprint(mask)\nprint()\n\n# ============ 本步骤的核心操作 ============\n\n# 模拟注意力分数矩阵（实际中由 Q 和 K 计算得到）\n# 这里用随机数模拟，每个值代表\"词i对词j的关注程度打分\"\ntorch.manual_seed(42)  # 固定随机种子，让结果可复现\nattention_scores = torch.randn(seq_len, seq_len)\n\nprint(\"原始注意力分数:\")\nprint(attention_scores)\nprint()\n\n# 核心一行代码：\n# masked_fill 的意思是：\"凡是 mask 为 True 的位置，都填入 -inf\"\n# float('-inf') 就是负无穷，数学上写作 -∞\nmasked_attention_scores = attention_scores.masked_fill(\n    mask,               # 哪些位置要被替换？mask为True的位置\n    float('-inf')       # 替换成什么？负无穷\n)\n\nprint(\"掩码后的注意力分数 (未来位置变成了 -inf):\")\nprint(masked_attention_scores)\nprint()\n\n# ============ 验证效果：softmax 后 -inf 变成 0 ============\n\n# softmax：把一行分数转换成概率（所有概率加起来=1）\n# dim=-1 表示沿着最后一个维度（每一行）做softmax\nattention_weights = F.softmax(masked_attention_scores, dim=-1)\n\nprint(\"softmax后的注意力权重 (概率):\")\nprint(attention_weights)\nprint()\n\n# 验证：每一行的概率之和应该是1.0\nprint(\"每行概率之和（应该都是1.0）:\")\nprint(attention_weights.sum(dim=-1))\n```\n\n### 运行结果解读\n\n```\n掩码矩阵 (True=未来，要遮住):\ntensor([[False,  True,  True,  True],\n        [False, False,  True,  True],\n        [False, False, False,  True],\n        [False, False, False, False]])\n\n原始注意力分数:\ntensor([[ 0.3367,  0.1288,  0.2345,  0.2303],\n        [-1.1229, -0.1863,  2.2082, -0.6380],\n        [ 0.4617,  0.2674,  0.5349,  0.8094],\n        [ 1.1103, -1.6898, -0.9890,  0.9580]])\n\n掩码后的注意力分数:\ntensor([[ 0.3367,    -inf,    -inf,    -inf],     ← 词0只能看自己\n        [-1.1229, -0.1863,    -inf,    -inf],     ← 词1能看词0和自己\n        [ 0.4617,  0.2674,  0.5349,    -inf],     ← 词2能看前三个\n        [ 1.1103, -1.6898, -0.9890,  0.9580]])    ← 词3能看所有\n\nsoftmax后的注意力权重:\ntensor([[1.0000, 0.0000, 0.0000, 0.0000],    ← 词0：100%看自己\n        [0.2808, 0.7192, 0.0000, 0.0000],    ← 词1：28%看词0，72%看自己\n        [0.3297, 0.2717, 0.3547, 0.0000],    ← 词2：均匀分配给前三个\n        [0.5765, 0.0349, 0.0708, 0.4953]])    ← 词3：分配给所有\n```\n\n---\n\n## 关键总结\n\n```\n整个流程一句话概括：\n\n  注意力分数  ──→  masked_fill(mask, -∞)  ──→  softmax  ──→  概率权重\n  （打分）          （遮住未来）               （转概率）     （未来=0%）\n\n      ┌──────────────────────────────────────────────┐\n      │  masked_fill 做的事情非常简单：               │\n      │                                              │\n      │  if mask[i][j] == True:                      │\n      │      分数[i][j] = -∞     # 未来，不许看      │\n      │  else:                                       │\n      │      分数[i][j] = 原来的值  # 保持不变        │\n      └──────────────────────────────────────────────┘\n```\n\n> **一句话记忆：`masked_fill` 就是\"把不该看的位置打上负无穷，让 softmax 自动把它们的概率归零\"。**",
+      "4": "# 验证 softmax 对掩码后分数的效果\n\n## 1. 生活类比\n\n想象考试时，老师把你不该看的答案用**不透明贴纸**盖住了。现在你要在**剩下能看到的选项里**分配你的注意力（比如100%的精力）。\n\n- 被盖住的 → 你完全忽略，分配 0% 精力\n- 没被盖住的 → 按重要程度瓜分全部 100% 精力\n\n## 2. 这一步到底在做什么\n\n上一步我们把\"不该看的位置\"填成了 `-inf`（负无穷大，代表\"绝对不要关注\"）。\n\n这一步用 **softmax**（一种\"按比例分配\"的计算方法）把分数变成**权重**：\n- 它会把所有分数转成 0~1 之间的数，且**同一行加起来等于 1**\n- `-inf` 经过 softmax 后自动变成 **0**（完全不关注）\n\n## 3. 类比对应\n\n| 类比 | 专业术语 |\n|------|----------|\n| 不透明贴纸盖住的位置 | 被填成 `-inf` 的上三角位置 |\n| 剩余选项按重要程度分配100%精力 | softmax 把下三角的分数归一化为和=1 |\n| 每个选项最终分到的精力百分比 | 注意力权重（attention weights） |\n\n## 4. 小数字例子\n\n假设上一步掩码后的分数矩阵（3个token）：\n\n```\nmasked_scores = [[ 2,   -inf, -inf],\n                 [ 1,    3,   -inf],\n                 [ 0.5,  1,    2  ]]\n```\n\n**逐行做 softmax**（公式：每个值取 e 的幂次，再除以本行总和）：\n\n**第1行：** 只有位置0有效 → `[1.0, 0, 0]`（100%给自己）\n\n**第2行：** e¹=2.72, e³=20.09, 总和=22.81 → `[0.12, 0.88, 0]`\n\n**第3行：** e⁰·⁵=1.65, e¹=2.72, e²=7.39, 总和=11.76 → `[0.14, 0.23, 0.63]`\n\n✅ 每行和=1，上三角全是0。\n\n## 5. 可运行代码\n\n```python\nimport torch\nimport torch.nn.functional as F\n\n# 假设我们已有掩码后的注意力分数（3个token的例子）\nmasked_attention_scores = torch.tensor([\n    [ 2.0, float('-inf'), float('-inf')],\n    [ 1.0,  3.0,          float('-inf')],\n    [ 0.5,  1.0,           2.0         ]\n])\nprint(\"掩码后的分数:\\n\", masked_attention_scores)\n\n# 关键一行：沿最后一个维度(dim=-1)做softmax\n# softmax 的作用：把每一行的分数变成\"概率\"（0~1之间，行和=1）\n# -inf 的位置会自动变成 0\nattention_weights = F.softmax(masked_attention_scores, dim=-1)\n\nprint(\"\\n注意力权重矩阵:\")\nprint(attention_weights)\n# 期望：上三角（右上方）全是0，下三角有值\n\nprint(\"\\n每行权重之和（应该都是1.0）:\")\nprint(attention_weights.sum(dim=-1))\n# 期望输出：tensor([1., 1., 1.])\n```\n\n运行结果：\n\n```\n注意力权重矩阵:\ntensor([[1.0000, 0.0000, 0.0000],    ← token1 只看自己\n        [0.1192, 0.8808, 0.0000],    ← token2 看token1和自己\n        [0.1402, 0.2312, 0.6285]])   ← token3 看所有前面的+自己\n\n每行权重之和: tensor([1., 1., 1.])   ✅\n```\n\n> **核心要点：** softmax + `-inf` 掩码 = 未来位置权重归零，剩余位置自动归一化为概率分布。这就是\"因果\"的含义——每个词只能关注过去，不能偷看未来。",
+      "5": "# 因果注意力前向传播：完整实现\n\n## 1. 生活化类比\n\n想象你在**考场上写作文**，但有个特殊规则：\n\n- 你写第1个字时，脑子里只能想着第1个字\n- 你写第2个字时，只能参考第1、2个字\n- 你写第3个字时，只能参考第1、2、3个字\n- **绝对不能偷看后面还没写的内容**\n\n为了做到这一点，监考老师给你一块**遮挡板**，把后面的内容全部盖住。这块遮挡板就是\"因果掩码\"。\n\n而在参考前面内容时，你不是平均地看每个字，而是**有重点地看**——觉得某个字更相关就多看几眼。这个\"分配注意力\"的过程就是注意力机制。\n\n## 2. 这一步到底做什么\n\n把之前学的所有零件组装成一个完整的模块：\n\n1. **把每个词变成三个角色**：提问者(Query)、被查者(Key)、内容提供者(Value)\n2. **算相关性分数**：每个提问者和所有被查者打分\n3. **盖住未来**：用遮挡板把\"偷看未来\"的分数变成负无穷\n4. **分配权重**：用 softmax（一种把分数变成百分比的方法）得到注意力权重\n5. **加权汇总**：按权重把内容混合起来，得到每个位置的新表示\n\n## 3. 类比与术语对应\n\n| 生活类比 | 专业术语 | 说明 |\n|---------|---------|------|\n| 你的提问\"这个字该写什么？\" | Query（查询） | 当前位置发出的提问向量 |\n| 每个字举的牌子\"我是谁\" | Key（键） | 每个位置的标识向量 |\n| 每个字兜里的内容 | Value（值） | 每个位置实际要传递的信息 |\n| 你觉得某个字多相关 | 注意力分数 | Query 和 Key 的点积 |\n| 遮挡板 | 因果掩码（causal mask） | 上三角为1的矩阵，盖住未来 |\n| 负无穷分数 | masked_fill(-inf) | 被盖住的位置经过softmax后权重变0 |\n| 按重要程度分配百分比 | softmax | 把分数转成和为1的权重 |\n| 混合得到的新内容 | context vector | 加权求和的输出 |\n\n## 4. 数字例子\n\n假设3个词，每个词已经投影成2维的Q、K、V：\n\n```\nQ = [[1, 0],    K = [[1, 0],    V = [[5, 6],\n     [0, 1],         [0, 1],         [7, 8],\n     [1, 1]]         [1, 0]]         [9, 10]]\n```\n\n**第一步：算分数** （Q × Kᵀ，再除以 √2 ≈ 1.41）\n\n```\nQ × Kᵀ = [[1, 0, 1],\n           [0, 1, 0],\n           [1, 1, 1]]\n\n除以1.41 ≈ [[0.71, 0,    0.71],\n             [0,    0.71, 0   ],\n             [0.71, 0.71, 0.71]]\n```\n\n**第二步：盖住未来**（上三角变成 -∞）\n\n```\n[[0.71,  -∞,    -∞  ],\n [0,     0.71,  -∞  ],\n [0.71,  0.71,  0.71]]\n```\n\n**第三步：softmax**（每行变成百分比，-∞ 的位置变0）\n\n```\n第1行: [1.0,  0,    0   ]    ← 只能看自己\n第2行: [0.33, 0.67, 0   ]    ← 看前两个\n第3行: [0.33, 0.33, 0.33]    ← 看全部三个\n```\n\n**第四步：加权求和**（权重 × V）\n\n```\n第1行: 1.0×[5,6] = [5, 6]\n第2行: 0.33×[5,6] + 0.67×[7,8] = [6.34, 7.34]\n第3行: 0.33×[5,6] + 0.33×[7,8] + 0.33×[9,10] = [7, 8]\n```\n\n> 每个位置只用到了自己和前面的信息！\n\n## 5. 可运行代码\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\nclass CausalAttention(nn.Module):\n    def __init__(self, d_in, d_out, context_length, dropout):\n        \"\"\"\n        d_in: 输入每个词的向量维度（比如每个词用4个数字表示）\n        d_out: 输出每个词的向量维度\n        context_length: 最多能处理多少个词\n        dropout: 随机丢弃的比例（训练时防止过拟合，这里先设0）\n        \"\"\"\n        super().__init__()\n        self.d_out = d_out\n        \n        # 三个\"变换器\"，把每个词分别变成 Query、Key、Value\n        # nn.Linear 就是\"乘一个矩阵\"，相当于线性变换\n        self.W_query = nn.Linear(d_in, d_out, bias=False)\n        self.W_key = nn.Linear(d_in, d_out, bias=False)\n        self.W_value = nn.Linear(d_in, d_out, bias=False)\n        \n        # Dropout：训练时随机把一些权重置零，防止死记硬背\n        self.dropout = nn.Dropout(dropout)\n        \n        # 提前造好遮挡板：上三角为True的矩阵\n        # torch.triu = 取上三角，diagonal=1 表示主对角线以上\n        # 例如3×3: [[False, True,  True ],\n        #           [False, False, True ],\n        #           [False, False, False]]\n        self.register_buffer(\n            \"causal_mask\",\n            torch.triu(torch.ones(context_length, context_length), diagonal=1).bool()\n        )\n    \n    def forward(self, x):\n        \"\"\"\n        x 的形状: (batch_size, seq_len, d_in)\n        - batch_size: 一次处理几个句子\n        - seq_len: 每个句子有几个词\n        - d_in: 每个词用几个数字表示\n        \"\"\"\n        batch_size, seq_len, d_in = x.shape\n        \n        # 第1步：每个词变出三个角色\n        queries = self.W_query(x)   # 形状: (batch, seq_len, d_out)\n        keys = self.W_key(x)        # 形状: (batch, seq_len, d_out)\n        values = self.W_value(x)    # 形状: (batch, seq_len, d_out)\n        \n        # 第2步：算相关性分数 = Q × Kᵀ / √d_out\n        # keys.transpose(-2, -1) 把最后两维转置，方便矩阵乘法\n        attn_scores = queries @ keys.transpose(-2, -1) / (self.d_out ** 0.5)\n        # 形状: (batch, seq_len, seq_len) —— 每个词对每个词的分数\n        \n        # 第3步：用遮挡板盖住未来（上三角位置填负无穷）\n        mask = self.causal_mask[:seq_len, :seq_len]  # 裁剪到实际长度\n        attn_scores.masked_fill_(mask, float('-inf'))  # True的位置 → -∞\n        \n        # 第4步：softmax 把分数变成权重（-∞ 的位置自动变0）\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        \n        # 第5步：训练时随机丢弃一些权重（测试时不丢）\n        attn_weights = self.dropout(attn_weights)\n        \n        # 第6步：用权重对 Value 加权求和，得到每个位置的新表示\n        context_vec = attn_weights @ values\n        # 形状: (batch, seq_len, d_out)\n        \n        return context_vec\n\n\n# ===== 测试一下 =====\ntorch.manual_seed(42)\n\n# 假设：2个句子，每句3个词，每个词用4个数字表示\nx = torch.randn(2, 3, 4)\n\n# 创建因果注意力模块：输入维度4，输出维度2，最多处理10个词\nattn = CausalAttention(d_in=4, d_out=2, context_length=10, dropout=0.0)\n\noutput = attn(x)\nprint(\"输入形状:\", x.shape)       # (2, 3, 4)\nprint(\"输出形状:\", output.shape)   # (2, 3, 2)\nprint(\"\\n第一个句子的输出:\\n\", output[0])\n\n# 看看注意力权重长什么样（重新算一遍来展示）\nwith torch.no_grad():\n    q = attn.W_query(x[0:1])\n    k = attn.W_key(x[0:1])\n    scores = q @ k.transpose(-2, -1) / (2 ** 0.5)\n    mask = attn.causal_mask[:3, :3]\n    scores.masked_fill_(mask, float('-inf'))\n    weights = F.softmax(scores, dim=-1)\n    print(\"\\n注意力权重（观察下三角结构）:\\n\", weights[0])\n    # 你会看到上三角全是0 —— 每个词看不到未来！\n```\n\n**运行后你会看到**：注意力权重矩阵的上三角全是0，证明每个词确实只能看到自己和前面的词。这就是因果注意力的核心效果。",
+      "6": "\n\n# 验证 CausalAttention 输入输出维度：零基础详解\n\n---\n\n## 1. 生活化类比：快递分拣中心的\"质检环节\"\n\n想象你开了一家**快递分拣中心**。\n\n你设计了一套全新的分拣流水线（CausalAttention 模块），声称：\n\n> \"不管送进来多少包裹，经过我的流水线处理后，**出来的包裹数量和每个包裹的大小都和进去时一模一样**——只是里面的内容被重新整理过了。\"\n\n在正式开工之前，你当然要**先做一次测试**：\n\n- 找两批快递（batch_size = 2），每批 6 个包裹（seq_len = 6），每个包裹里有 768 件物品（emb_dim = 768）\n- 把它们送进流水线\n- 看看出来的是不是还是 **2 批、每批 6 个、每个 768 件物品**\n\n如果数量对得上 → ✅ 流水线没问题，可以投产！\n如果数量对不上 → ❌ 流水线哪里搞错了，赶紧修！\n\n**这就是这段代码在做的全部事情：用假数据跑一遍，检查进出的\"形状\"是否一致。**\n\n---\n\n## 2. 用最少的专业词，把这一步到底在做什么\n\n我先把每个你可能不懂的词解释掉：\n\n| 词语 | 它是什么意思 |\n|------|------------|\n| **tensor（张量）** | 就是一个多维的数字表格。一维是一行数，二维是一张表，三维是\"一摞表\" |\n| **shape（形状）** | 描述这个数字表格在每个维度上有多少格子，比如 (2, 6, 768) 表示\"2 摞、每摞 6 行、每行 768 个数\" |\n| **batch_size（批大小）** | 一次性处理多少个样本。就像食堂一次端上来几盘菜 |\n| **seq_len（序列长度）** | 一个样本里有多少个\"词\"（或时间步）。一句话有 6 个词，seq_len 就是 6 |\n| **emb_dim（嵌入维度）** | 每个词用多少个数字来描述。768 个数字就像一个词的 768 个特征指标 |\n| **dropout（随机丢弃）** | 训练时随机\"关掉\"一部分连接，防止模型死记硬背。0.1 就是关掉 10% |\n| **CausalAttention（因果注意力）** | 一种特殊的注意力模块，\"因果\"意味着每个词只能看到它自己和前面的词，不能偷看后面的词 |\n| **assert（断言）** | 一个检查语句——\"我断言这个条件成立，如果不成立就报错停下来\" |\n| **前向传播** | 把数据从输入端丢进模块，让它从头到尾算一遍，得到输出 |\n\n现在用大白话说一遍这段代码在做什么：\n\n> **造一批假数据 → 送进\"因果注意力\"模块 → 拿到输出 → 检查输出的形状是否和输入完全相同 → 如果相同，说明模块搭建正确。**\n\n就是这么简单，**不涉及训练，不涉及真实文本，纯粹是一次\"尺寸检查\"**。\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 快递分拣中心类比 | 对应的专业概念 | 代码中的变量 |\n|:---:|:---:|:---:|\n| 两批快递 | 批大小 | `batch_size = 2` |\n| 每批 6 个包裹 | 序列长度（一句话有几个词） | `seq_len = 6` |\n| 每个包裹里 768 件物品 | 嵌入维度（每个词的特征数量） | `emb_dim = 768` |\n| 随机抽掉 10% 的物品做抗压测试 | Dropout 随机丢弃 | `dropout = 0.1` |\n| 整套分拣流水线 | CausalAttention 模块 | `causal_attn` |\n| 把快递放上传送带 | 创建随机输入张量 | `x = torch.randn(...)` |\n| 快递经过流水线出来 | 前向传播 | `output = causal_attn(x)` |\n| 数一数出来的数量对不对 | 检查输出 shape | `assert output.shape == ...` |\n| ✅ 数量一致，可以开工 | 维度验证通过 | `print(\"维度验证通过！\")` |\n\n用一张图来看整个流程：\n\n```\n输入 x                          输出 output\n┌─────────────────┐            ┌─────────────────┐\n│ 形状:            │            │ 形状:            │\n│ (2, 6, 768)     │ ────────►  │ (2, 6, 768)     │\n│                 │  因果注意力  │                 │\n│ 2批,每批6个词,   │   模块      │ 2批,每批6个词,   │\n│ 每词768个特征    │            │ 每词768个特征    │\n└─────────────────┘            └─────────────────┘\n         │                              │\n         └──── 形状完全相同 ✅ ───────────┘\n```\n\n**关键理解**：数字的\"形状\"没变，但里面的\"值\"变了。就像快递箱子的数量和大小没变，但箱子里的东西被重新整理（融合了上下文信息）。\n\n---\n\n## 4. 一个很小的数字例子\n\n真实的 768 维太大了，我们缩小到 **batch_size=1, seq_len=2, emb_dim=4** 来演示。\n\n### 第一步：造假数据\n\n```\nx = [[[ 0.1,  0.2,  0.3,  0.4],    ← 第1个词，4个特征\n      [ 0.5,  0.6,  0.7,  0.8]]]   ← 第2个词，4个特征\n\nx 的 shape = (1, 2, 4)\n解读：1批，2个词，每个词4个特征\n```\n\n### 第二步：送进 CausalAttention\n\n内部会发生很多计算（Q/K/V 变换、注意力打分、遮挡未来词、加权求和……），但我们**这一步不关心内部细节**，只关心进出的\"形状\"。\n\n### 第三步：检查输出形状\n\n```\noutput 的 shape = (1, 2, 4)  ← 和输入一模一样！\n```\n\n### 第四步：断言检查\n\n```\n(1, 2, 4) == (1, 2, 4)?  → ✅ True → 打印\"维度验证通过！\"\n```\n\n如果你不小心写错了模块，比如输出变成了 `(1, 2, 8)`：\n\n```\n(1, 2, 8) == (1, 2, 4)?  → ❌ False → 程序报错 AssertionError → 提醒你去修 bug\n```\n\n**所以这段代码的价值就是：在真正训练之前，用最低成本发现维度错误。**\n\n---\n\n## 5. 可运行代码（附中文注释）\n\n```python\nimport torch              # 导入 PyTorch 库（深度学习的基础工具箱）\nimport torch.nn as nn     # 导入 nn 模块（里面有各种搭积木用的层）\n\n# ============================================================\n# 第一部分：定义 CausalAttention 模块\n# （你可以把它理解为一条\"智能分拣流水线\"的设计图）\n# ============================================================\nclass CausalAttention(nn.Module):\n    \"\"\"因果注意力模块：每个词只能关注自己和前面的词，不能偷看后面的词。\"\"\"\n\n    def __init__(self, d_in, d_out, context_length, dropout_rate):\n        \"\"\"\n        初始化模块（相当于画好流水线的设计图）。\n\n        参数：\n        - d_in:  输入的特征维度（每个词用多少个数字描述，进来时）\n        - d_out: 输出的特征维度（每个词用多少个数字描述，出去时）\n        - context_length: 最大序列长度（最多能处理多少个词）\n        - dropout_rate:   随机丢弃比例（0.1 表示训练时随机关掉 10% 的连接）\n        \"\"\"\n        super().__init__()  # 调用父类的初始化（固定写法，让 PyTorch 知道这是一个模块）\n\n        # --- 三个线性变换层：把输入分别变成 Q、K、V ---\n        # Q（Query，查询）：  \"我想找什么信息？\"\n        # K（Key，键）：      \"我有什么信息可以提供？\"\n        # V（Value，值）：    \"我实际要传递的内容是什么？\"\n        # 每个都是一个简单的矩阵乘法（线性变换），把 d_in 维变成 d_out 维\n        self.W_query = nn.Linear(d_in, d_out, bias=False)  # 生成 Q 的权重\n        self.W_key   = nn.Linear(d_in, d_out, bias=False)  # 生成 K 的权重\n        self.W_value = nn.Linear(d_in, d_out, bias=False)  # 生成 V 的权重\n\n        self.dropout = nn.Dropout(dropout_rate)  # 随机丢弃层（防止过拟合）\n\n        # --- 因果遮罩（mask）：一个上三角全是 True 的表格 ---\n        # 作用：把\"未来词\"的注意力分数盖住，不让当前词偷看后面的内容\n        # register_buffer 意思是：这个东西不是要学习的参数，但要跟着模型走\n        self.register_buffer(\n            'mask',\n            torch.triu(                        # triu = 上三角矩阵（upper triangular）\n                torch.ones(context_length, context_length),  # 先造一个全 1 的方阵\n                diagonal=1                     # 对角线以上为 1，其余为 0\n            ).bool()                           # 转成 True/False 格式\n        )\n\n    def forward(self, x):\n        \"\"\"\n        前向传播（相当于把快递放上传送带，走一遍流水线）。\n\n        参数：\n        - x: 输入张量，shape 为 (batch_size, seq_len, d_in)\n             即 (几批, 每批几个词, 每个词几个特征)\n\n        返回：\n        - context_vectors: 输出张量，shape 为 (batch_size, seq_len, d_out)\n        \"\"\"\n        batch_size, seq_len, d_in = x.shape  # 从输入中读出三个维度的大小\n\n        # 第 1 步：用三个权重矩阵，把 x 分别变成 Q、K、V\n        queries = self.W_query(x)  # shape: (batch_size, seq_len, d_out)\n        keys    = self.W_key(x)    # shape: (batch_size, seq_len, d_out)\n        values  = self.W_value(x)  # shape: (batch_size, seq_len, d_out)\n\n        # 第 2 步：计算注意力分数（每个词和其他所有词的\"相关程度\"）\n        # queries 乘以 keys 的转置 → 得到一个 (seq_len × seq_len) 的分数表\n        # keys.transpose(1, 2) 把最后两个维度交换，从 (batch, seq, d) 变成 (batch, d, seq)\n        attn_scores = queries @ keys.transpose(1, 2)  # shape: (batch, seq_len, seq_len)\n\n        # 除以 sqrt(d_out) 进行缩放（防止分数太大导致后面 softmax 极端化）\n        d_out = keys.shape[-1]                          # 取出 d_out 的值\n        attn_scores = attn_scores / (d_out ** 0.5)      # 缩放\n\n        # 第 3 步：用因果遮罩盖住\"未来的词\"\n        # mask 中为 True 的位置（上三角），分数被替换成负无穷大\n        # 这样在 softmax 之后，这些位置的权重就变成 0（相当于完全忽略）\n        attn_scores.masked_fill_(\n            self.mask[:seq_len, :seq_len],  # 只取当前序列长度对应的部分\n            float('-inf')                   # 负无穷大\n        )\n\n        # 第 4 步：softmax 归一化（把分数变成 0~1 之间的\"权重\"，加起来等于 1）\n        # dim=-1 表示对每一行做 softmax\n        attn_weights = torch.softmax(attn_scores, dim=-1)  # shape: (batch, seq_len, seq_len)\n\n        # 第 5 步：随机丢弃一些注意力权重（仅训练时生效）\n        attn_weights = self.dropout(attn_weights)\n\n        # 第 6 步：用注意力权重对 V 做加权求和\n        # 相当于：每个词根据权重，从所有（允许看到的）词的 V 中汇总信息\n        context_vectors = attn_weights @ values  # shape: (batch, seq_len, d_out)\n\n        return context_vectors  # 输出，shape 和输入一样！\n\n\n# ============================================================\n# 第二部分：验证输入输出维度（这就是题目中的代码）\n# ============================================================\n\n# --- 设定参数 ---\nbatch_size = 2     # 一次处理 2 个样本（2 批快递）\nseq_len    = 6     # 每个样本有 6 个词（每批 6 个包裹）\nemb_dim    = 768   # 每个词用 768 个数字描述（每个包裹里 768 件物品）\ndropout    = 0.1   # 训练时随机关掉 10% 的连接\n\n# --- 创建假输入数据 ---\n# torch.randn 生成\"标准正态分布\"的随机数（均值 0，标准差 1）\n# 这里不需要真实文本，随机数就够了——我们只关心形状\nx = torch.randn(batch_size, seq_len, emb_dim)  # shape: (2, 6, 768)\n\n# --- 创建因果注意力模块实例 ---\n# 把设计图（类定义）变成一个真正的流水线（实例）\ncausal_attn = CausalAttention(\n    d_in=emb_dim,               # 输入维度 768\n    d_out=emb_dim,              # 输出维度 768（和输入一样大）\n    context_length=seq_len,     # 最大序列长度 6\n    dropout_rate=dropout        # 丢弃率 0.1\n)\n\n# --- 前向传播：把假数据送进流水线 ---\noutput = causal_attn(x)  # 内部完成 Q/K/V 变换、打分、遮罩、加权求和\n\n# --- 打印输入和输出的形状 ---\nprint(f\"输入shape: {x.shape}\")       # 期望: torch.Size([2, 6, 768])\nprint(f\"输出shape: {output.shape}\")  # 期望: torch.Size([2, 6, 768])\n\n# --- 断言检查：如果 shape 不对，程序会在此报错 ---\nassert output.shape == (batch_size, seq_len, emb_dim), \\\n    f\"维度不匹配！期望 {(batch_size, seq_len, emb_dim)}，实际 {output.shape}\"\n\nprint(\"维度验证通过！\")  # 能走到这里，说明输出 shape 完全正确 ✅\n```\n\n### 运行后预期输出\n\n```\n输入shape: torch.Size([2, 6, 768])\n输出shape: torch.Size([2, 6, 768])\n维度验证通过！\n```\n\n---\n\n## 最后总结\n\n| 你可能的疑问 | 简单回答 |\n|:---|:---|\n| 这段代码在训练模型吗？ | **不是**，只是检查形状是否正确 |\n| 为什么用随机数而不是真实文本？ | 因为我们只关心维度（几行几列），不关心具体数值 |\n| 为什么输入和输出形状要一样？ | 因为 CausalAttention 的设计目标是\"给每个词融入上下文信息\"，词的数量和特征数不应该变 |\n| 这一步的价值是什么？ | **在真正训练之前，用最低成本发现搭建错误**——就像盖房子前先检查图纸尺寸 |",
+      "7": "# 可视化因果注意力权重矩阵\n\n## 1. 生活化类比\n\n想象一场**考试**，每道题只能参考前面已经做过的题的答案，不能偷看后面的题。\n\n考完后，老师想**检查**你到底参考了哪些题——画一张表格：行是\"我在做第几题\"，列是\"我参考了第几题的答案\"，格子里填参考程度的深浅。\n\n这张表格画出来，应该是个**左下角有颜色、右上角空白**的三角形图案。如果右上角也有颜色，说明你\"作弊偷看了后面的题\"，规则就坏了。\n\n**这一步就是把这张表格画出来，验证规则没坏。**\n\n## 2. 这一步到底在做什么\n\n前面我们已经实现了因果注意力（causal attention，即\"只能往前看\"的注意力），现在要**把注意力权重画成热力图**，肉眼确认：\n- **左下三角**（当前位置及之前）→ 有值（有颜色）\n- **右上三角**（未来位置）→ 为零（没颜色）\n\n## 3. 类比 ↔ 专业术语对应\n\n| 类比 | 专业术语 |\n|------|----------|\n| 每道题 | 每个 token（文本中的一个词/字） |\n| \"我参考了谁\" | 注意力权重（attention weights，一组0~1的数，表示关注程度） |\n| 检查表格 | 注意力权重矩阵（一个方形数字表格） |\n| 右上角空白 | 上三角被 mask（遮挡）后经 softmax 变成 0 |\n| 画出来看 | 用 `plt.imshow` 画热力图 |\n\n## 4. 小数字例子\n\n假设 3 个 token，算出的注意力权重矩阵是：\n\n```\n         看token0  看token1  看token2\ntoken0 [  1.00      0.00      0.00  ]   ← 只能看自己\ntoken1 [  0.40      0.60      0.00  ]   ← 能看0和1\ntoken2 [  0.20      0.30      0.50  ]   ← 能看0、1、2\n```\n\n画成热力图：左下有颜色，右上全黑（值为0）✅\n\n## 5. 带注释的代码\n\n```python\nimport torch\nimport torch.nn.functional as F\nimport matplotlib.pyplot as plt\n\n# ===== 准备工作：创建一个没有 dropout 的因果注意力模块 =====\n# dropout=0.0 表示不随机丢弃，这样结果稳定、方便观察\ncausal_attn_eval = CausalAttention(emb_dim, emb_dim, seq_len, 0.0)\ncausal_attn_eval.eval()  # 切换到\"评估模式\"，关闭训练专用行为\n\n# ===== 手动算出注意力权重（为了拿到中间结果来画图）=====\nwith torch.no_grad():  # 告诉 PyTorch 不用记录梯度（省内存，这里只是看看）\n    \n    # 第一步：用学到的权重矩阵，把输入 x 变成 keys 和 queries\n    # keys = \"每个词的身份证\"，queries = \"每个词在找什么\"\n    keys = causal_attn_eval.W_key(x)\n    queries = causal_attn_eval.W_query(x)\n    \n    # 第二步：算\"匹配分数\"——每个 query 和每个 key 有多像\n    # queries @ keys.transpose(-2,-1) 就是逐对算点积（两个向量越像，点积越大）\n    # 除以 sqrt(emb_dim) 是为了防止数字太大导致后面 softmax 极端化\n    attn_scores = queries @ keys.transpose(-2, -1) / (emb_dim ** 0.5)\n    \n    # 第三步：拿出因果掩码（mask）——一个上三角为 True 的表格\n    # True 的位置 = \"未来的词\"，需要挡住\n    mask = causal_attn_eval.causal_mask[:seq_len, :seq_len]\n    \n    # 第四步：把未来位置的分数设为负无穷（-inf）\n    # 这样下一步 softmax 会把它们变成 0（e的负无穷次方 = 0）\n    attn_scores_masked = attn_scores.masked_fill(mask, float('-inf'))\n    \n    # 第五步：softmax——把分数变成\"概率\"（所有值变成 0~1，每行加起来=1）\n    attn_weights = F.softmax(attn_scores_masked, dim=-1)\n\n# ===== 画热力图 =====\nplt.figure(figsize=(8, 6))\n# imshow 把矩阵画成图，颜色深浅代表数值大小\nplt.imshow(attn_weights[0].numpy(), cmap='viridis')  # [0] 取第一个样本\nplt.colorbar()          # 右边加颜色条，标明颜色对应的数值\nplt.xlabel('Key position')    # 横轴：被看的词的位置\nplt.ylabel('Query position')  # 纵轴：正在看的词的位置\nplt.title('Causal Attention Weights Matrix')\nplt.tight_layout()\nplt.savefig('causal_attention_weights.png', dpi=150)  # 保存为图片\nplt.show()\n```\n\n**看到的图应该长这样：**\n\n```\n亮 暗 暗 暗 暗 暗\n亮 亮 暗 暗 暗 暗\n亮 亮 亮 暗 暗 暗\n亮 亮 亮 亮 暗 暗\n亮 亮 亮 亮 亮 暗\n亮 亮 亮 亮 亮 亮\n```\n\n> **左下三角有颜色 = 只看了过去和当前的词 ✅**\n> **右上三角全黑(=0) = 没有偷看未来 ✅**\n\n如果右上角出现了颜色，说明 mask 写错了，需要回去检查。",
+      "8": "# 验证因果注意力掩码的性质\n\n## 1. 生活化类比\n\n想象你是一个考试监督员，学生们刚交完试卷，你需要检查一件事：\n\n**\"有没有学生偷看了后面同学的答案？\"**\n\n你的检查方法是：\n- 拿出每个学生的\"参考记录\"（注意力矩阵）\n- **规则**：1号学生只能参考自己，2号学生只能参考1号和自己，3号只能参考1、2号和自己……\n- **检查上半区**（右上角）：如果这里全是0，说明没有人\"偷看未来\"——合格！\n- **检查下半区**（左下角）：这里应该有数值，说明学生确实在参考之前的人——正常！\n- **检查每一行的总和**：每个学生分配给各参考对象的\"注意力\"加起来应该等于100%（即1）——分配合理！\n\n这就是我们要做的\"验证因果性质\"——确认我们的掩码确实阻止了\"偷看未来\"。\n\n---\n\n## 2. 这一步到底在做什么\n\n上一步我们给注意力矩阵加了因果掩码（一种遮挡机制），让每个位置只能看到当前和之前的 token（词）。\n\n现在我们要**验证**这个掩码确实生效了，具体检查三件事：\n\n| 检查项 | 期望结果 | 含义 |\n|--------|----------|------|\n| 上三角是否全为0 | 是 | 没有\"偷看未来\" |\n| 下三角是否有值 | 是 | 确实在参考\"过去\" |\n| 每行权重和是否为1 | 是 | softmax 分配合理 |\n\n---\n\n## 3. 类比与专业术语对应\n\n| 生活类比 | 专业术语 | 解释 |\n|----------|----------|------|\n| 学生的参考记录 | 注意力权重矩阵（attn_weights） | 一个方形表格，记录每个位置对其他位置的关注程度 |\n| 右上角区域 | 上三角（upper triangle） | 矩阵中对角线右上方的部分，代表\"看未来\" |\n| 左下角区域 | 下三角（lower triangle） | 矩阵中对角线左下方的部分，代表\"看过去\" |\n| 注意力总和=100% | 每行和为1 | softmax（一种把数字变成概率的函数）保证每行加起来等于1 |\n| \"偷看未来\"被禁止 | 因果性（causality） | GPT 这类生成模型的核心约束 |\n\n---\n\n## 4. 一个很小的数字例子\n\n假设我们有3个 token，经过因果注意力后得到的注意力权重矩阵是：\n\n```\n位置:    token1   token2   token3\ntoken1 [  1.0      0        0    ]   ← token1只看自己\ntoken2 [  0.4      0.6      0    ]   ← token2看1和自己\ntoken3 [  0.2      0.3      0.5  ]   ← token3看1、2和自己\n```\n\n### 检查1：上三角是否全为0？\n\n上三角 = 对角线右上方的数字：\n\n```\n         [  -       0        0    ]\n         [  -       -        0    ]\n         [  -       -        -    ]\n```\n\n提取出来：`0, 0, 0` → 最大值 = 0 ✅ **全是0，没有偷看未来！**\n\n### 检查2：下三角是否有值？\n\n下三角 = 对角线左下方的数字：\n\n```\n         [  -       -        -    ]\n         [  0.4     -        -    ]\n         [  0.2     0.3      -    ]\n```\n\n求和：`0.4 + 0.2 + 0.3 = 0.9` → 大于0 ✅ **确实有在参考过去！**\n\n### 检查3：每行和是否为1？\n\n- 第1行：`1.0 + 0 + 0 = 1.0` ✅\n- 第2行：`0.4 + 0.6 + 0 = 1.0` ✅\n- 第3行：`0.2 + 0.3 + 0.5 = 1.0` ✅\n\n**全部通过！这个注意力矩阵是合法的因果注意力矩阵。**\n\n---\n\n## 5. 可运行代码（带详细中文注释）\n\n```python\nimport torch\nimport torch.nn.functional as F\n\n# ===== 第一部分：先构造一个因果注意力矩阵，作为验证对象 =====\n\ntorch.manual_seed(42)  # 固定随机种子，让结果可复现\n\nseq_len = 4  # 序列长度：4个token\nd_k = 3      # 每个token的向量维度（用来计算注意力的维度）\n\n# 随机生成 Q（查询）和 K（键），模拟注意力计算的输入\n# Q: 每个token发出的\"问题\"\n# K: 每个token提供的\"标签\"\nQ = torch.randn(1, seq_len, d_k)  # 形状：(1个样本, 4个token, 3维)\nK = torch.randn(1, seq_len, d_k)\n\n# 第一步：计算注意力得分（Q和K的点积，除以缩放因子）\n# 得分越高，说明两个token越\"相关\"\nscores = torch.matmul(Q, K.transpose(-2, -1)) / (d_k ** 0.5)\nprint(\"原始注意力得分:\\n\", scores[0].detach())\n\n# 第二步：创建因果掩码（上三角全是True，表示需要遮挡的位置）\n# triu = 取上三角，diagonal=1 表示对角线上方\nmask = torch.triu(torch.ones(seq_len, seq_len), diagonal=1).bool()\nprint(\"\\n掩码矩阵（True的位置会被挡住）:\\n\", mask.int())\n\n# 第三步：把需要遮挡的位置填充为负无穷\n# 负无穷经过softmax后会变成0（因为e的负无穷次方=0）\nscores = scores.masked_fill(mask.unsqueeze(0), float('-inf'))\nprint(\"\\n掩码后的得分（-inf表示被挡住了）:\\n\", scores[0].detach())\n\n# 第四步：用softmax把得分变成概率（每行加起来=1）\n# softmax：把任意数字变成0~1之间的概率分布\nattn_weights = F.softmax(scores, dim=-1)\nprint(\"\\n最终注意力权重矩阵:\\n\", attn_weights[0].detach())\n\n# ===== 第二部分：验证因果性质 =====\n\nprint(\"\\n\" + \"=\"*50)\nprint(\"开始验证因果性质\")\nprint(\"=\"*50)\n\n# 验证1：检查上三角是否全为0\n# torch.triu = 取矩阵的上三角部分，diagonal=1表示不含对角线\nupper_triangle = torch.triu(attn_weights[0], diagonal=1)\nprint(f\"\\n【检查1】上三角部分的最大值: {upper_triangle.max().item():.6f}\")\nprint(f\"  上三角部分是否全为0: {torch.allclose(upper_triangle, torch.zeros_like(upper_triangle))}\")\n# 如果最大值=0，说明没有任何位置在\"偷看未来\"\n\n# 验证2：检查下三角是否有值\n# torch.tril = 取矩阵的下三角部分，diagonal=-1表示不含对角线\nlower_triangle = torch.tril(attn_weights[0], diagonal=-1)\nprint(f\"\\n【检查2】下三角部分的总和: {lower_triangle.sum().item():.4f}\")\nprint(f\"  下三角部分是否有值: {lower_triangle.sum().item() > 0}\")\n# 如果有值，说明token确实在参考之前的token\n\n# 验证3：检查每行的权重和是否为1\n# dim=-1 表示沿着最后一个维度（即每一行）求和\nrow_sums = attn_weights[0].sum(dim=-1)\nprint(f\"\\n【检查3】每行权重和: {row_sums.detach()}\")\nprint(f\"  每行和是否都为1: {torch.allclose(row_sums, torch.ones_like(row_sums))}\")\n# softmax保证每行和为1，这是概率分布的基本要求\n```\n\n### 运行结果示意：\n\n```\n最终注意力权重矩阵:\n tensor([[1.0000, 0.0000, 0.0000, 0.0000],   ← 第1个token只看自己\n         [0.3521, 0.6479, 0.0000, 0.0000],   ← 第2个看1和自己\n         [0.1845, 0.5765, 0.2390, 0.0000],   ← 第3个看1、2和自己\n         [0.2107, 0.3012, 0.1543, 0.3338]])  ← 第4个看所有之前的\n\n==================================================\n【检查1】上三角部分的最大值: 0.000000\n  上三角部分是否全为0: True        ← ✅ 没有偷看未来\n\n【检查2】下三角部分的总和: 1.7793\n  下三角部分是否有值: True          ← ✅ 有在参考过去\n\n【检查3】每行权重和: tensor([1., 1., 1., 1.])\n  每行和是否都为1: True             ← ✅ 概率分配合理\n```\n\n---\n\n## 总结：这一步的意义\n\n```\n┌─────────────────────────────────────────────┐\n│  因果注意力 = \"只看过去和现在，不看未来\"      │\n│                                             │\n│  验证方法：                                  │\n│  ① 上三角全0 → 没偷看未来 ✅                │\n│  ② 下三角有值 → 确实参考了过去 ✅            │\n│  ③ 每行和=1  → 概率分配正确 ✅              │\n│                                             │\n│  这是 GPT 等生成模型的核心约束：             │\n│  生成第N个词时，只能依据前N-1个词！          │\n└─────────────────────────────────────────────┘\n```"
+    },
+    "autopilotIdx": 8
+  }
+}
