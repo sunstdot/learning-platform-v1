@@ -40,10 +40,15 @@ def save_step_file(plan_key: str, step_id: str, step_detail, ai_for_step) -> Non
         json.dump(entry, f, ensure_ascii=False, indent=2)
 
 
-async def generate_one(step: dict, book_data: dict) -> dict | None:
+async def generate_one(step: dict, book_data: dict, previous_steps: list[dict]) -> dict | None:
     """Run the detail stream and assemble the cached stepDetail object."""
     detail = None
-    async for evt in generate_step_detail_stream(step, book_data, detail_level="normal"):
+    async for evt in generate_step_detail_stream(
+        step,
+        book_data,
+        detail_level="normal",
+        previous_steps=previous_steps,
+    ):
         ev, data = evt["event"], evt["data"]
         if ev == "result":
             detail = data
@@ -59,6 +64,7 @@ def main(start: int, end: int, force: bool):
     plan_key = index["activePlanKey"]
     plan = index["plans"][plan_key]
     steps_meta = {s["step_id"]: s for s in plan["steps"]}
+    ordered_steps = plan["steps"]
     book_id = plan["bookId"]
     book_data = load_book(book_id)
 
@@ -87,7 +93,8 @@ def main(start: int, end: int, force: bool):
         print(f"=== {step_id}: {title} — generating detail ===", flush=True)
         t0 = time.time()
         try:
-            detail = asyncio.run(generate_one(meta, book_data))
+            current_index = ordered_steps.index(meta)
+            detail = asyncio.run(generate_one(meta, book_data, ordered_steps[:current_index]))
         except Exception as e:  # noqa: BLE001
             failed += 1
             print(f"  FAILED: {e}", flush=True)

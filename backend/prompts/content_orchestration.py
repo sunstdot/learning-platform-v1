@@ -3,11 +3,11 @@ def get_orchestration_prompt(step_info: str, chunks_text: str, detail_level: str
 
     # --- detail_level tweaks ---
     if detail_level == "detailed":
-        action_steps_note = "（至少 10-20 步，每步的 detail 必须包含具体代码/公式/详细解释）"
+        action_steps_note = "（5-8 步；增加推导深度，不要为了显得详细而拆出更多步骤）"
         knowledge_note = "每个知识点的 full_explain 要非常详细，包含完整推导和代码"
     else:
-        action_steps_note = "（8-15 步，粒度适中）"
-        knowledge_note = "full_explain 覆盖关键内容即可，300 字以内"
+        action_steps_note = "（4-7 步，每一步都必须产生可观察的进展）"
+        knowledge_note = "full_explain 只覆盖本步新增内容，通常控制在 150-250 字"
 
     system_prompt = f"""你是一位教学编排师。你的任务是将一个学习步骤展开为一个完整的「学习微课程」。
 
@@ -18,7 +18,7 @@ def get_orchestration_prompt(step_info: str, chunks_text: str, detail_level: str
 ─────────────────────────────
 - problem: 这个知识点要解决的真实问题是什么
 - difficulty_without: 如果没有这个技术/方法，会遇到什么具体困难
-- analogy: 一个直觉性的类比（帮助零基础理解）
+- analogy: 类比是可选项。仅当本步首次出现抽象概念且类比能明显降低理解门槛时填写，否则输出 null；最多 2-3 句话
 
 ─────────────────────────────
 2. knowledge_map — 核心知识图谱（What）
@@ -45,6 +45,7 @@ def get_orchestration_prompt(step_info: str, chunks_text: str, detail_level: str
 - related_knowledge: 关联的知识点 id 列表（如 ["k1","k2"]）
 
 步骤之间要有明确的承接关系，后一步建立在前一步的结果之上。
+第一步必须说明复用了哪些已学概念或已有产物；后续步骤只描述相对前一步新增的操作。
 
 ─────────────────────────────
 4. practice — 动手实践清单
@@ -84,6 +85,14 @@ def get_orchestration_prompt(step_info: str, chunks_text: str, detail_level: str
 - knowledge_map 必须按依赖顺序排列（被依赖的排前面）
 - action_steps 必须前后连贯，后一步建立在前一步之上"""
 
+    system_prompt += """
+- 学习记录中的“已学过”不等于已掌握。默认简短承接已覆盖内容，重点解释本步新增概念；如果当前任务依赖的基础有缺口，针对性补讲
+- 不要重复输出前序步骤已经实现的完整模块，只给出本步新增或修改的代码
+- 区分“前序课程示例中确有函数定义”和“仅在书籍、计划或代码调用里出现的函数名”；后者不得宣称已实现。若训练所需函数未见于示例定义，先给出最小新增实现，再调用它；区分评估用无梯度函数与训练用可反向传播函数
+- 不要把计划中的交付物文件名当作用户本地已存在的文件；引用文件或变量前说明其来源，沿用已有变量，不重复创建。每一步代码依赖必须由此前步骤明确给出，验证命令也不能导入未定义符号
+- 如果书籍材料本身已经包含类比，不要再创造第二个类比
+- 优先使用书籍材料中的定义、代码和结论，不要用泛化讲解稀释核心知识"""
+
     if detail_level == "detailed":
         user_message = f"""当前步骤：
 {step_info}
@@ -93,7 +102,7 @@ def get_orchestration_prompt(step_info: str, chunks_text: str, detail_level: str
 请将这个步骤展开为完整的学习微课程。
 注意：用户要求更详细的内容：
 1. knowledge_map 的 full_explain 要包含完整的推导过程和可运行代码
-2. action_steps 至少 10-20 步，每步的 detail 要足够详细
+2. action_steps 保持 5-8 步，通过增加推导、代码和验证深度来详细化，不拆分出冗余步骤
 3. 覆盖所有关键细节和边界情况"""
     else:
         user_message = f"""当前步骤：

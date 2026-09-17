@@ -27,6 +27,12 @@ def get_task_decomposition_prompt(goal: str, toc: str) -> tuple[str, str]:
 4. **螺旋上升**：
    - 允许同一主题在不同深度重复出现
    - 先实现简化版，再迭代增强，而不是一次实现完整版
+   - 重复出现时必须明确能力升级；不要把同一个定义和类比重新讲一遍
+
+5. **连续推进**：
+   - 每一步都要复用前面已经产生的代码、结论或数据，不重新从零搭建
+   - 同一能力的基础实现与优化应相邻；不要在进入后续阶段后又返回补基础能力
+   - 调试优先作为对应编码步骤的验收和救援内容，只有形成独立诊断能力时才单列步骤
 
 ## 输出字段
 
@@ -37,7 +43,11 @@ def get_task_decomposition_prompt(goal: str, toc: str) -> tuple[str, str]:
 - objective: 这一步完成后，学习者能做到什么（以"能够..."开头）
 - chapter_refs: 对应书籍目录中的章节（列表，帮助后续从书中检索相关内容）
 - key_concepts: 这一步涉及的核心概念关键词（列表，3-5个）
+- introduced_concepts: 相比所有前序步骤，本步首次引入或真正升级的概念（列表）
+- assumed_mastered: 本步默认学习者已经掌握、不得重新完整讲解的概念（列表）
 - prerequisites: 前置条件（引用其他 step_id 或外部知识）
+- input_artifacts: 本步直接复用的前序交付物（文件名或结果列表）
+- bridge_from_previous: 一句话说明如何承接前一步，以及本步只新增什么
 - acceptance_criteria: 验收标准列表（具体、可执行、可验证）
 - deliverable: 这一步的交付物（一段代码、一个运行结果、一个理解总结等）
 - difficulty: 难度（easy / medium / hard）
@@ -46,6 +56,7 @@ def get_task_decomposition_prompt(goal: str, toc: str) -> tuple[str, str]:
 ## 约束
 - 生成至少 15 个步骤，复杂目标可以 20-30 个
 - 步骤之间有明确的依赖顺序
+- 验收标准必须与书籍原文一致；随机训练指标使用趋势或容差，不写成必然达到的固定数值
 - 第一步通常是环境搭建
 - 最后 2-3 步应该是整合、优化或扩展
 - 你只能输出一个合法的 JSON 数组，不要输出任何其他文字、解释或 markdown 标记

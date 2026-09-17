@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ContentType(str, Enum):
@@ -46,8 +46,17 @@ class Step(BaseModel):
     title: str
     type: StepType
     objective: str
+    chapter_refs: list[str] = Field(default_factory=list)
+    key_concepts: list[str] = Field(default_factory=list)
+    introduced_concepts: list[str] = Field(default_factory=list)
+    assumed_mastered: list[str] = Field(default_factory=list)
     prerequisites: list[str]
+    input_artifacts: list[str] = Field(default_factory=list)
+    bridge_from_previous: str = ""
     acceptance_criteria: list[str]
+    deliverable: str = ""
+    difficulty: str = "medium"
+    estimated_minutes: int = 0
 
 
 # --- Step detail response models ---

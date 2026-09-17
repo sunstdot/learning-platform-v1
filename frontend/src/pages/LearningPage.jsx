@@ -16,6 +16,7 @@ import StepNavigation from "../components/StepNavigation";
 import StepActionPanel from "../components/StepActionPanel";
 import KnowledgePanel from "../components/KnowledgePanel";
 import MarkdownContent from "../components/MarkdownContent";
+import { buildLearningContext, markStepCovered, unmarkStepCovered } from "../utils/learningState";
 
 const { Text } = Typography;
 
@@ -53,6 +54,7 @@ export default function LearningPage() {
   const [activeGoal, setActiveGoal] = useState("");
   const [stepDetailCache, setStepDetailCache] = useState({});
   const [aiCache, setAiCache] = useState({});
+  const [learningState, setLearningState] = useState({ covered: {} });
 
   // Right panel resizable
   const RIGHT_MIN = 260;
@@ -127,15 +129,16 @@ export default function LearningPage() {
         steps,
         stepDetailCache,
         aiCache,
+        learningState,
         currentStepId: currentStep?.step_id || null,
       },
     }));
-  }, [activePlanKey, activeBookId, activeGoal, steps, stepDetailCache, aiCache, currentStep]);
+  }, [activePlanKey, activeBookId, activeGoal, steps, stepDetailCache, aiCache, learningState, currentStep]);
 
   // Auto-save current plan on changes
   useEffect(() => {
     savePlanState();
-  }, [steps, stepDetailCache, aiCache, currentStep, savePlanState]);
+  }, [steps, stepDetailCache, aiCache, learningState, currentStep, savePlanState]);
 
   // Auto-fetch step detail if restored from cache but detail is missing
   useEffect(() => {
@@ -152,6 +155,7 @@ export default function LearningPage() {
     setSteps(plan.steps || []);
     setStepDetailCache(plan.stepDetailCache || {});
     setAiCache(plan.aiCache || {});
+    setLearningState(plan.learningState || { covered: {} });
 
     if (plan.currentStepId && plan.steps) {
       const step = plan.steps.find((s) => s.step_id === plan.currentStepId);
@@ -217,6 +221,7 @@ export default function LearningPage() {
       setActiveGoal(goal);
       setStepDetailCache({});
       setAiCache({});
+      setLearningState({ covered: {} });
       setActivePlanKey(key);
       setStatusMsg("正在分析学习目标...");
 
@@ -238,6 +243,7 @@ export default function LearningPage() {
                 steps: newSteps,
                 stepDetailCache: {},
                 aiCache: {},
+                learningState: { covered: {} },
                 currentStepId: null,
                 createdAt: Date.now(),
               },
@@ -271,6 +277,11 @@ export default function LearningPage() {
       setStatusMsg("正在编排步骤内容...");
 
       try {
+        const stepIndex = steps.findIndex((item) => item.step_id === step.step_id);
+        const previousSteps = stepIndex > 0 ? steps.slice(0, stepIndex) : [];
+        const learningContext = buildLearningContext(
+          steps, step.step_id, learningState, stepDetailCache, aiCache
+        );
         await getStepDetail(step, activeBookId, (event, data) => {
           if (event === "status") {
             setStatusMsg(typeof data === "string" ? data : data.toString());
@@ -292,7 +303,7 @@ export default function LearningPage() {
             message.error("加载步骤详情失败: " + (typeof data === "string" ? data : JSON.stringify(data)));
             setStatusMsg("");
           }
-        });
+        }, "normal", previousSteps, learningContext);
       } catch (err) {
         message.error("加载步骤详情失败: " + err.message);
       } finally {
@@ -300,17 +311,17 @@ export default function LearningPage() {
         setStatusMsg("");
       }
     },
-    [activeBookId, stepDetailCache]
+    [activeBookId, stepDetailCache, steps, learningState, aiCache]
   );
 
-  // Regenerate step detail with more detail
+  // Regenerate step detail with the latest focused-content rules
   const handleRegenerateStep = useCallback(
     async () => {
       if (!currentStep || !activeBookId) return;
 
       setDetailLoading(true);
       setStepDetail(null);
-      setStatusMsg("正在重新生成更详细的内容...");
+      setStatusMsg("正在重新生成聚焦内容...");
 
       // Clear old aiCache for this step (autopilot content will be stale)
       setAiCache((prev) => {
@@ -320,6 +331,11 @@ export default function LearningPage() {
       });
 
       try {
+        const stepIndex = steps.findIndex((item) => item.step_id === currentStep.step_id);
+        const previousSteps = stepIndex > 0 ? steps.slice(0, stepIndex) : [];
+        const learningContext = buildLearningContext(
+          steps, currentStep.step_id, learningState, stepDetailCache, aiCache
+        );
         await getStepDetail(currentStep, activeBookId, (event, data) => {
           if (event === "status") {
             setStatusMsg(typeof data === "string" ? data : data.toString());
@@ -339,7 +355,7 @@ export default function LearningPage() {
             message.error("重新生成失败: " + (typeof data === "string" ? data : JSON.stringify(data)));
             setStatusMsg("");
           }
-        }, "detailed");
+        }, "normal", previousSteps, learningContext);
       } catch (err) {
         message.error("重新生成失败: " + err.message);
       } finally {
@@ -347,7 +363,7 @@ export default function LearningPage() {
         setStatusMsg("");
       }
     },
-    [currentStep, activeBookId]
+    [currentStep, activeBookId, steps, learningState, stepDetailCache, aiCache]
   );
 
   // "I'm stuck" handler — with cache
@@ -365,7 +381,9 @@ export default function LearningPage() {
       const res = await chatWithModel(
         `我在学习这一步的时候卡住了，请用最简单的方式帮我理解，然后一步步带我做。\n\n步骤：${currentStep.title}\n目标：${currentStep.objective || ""}`,
         currentStep.title,
-        currentStep.objective || ""
+        currentStep.objective || "",
+        [],
+        buildLearningContext(steps, stepId, learningState, stepDetailCache, aiCache)
       );
       setStuckAnswer(res.answer);
       updateAiCache(stepId, "stuck", res.answer);
@@ -374,7 +392,7 @@ export default function LearningPage() {
     } finally {
       setStuckLoading(false);
     }
-  }, [currentStep, aiCache, updateAiCache]);
+  }, [currentStep, aiCache, updateAiCache, steps, learningState, stepDetailCache]);
 
   // --- Regenerate radar for current step ---
   const handleRegenerateRadar = useCallback(async () => {
@@ -416,6 +434,7 @@ export default function LearningPage() {
       setActiveGoal("");
       setStepDetailCache({});
       setAiCache({});
+      setLearningState({ covered: {} });
     }
     message.success("已删除");
   };
@@ -427,6 +446,14 @@ export default function LearningPage() {
 
   const currentStepId = currentStep?.step_id;
   const currentAiCache = currentStepId ? (aiCache[currentStepId] || {}) : {};
+  const currentIndex = steps.findIndex((step) => step.step_id === currentStepId);
+  const confirmedIndex = steps.findIndex((step) => step.step_id === learningState.coveredThroughStepId);
+  const currentCovered = currentIndex >= 0 && (
+    currentIndex <= confirmedIndex || Boolean(learningState.covered?.[currentStepId])
+  );
+  const learningContext = currentStepId
+    ? buildLearningContext(steps, currentStepId, learningState, stepDetailCache, aiCache)
+    : [];
 
   return (
     <Layout className="app-layout">
@@ -553,6 +580,11 @@ export default function LearningPage() {
               aiCache={currentAiCache}
               onAiCacheUpdate={(key, value) => updateAiCache(currentStepId, key, value)}
               onRegenerate={handleRegenerateStep}
+              learningContext={learningContext}
+              isCovered={currentCovered}
+              onMarkCovered={() => setLearningState((prev) => markStepCovered(prev, currentStepId))}
+              onUnmarkCovered={() => setLearningState((prev) => unmarkStepCovered(prev, currentStepId))}
+              canUnmarkCovered={Boolean(learningState.covered?.[currentStepId])}
             />
           )}
         </div>

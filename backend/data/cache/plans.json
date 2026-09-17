@@ -330,7 +330,7 @@
           "step_id": "step_12",
           "title": "实现多头注意力机制（Multi-Head Attention）",
           "type": "coding",
-          "objective": "能够实现高效的多头注意力，并验证多头并行计算与堆叠单头结果等价",
+          "objective": "能够实现高效的多头注意力，并理解堆叠单头与权重分割两种实现的对应关系",
           "chapter_refs": [
             "3.实现注意力机制.md - 3.6.1 堆叠多层单头注意力层",
             "3.实现注意力机制.md - 3.6.2 通过权重分割实现多头注意力机制"
@@ -347,11 +347,11 @@
           ],
           "acceptance_criteria": [
             "实现 Listing 3.4（MultiHeadAttentionWrapper，堆叠方式）",
-            "实现 Listing 3.5（MultiHeadAttention，权重分割方式），两者输出结果应等价",
+            "实现 Listing 3.5（MultiHeadAttention，权重分割方式）；如需比较数值输出，先同步两种实现的权重并关闭 dropout",
             "对 d_model=768、num_heads=12 的配置，每头维度为 64，输出 shape=(2,6,768)",
             "比较两种实现的参数量，解释为什么权重分割更高效"
           ],
-          "deliverable": "一个 multi_head_attention.py 模块，包含两种实现和等价性验证代码",
+          "deliverable": "一个 multi_head_attention.py 模块，包含两种实现及 shape、参数量对比代码",
           "difficulty": "hard",
           "estimated_minutes": 90
         },
@@ -435,9 +435,9 @@
           ],
           "acceptance_criteria": [
             "实现 Listing 4.1（占位符版 GPT），验证前向传播 shape 正确",
-            "实现 Listing 4.7（完整 GPTModel），参数量约 124M",
+            "实现 Listing 4.7（完整 GPTModel），独立输出头版本总参数量约 163M",
             "实现 Listing 4.8（generate_text_simple），用未训练模型生成 20 个 token",
-            "打印模型每层参数量，合计约 124M"
+            "打印参数量，并解释权重共享口径下为何约为 124M"
           ],
           "deliverable": "一个 gpt_model.py 模块，能用 GPTModel(GPT_CONFIG_124M) 实例化并生成文本",
           "difficulty": "hard",
@@ -488,12 +488,29 @@
             "train/eval模式",
             "周期性评估"
           ],
+          "introduced_concepts": [
+            "AdamW优化器的训练生命周期",
+            "周期性训练集/验证集评估",
+            "训练过程监控"
+          ],
+          "assumed_mastered": [
+            "GPTModel 前向传播",
+            "DataLoader",
+            "交叉熵损失与困惑度",
+            "贪心文本生成"
+          ],
           "prerequisites": [
             "step_16"
           ],
+          "input_artifacts": [
+            "gpt_model.py",
+            "data_loader.py",
+            "evaluation.py"
+          ],
+          "bridge_from_previous": "复用前面已经验证过的模型、数据加载器和损失函数，本步只负责将它们串成可监控的预训练循环。",
           "acceptance_criteria": [
             "实现 Listing 5.3（train_model_simple）",
-            "在小文本（如《判决》短篇小说）上训练 10 个 epoch，loss 从 ~10 降到 ~1",
+            "在固定随机种子的小文本实验中，训练 loss 整体明显下降且不出现 NaN/Inf；记录验证 loss 以识别过拟合",
             "每 100 步打印一次 train/val loss",
             "每个 epoch 后生成一段样本文本，观察生成质量变化"
           ],
@@ -548,7 +565,7 @@
             "模型配置"
           ],
           "prerequisites": [
-            "step_18"
+            "step_17"
           ],
           "acceptance_criteria": [
             "用 torch.save(model.state_dict()) 保存模型并重新加载，验证生成结果一致",
@@ -577,7 +594,7 @@
             "学习率敏感性"
           ],
           "prerequisites": [
-            "step_19"
+            "step_17"
           ],
           "acceptance_criteria": [
             "能用 .shape 断言在每个主要模块添加维度检查",
@@ -641,13 +658,13 @@
             "collate_fn"
           ],
           "prerequisites": [
-            "step_21"
+            "step_19"
           ],
           "acceptance_criteria": [
             "实现 Listing 7.1-7.2，下载数据并格式化为 Alpaca prompt 模板",
             "实现 Listing 7.4（InstructionDataset）和 Listing 7.5（custom_collate_fn）",
             "验证 collate_fn 能将不同长度的序列 pad 到同一长度",
-            "验证 loss 只在 response 部分计算（instruction 部分被 mask 掉）"
+            "验证 padding token 按 Listing 7.5 被正确忽略；将 response-only loss masking 作为可选对比实验，而非默认实现"
           ],
           "deliverable": "一个 instruction_data.py 模块，包含完整的数据处理和加载器代码",
           "difficulty": "hard",
@@ -776,7 +793,11 @@
           "estimated_minutes": 120
         }
       ],
-      "currentStepId": "step_26",
+      "currentStepId": "step_17",
+      "learningState": {
+        "coveredThroughStepId": "step_16",
+        "covered": {}
+      },
       "createdAt": 1775029052614
     }
   },

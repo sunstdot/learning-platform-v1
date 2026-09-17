@@ -18,6 +18,7 @@ import {
 } from "@ant-design/icons";
 import { chatWithModel } from "../api/client";
 import MarkdownContent from "./MarkdownContent";
+import { buildAutopilotPrompt } from "../utils/autopilotPrompt";
 
 const { Title, Text } = Typography;
 
@@ -144,45 +145,21 @@ function KnowledgeMapSection({ knowledgeMap }) {
 }
 
 // ─── Action Steps (Auto Pilot) — Stepper UI ───
-function AutoPilot({ actionSteps, knowledgeMap, stepTitle, stepObjective, autopilotCache, autopilotIdx, onAutopilotUpdate }) {
+function AutoPilot({ actionSteps, knowledgeMap, stepTitle, stepObjective, autopilotCache, autopilotIdx, onAutopilotUpdate, learningContext }) {
   const [currentIdx, setCurrentIdx] = useState(autopilotIdx || 0);
   const [aiContent, setAiContent] = useState(autopilotCache || {});
   const [loadingIdx, setLoadingIdx] = useState(null);
 
-  const handleExplain = async (idx, action) => {
+  const handleExplain = async (idx) => {
     if (aiContent[idx]) return;
     setLoadingIdx(idx);
     try {
-      // 构建前序步骤上下文（第一步不添加）
-      let previousStepsContext = "";
-      if (idx > 0) {
-        const prevList = actionSteps
-          .slice(0, idx)
-          .map((s, i) => `步骤${i + 1}：${s.action}${s.detail ? ` — ${s.detail}` : ""}`)
-          .join("\n");
-        previousStepsContext = `学生已经按顺序完成了以下步骤，这些概念不需要从头解释：\n${prevList}\n\n讲解规则（重要）：\n- 涉及上面已学的概念时，用一句话简短提醒（例如："Q/K/V 你已经熟悉了，这里的区别是..."），然后直接进入新内容\n- 某个概念是这步首次出现的新知识，就完整展开，不因为追求简洁而省略\n- 重点始终放在"这步新增了什么，为什么要这样做"\n\n`;
-      }
-
       const res = await chatWithModel(
-        `${previousStepsContext}请详细解释这个操作步骤，并且一定要适合零基础学习者阅读。
-
-请按下面结构回答：
-1. 先用一个生活化类比解释核心思想，不要一上来写公式。
-2. 用最少的专业词，把这一步到底要做什么讲清楚。
-3. 再把类比和专业术语一一对应起来。
-4. 给出一个很小的数字例子，逐步算出结果。
-5. 最后给出可运行代码，并用中文注释解释每一行。
-
-写作要求：
-- 遇到专业词，先用括号解释它是什么意思。
-- 公式可以出现，但必须放在通俗解释之后。
-- 不要假设我已经懂矩阵、softmax、mask、Q/K/V。
-- 输出要像老师在白板上一边画图一边讲，而不是论文说明。
-
-操作步骤：
-${action}`,
+        buildAutopilotPrompt(actionSteps, idx),
         stepTitle,
-        stepObjective
+        stepObjective,
+        [],
+        learningContext
       );
       const newContent = { ...aiContent, [idx]: res.answer };
       setAiContent(newContent);
@@ -268,7 +245,7 @@ ${action}`,
           {!aiContent[currentIdx] && loadingIdx !== currentIdx && (
             <Button
               icon={<RobotOutlined />}
-              onClick={() => handleExplain(currentIdx, step.action + (step.detail ? ": " + step.detail : ""))}
+              onClick={() => handleExplain(currentIdx)}
               className="ap-explain-btn"
             >
               AI 详细讲解
@@ -472,7 +449,7 @@ function DebugGuideSection({ debugGuide }) {
 }
 
 // ─── Exercise (unchanged) ───
-function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCacheUpdate }) {
+function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCacheUpdate, learningContext }) {
   const [answer, setAnswer] = useState(exerciseCache?.answer || "");
   const [feedback, setFeedback] = useState(exerciseCache?.feedback || null);
   const [loading, setLoading] = useState(false);
@@ -483,7 +460,7 @@ function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCache
     try {
       const res = await chatWithModel(
         `请评估我对这个知识点的理解是否正确，并给出反馈。\n\n步骤主题：${stepTitle}\n我的回答：${answer}`,
-        stepTitle, stepObjective
+        stepTitle, stepObjective, [], learningContext
       );
       setFeedback(res.answer);
       onExerciseCacheUpdate({ answer, feedback: res.answer });
@@ -533,6 +510,11 @@ export default function StepActionPanel({
   aiCache,
   onAiCacheUpdate,
   onRegenerate,
+  learningContext,
+  isCovered,
+  onMarkCovered,
+  onUnmarkCovered,
+  canUnmarkCovered,
 }) {
   const [mode, setMode] = useState(aiCache?.mode || "idle");
   const [chatMessages, setChatMessages] = useState(aiCache?.chat || []);
@@ -559,7 +541,7 @@ export default function StepActionPanel({
     setChatInput("");
     setChatLoading(true);
     try {
-      const res = await chatWithModel(q, currentStep.title, currentStep.objective || "", chatMessages);
+      const res = await chatWithModel(q, currentStep.title, currentStep.objective || "", chatMessages, learningContext);
       const finalMsgs = [...newMsgs, { role: "assistant", content: res.answer }];
       setChatMessages(finalMsgs);
       onAiCacheUpdate("chat", finalMsgs);
@@ -627,6 +609,7 @@ export default function StepActionPanel({
                 onAiCacheUpdate("autopilot", content);
                 onAiCacheUpdate("autopilotIdx", idx);
               }}
+              learningContext={learningContext}
             />
           </div>
 
@@ -641,6 +624,7 @@ export default function StepActionPanel({
             stepObjective={currentStep.objective || ""}
             exerciseCache={aiCache?.exercise || null}
             onExerciseCacheUpdate={(data) => onAiCacheUpdate("exercise", data)}
+            learningContext={learningContext}
           />
         </div>
       );
@@ -704,6 +688,7 @@ export default function StepActionPanel({
           stepObjective={currentStep.objective || ""}
           exerciseCache={aiCache?.exercise || null}
           onExerciseCacheUpdate={(data) => onAiCacheUpdate("exercise", data)}
+          learningContext={learningContext}
         />
       </div>
     );
@@ -718,11 +703,24 @@ export default function StepActionPanel({
             <Title level={4} className="step-header__title" style={{ marginBottom: 2, flex: 1 }}>
               Step {currentStep.step_id?.replace("step_", "")}: {currentStep.title}
             </Title>
-            {stepDetail && !detailLoading && (
-              <Button size="small" icon={<ReloadOutlined />} onClick={onRegenerate} className="regenerate-btn">
-                重新生成（更详细）
-              </Button>
-            )}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              {isCovered ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                  <Tag color="success" style={{ margin: 0 }}>已学过 · 可复习</Tag>
+                  {canUnmarkCovered && <Button size="small" type="link" onClick={onUnmarkCovered}>撤销</Button>}
+                </div>
+              ) : (
+                <Button size="small" icon={<CheckCircleOutlined />} onClick={onMarkCovered}
+                  disabled={!stepDetail || detailLoading}>
+                  标记本步已学过
+                </Button>
+              )}
+              {stepDetail && !detailLoading && (
+                <Button size="small" icon={<ReloadOutlined />} onClick={onRegenerate} className="regenerate-btn">
+                  重新生成（聚焦新增）
+                </Button>
+              )}
+            </div>
           </div>
           {currentStep.objective && (
             <div className="step-header__objective">{currentStep.objective}</div>
@@ -730,6 +728,12 @@ export default function StepActionPanel({
           {currentStep.deliverable && (
             <div style={{ fontSize: 12.5, color: "var(--td-text-secondary)", marginTop: 6 }}>
               <span style={{ fontWeight: 600, color: "var(--td-primary)" }}>交付物：</span>{currentStep.deliverable}
+            </div>
+          )}
+          {currentStep.bridge_from_previous && (
+            <div style={{ fontSize: 12.5, color: "var(--td-text-secondary)", marginTop: 6 }}>
+              <span style={{ fontWeight: 600, color: "var(--td-purple)" }}>承接：</span>
+              {currentStep.bridge_from_previous}
             </div>
           )}
           {currentStep.key_concepts && currentStep.key_concepts.length > 0 && (

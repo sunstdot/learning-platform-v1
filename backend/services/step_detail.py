@@ -7,6 +7,7 @@ from typing import AsyncGenerator
 from services.llm_client import async_agent_chat, async_chat
 from prompts.content_orchestration import get_orchestration_prompt
 from prompts.learning_radar import get_learning_radar_prompt
+from prompts.learning_context import format_learning_context
 
 # ---------------------------------------------------------------------------
 # Recall priority mapping: step_type -> {layer: [content_types]}
@@ -53,17 +54,59 @@ def _keyword_relevance(step_title: str, chunk: dict) -> int:
     return sum(1 for w in words if w in text)
 
 
+def _normalise_reference(value: str) -> str:
+    value = value.lower().replace(".md", "")
+    value = re.sub(r"[\s。．.:：()（）]+", "", value)
+    return value
+
+
+def _referenced_chunks(
+    chunks: list[dict],
+    chapter_refs: list[str],
+    acceptance_criteria: list[str],
+) -> list[dict]:
+    """Resolve explicit section and Listing references to source chunks."""
+    section_refs = []
+    for ref in chapter_refs or []:
+        section = ref.rsplit(" - ", 1)[-1]
+        section_refs.append(_normalise_reference(section))
+
+    listing_refs = set(
+        re.findall(r"Listing\s+[A-Z0-9]+(?:\.[A-Z0-9]+)*", " ".join(acceptance_criteria or []), re.IGNORECASE)
+    )
+    listing_refs = {_normalise_reference(ref) for ref in listing_refs}
+
+    selected: list[dict] = []
+    for chunk in chunks:
+        heading = _normalise_reference(chunk.get("heading", ""))
+        path = [_normalise_reference(part) for part in chunk.get("chapter_path", [])]
+        section_match = any(ref == heading or ref in path for ref in section_refs)
+        listing_match = any(heading.startswith(ref) for ref in listing_refs)
+        if section_match or listing_match:
+            selected.append(chunk)
+    return selected
+
+
 def filter_chunks_by_priority(
     step_type: str,
     chunks: list[dict],
     step_title: str = "",
+    chapter_refs: list[str] | None = None,
+    acceptance_criteria: list[str] | None = None,
 ) -> dict[str, list[dict]]:
     """Filter and rank chunks into core / understand / extend layers."""
     priority = RECALL_PRIORITY.get(step_type, RECALL_PRIORITY["concept"])
     result: dict[str, list[dict]] = {"core": [], "understand": [], "extend": []}
 
+    referenced = _referenced_chunks(
+        chunks,
+        chapter_refs or [],
+        acceptance_criteria or [],
+    )
+    candidate_chunks = referenced or chunks
+
     for layer, content_types in priority.items():
-        matched = [c for c in chunks if c.get("content_type") in content_types]
+        matched = [c for c in candidate_chunks if c.get("content_type") in content_types]
         # Sort by keyword relevance (descending)
         matched.sort(key=lambda c: _keyword_relevance(step_title, c), reverse=True)
         result[layer] = matched[: MAX_CHUNKS[layer]]
@@ -75,19 +118,45 @@ def filter_chunks_by_priority(
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _format_chunks_for_prompt(chunks: list[dict], max_content_len: int = 500) -> str:
+def _strip_tip_blocks(content: str) -> str:
+    """Remove optional TIP callouts while keeping the surrounding source text."""
+    output: list[str] = []
+    skipping_tip = False
+    for line in content.splitlines():
+        if line.lstrip().startswith("> [!TIP]"):
+            skipping_tip = True
+            continue
+        if skipping_tip:
+            if line.lstrip().startswith(">"):
+                continue
+            skipping_tip = False
+        output.append(line)
+    return "\n".join(output).strip()
+
+
+def _format_chunks_for_prompt(
+    chunks: list[dict],
+    max_content_len: int = 500,
+    include_tips: bool = True,
+) -> str:
     """Format a list of chunks into readable text for the LLM prompt."""
     parts: list[str] = []
     for i, c in enumerate(chunks, 1):
         heading = c.get("heading", "无标题")
         content = c.get("content", "")
+        if not include_tips:
+            content = _strip_tip_blocks(content)
         if len(content) > max_content_len:
             content = content[:max_content_len] + "..."
         parts.append(f"[{i}] {heading}\n{content}")
     return "\n\n".join(parts)
 
 
-def _build_step_info(step: dict) -> str:
+def _build_step_info(
+    step: dict,
+    previous_steps: list[dict] | None = None,
+    learning_context: list[dict] | None = None,
+) -> str:
     """Build a step info string from a step dict."""
     lines = [
         f"标题：{step.get('title', '')}",
@@ -109,6 +178,38 @@ def _build_step_info(step: dict) -> str:
             lines.append("验收标准：" + "；".join(criteria))
         else:
             lines.append(f"验收标准：{criteria}")
+
+    previous_steps = previous_steps or []
+    learned: list[str] = []
+    reusable: list[str] = []
+    for previous in previous_steps:
+        for concept in previous.get("key_concepts") or []:
+            if concept not in learned:
+                learned.append(concept)
+        artifact = previous.get("deliverable")
+        if artifact and artifact not in reusable:
+            reusable.append(artifact)
+
+    current_concepts = step.get("introduced_concepts") or step.get("key_concepts") or []
+    learned_keys = {_normalise_reference(concept) for concept in learned}
+    introduced = [
+        concept for concept in current_concepts
+        if _normalise_reference(concept) not in learned_keys
+    ]
+    assumed = step.get("assumed_mastered") or learned
+
+    if assumed:
+        lines.append("课程先修概念（不代表用户已掌握）：" + "、".join(assumed))
+    if introduced:
+        lines.append("本步新增概念：" + "、".join(introduced))
+    if reusable:
+        lines.append("可复用产物：" + "、".join(reusable))
+    bridge = step.get("bridge_from_previous")
+    if bridge:
+        lines.append(f"与前一步的承接：{bridge}")
+    history = format_learning_context(learning_context)
+    if history:
+        lines.append(history)
     return "\n".join(lines)
 
 
@@ -512,6 +613,8 @@ async def generate_step_detail_stream(
     step: dict,
     book_data: dict,
     detail_level: str = "normal",
+    previous_steps: list[dict] | None = None,
+    learning_context: list[dict] | None = None,
 ) -> AsyncGenerator[dict, None]:
     """Async generator that yields SSE event dicts for step detail generation."""
     try:
@@ -520,16 +623,27 @@ async def generate_step_detail_stream(
         step_title = step.get("title", "")
 
         # 1. Filter chunks by priority
-        filtered = filter_chunks_by_priority(step_type, chunks, step_title)
+        filtered = filter_chunks_by_priority(
+            step_type,
+            chunks,
+            step_title,
+            chapter_refs=step.get("chapter_refs") or [],
+            acceptance_criteria=step.get("acceptance_criteria") or [],
+        )
 
         # 2. Status: analysing
         yield {"event": "status", "data": "正在分析步骤内容..." if detail_level == "normal" else "正在生成更详细的步骤内容..."}
 
         # 3. Format chunks — tighter limits to keep context manageable
-        max_len = 500
-        core_text = _format_chunks_for_prompt(filtered["core"], max_content_len=max_len)
-        understand_text = _format_chunks_for_prompt(filtered["understand"], max_content_len=max_len)
-        extend_text = _format_chunks_for_prompt(filtered["extend"], max_content_len=300)
+        core_text = _format_chunks_for_prompt(
+            filtered["core"], max_content_len=4000, include_tips=False
+        )
+        understand_text = _format_chunks_for_prompt(
+            filtered["understand"], max_content_len=1600, include_tips=False
+        )
+        extend_text = _format_chunks_for_prompt(
+            filtered["extend"], max_content_len=600, include_tips=False
+        )
 
         chunks_text = (
             f"可用的书籍内容（核心层）：\n{core_text}\n\n"
@@ -538,7 +652,9 @@ async def generate_step_detail_stream(
         )
 
         # 4. Build step info
-        step_info = _build_step_info(step)
+        step_info = _build_step_info(
+            step, previous_steps=previous_steps, learning_context=learning_context
+        )
 
         # 5. Call orchestration prompt (async, non-blocking)
         orch_system, orch_user = get_orchestration_prompt(step_info, chunks_text, detail_level=detail_level)

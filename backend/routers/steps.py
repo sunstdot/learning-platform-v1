@@ -1,12 +1,13 @@
 import json
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
 from routers.books import load_book
 from services.step_generator import generate_steps_stream
 from services.step_detail import generate_step_detail_stream, generate_radar_only
 from services.llm_client import chat
+from prompts.chat_tutor import get_chat_tutor_system_prompt
 
 router = APIRouter()
 
@@ -20,6 +21,8 @@ class StepDetailRequest(BaseModel):
     step: dict
     book_id: str
     detail_level: str = "normal"  # "normal" or "detailed"
+    previous_steps: list[dict] = Field(default_factory=list)
+    learning_context: list[dict] = Field(default_factory=list)
 
 
 class ChatMessage(BaseModel):
@@ -32,6 +35,7 @@ class ChatRequest(BaseModel):
     step_title: str = ""
     step_objective: str = ""
     history: list[ChatMessage] = []
+    learning_context: list[dict] = Field(default_factory=list)
 
 
 class RegenerateRadarRequest(BaseModel):
@@ -63,7 +67,13 @@ async def api_step_detail(req: StepDetailRequest):
     book_data = load_book(req.book_id)
 
     async def event_generator():
-        async for evt in generate_step_detail_stream(req.step, book_data, detail_level=req.detail_level):
+        async for evt in generate_step_detail_stream(
+            req.step,
+            book_data,
+            detail_level=req.detail_level,
+            previous_steps=req.previous_steps,
+            learning_context=req.learning_context,
+        ):
             yield {
                 "event": evt["event"],
                 "data": json.dumps(evt["data"], ensure_ascii=False),
@@ -74,23 +84,9 @@ async def api_step_detail(req: StepDetailRequest):
 
 @router.post("/api/chat")
 async def api_chat(req: ChatRequest):
-    context = ""
-    if req.step_title:
-        context = f"当前学习步骤：{req.step_title}\n"
-    if req.step_objective:
-        context += f"步骤目标：{req.step_objective}\n"
-
-    system_prompt = (
-        "你是一个学习助手，帮助用户理解学习过程中遇到的知识点和概念。"
-        "默认面向零基础或跨专业学习者回答：先用生活化类比和白话解释核心思想，"
-        "再逐步引入专业术语、公式和代码。"
-        "遇到矩阵、张量、softmax、mask、Q/K/V、梯度等专业词，必须先用括号解释它的直观含义。"
-        "如果涉及代码，给出可运行的最小示例，并用中文注释说明关键行。"
-        "回答要准确、易懂，避免一上来堆公式。"
-        "用中文回答。"
+    system_prompt = get_chat_tutor_system_prompt(
+        req.step_title, req.step_objective, req.learning_context
     )
-    if context:
-        system_prompt += f"\n\n当前上下文：\n{context}"
 
     # Build messages: history + current question
     messages = [{"role": m.role, "content": m.content} for m in req.history]

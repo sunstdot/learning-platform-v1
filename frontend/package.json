@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test src/**/*.test.js",
     "build": "vite build",
     "export:offline-data": "node scripts/export-offline-data.mjs",
     "build:offline": "node scripts/export-offline-data.mjs && vite build --mode offline",

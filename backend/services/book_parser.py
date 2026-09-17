@@ -1,6 +1,7 @@
 import json
 import os
 import re
+from collections import defaultdict, deque
 
 from prompts.content_type_annotation import get_annotation_prompt
 from services.llm_client import chat
@@ -10,11 +11,44 @@ from services.llm_client import chat
 # Step 1: Markdown splitter
 # ---------------------------------------------------------------------------
 
-def split_markdown(content: str) -> list[dict]:
-    """Split markdown content by headings (# through ####) into chunks."""
+def _heading_matches(content: str) -> list[dict]:
+    """Return headings that are outside fenced code blocks."""
+    matches: list[dict] = []
+    offset = 0
+    fence_marker: str | None = None
 
-    heading_pattern = re.compile(r"^(#{1,4})\s+(.+)$", re.MULTILINE)
-    matches = list(heading_pattern.finditer(content))
+    for line in content.splitlines(keepends=True):
+        stripped = line.lstrip()
+        fence = re.match(r"(`{3,}|~{3,})", stripped)
+        if fence:
+            marker = fence.group(1)[0]
+            if fence_marker is None:
+                fence_marker = marker
+            elif fence_marker == marker:
+                fence_marker = None
+            offset += len(line)
+            continue
+
+        if fence_marker is None:
+            heading = re.match(r"^(#{1,4})\s+(.+?)\s*$", line.rstrip("\r\n"))
+            if heading:
+                matches.append(
+                    {
+                        "start": offset,
+                        "end": offset + len(line.rstrip("\r\n")),
+                        "level": len(heading.group(1)),
+                        "heading": heading.group(2).strip(),
+                    }
+                )
+        offset += len(line)
+
+    return matches
+
+
+def split_markdown(content: str) -> list[dict]:
+    """Split Markdown into hierarchy-aware chunks without splitting code fences."""
+
+    matches = _heading_matches(content)
 
     if not matches:
         return [
@@ -32,12 +66,20 @@ def split_markdown(content: str) -> list[dict]:
     stack: list[tuple[int, str]] = []  # (level, heading_text)
 
     for idx, match in enumerate(matches):
-        level = len(match.group(1))
-        heading_text = match.group(2).strip()
+        raw_level = match["level"]
+        heading_text = match["heading"]
+
+        # Book conversions often promote "Listing X.Y" labels to H1. They are
+        # examples belonging to the current section, not new top-level chapters.
+        is_listing = bool(re.match(r"^Listing\s+[A-Z0-9]", heading_text, re.IGNORECASE))
+        if is_listing:
+            while stack and re.match(r"^Listing\s+[A-Z0-9]", stack[-1][1], re.IGNORECASE):
+                stack.pop()
+        level = min(stack[-1][0] + 1, 4) if is_listing and stack else raw_level
 
         # Determine content: from end of this heading line to start of next heading (or EOF)
-        content_start = match.end()
-        content_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(content)
+        content_start = match["end"]
+        content_end = matches[idx + 1]["start"] if idx + 1 < len(matches) else len(content)
         chunk_content = content[content_start:content_end].strip()
 
         # Maintain the ancestor stack: pop until top level < current level
@@ -49,7 +91,10 @@ def split_markdown(content: str) -> list[dict]:
         # Push current heading onto stack
         stack.append((level, heading_text))
 
-        chunk_id = f"chunk_{idx + 1:03d}"
+        if not chunk_content:
+            continue
+
+        chunk_id = f"chunk_{len(chunks) + 1:03d}"
         chunks.append(
             {
                 "id": chunk_id,
@@ -62,6 +107,46 @@ def split_markdown(content: str) -> list[dict]:
         )
 
     return chunks
+
+
+def _reconstruct_markdown(chunks: list[dict]) -> str:
+    """Reconstruct the Markdown stream represented by legacy chunks."""
+    parts: list[str] = []
+    for chunk in chunks:
+        level = max(1, min(int(chunk.get("level", 1)), 4))
+        heading = chunk.get("heading", "Untitled")
+        body = chunk.get("content", "")
+        parts.append(f"{'#' * level} {heading}\n\n{body}")
+    return "\n\n".join(parts)
+
+
+def repair_parsed_book(book_data: dict) -> dict:
+    """Re-split legacy book data with the fence-aware hierarchy parser."""
+    if book_data.get("parser_version", 1) >= 2:
+        return book_data
+
+    old_chunks = book_data.get("chunks", [])
+    types_by_heading: dict[str, deque[str]] = defaultdict(deque)
+    for chunk in old_chunks:
+        types_by_heading[chunk.get("heading", "")].append(
+            chunk.get("content_type", "concept")
+        )
+
+    repaired_chunks = split_markdown(_reconstruct_markdown(old_chunks))
+    for chunk in repaired_chunks:
+        known_types = types_by_heading.get(chunk["heading"])
+        if known_types:
+            chunk["content_type"] = known_types.popleft()
+        elif chunk["heading"].lower().startswith("listing "):
+            chunk["content_type"] = "example"
+        if re.search(r"^\s*#\s*Listing\s+[A-Z0-9]", chunk["content"], re.MULTILINE | re.IGNORECASE):
+            chunk["content_type"] = "example"
+
+    return {
+        **book_data,
+        "parser_version": 2,
+        "chunks": repaired_chunks,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +226,7 @@ def parse_book(name: str, content: str) -> dict:
     result = {
         "book_id": book_id,
         "title": name,
+        "parser_version": 2,
         "chunks": typed_chunks,
     }
 
