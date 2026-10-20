@@ -1,0 +1,122 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "同一个模型为什么能生成不同结果？",
+    "previous": "保留第17课的模型参数，继续使用第15课的自回归生成。",
+    "outcome": "能区分贪心、温度和 top-k，解释采样改变选择而不更新模型。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_080",
+        "title": "5.3 通过解码策略控制生成结果的随机性",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_081",
+        "title": "5.3.1 Temperature scaling",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_082",
+        "title": "5.3.2 Top-k 采样",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_084",
+        "title": "Listing 5.4 A modified text generation function with more diversity",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "贪心解码",
+        "explanation": "每一步选择当前分数最高的词元。",
+        "analogy": "",
+        "first_step": "step_18"
+      },
+      {
+        "name": "温度采样",
+        "explanation": "先将 logits 除以正温度再转成概率，用温度控制分布集中程度并采样。",
+        "analogy": "",
+        "first_step": "step_18"
+      },
+      {
+        "name": "top-k 采样",
+        "explanation": "只保留当前分数最高的 k 个候选，再在这些候选中采样。",
+        "analogy": "",
+        "first_step": "step_18"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "自回归生成",
+        "from_step": "step_15",
+        "reminder": "不断取当前序列最后位置的预测，选择一个词元追加后再重复计算。"
+      },
+      {
+        "name": "logits",
+        "from_step": "step_15",
+        "reminder": "未经 softmax 的候选类别原始分数，语言模型每个位置对应词汇表的一组分数。"
+      },
+      {
+        "name": "softmax",
+        "from_step": "step_9",
+        "reminder": "将一组实数转换为总和为1的非负权重的函数。"
+      },
+      {
+        "name": "随机种子",
+        "from_step": "step_2",
+        "reminder": "用于控制伪随机数生成起点的设置。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 18",
+      "file": "run.py",
+      "focus": "改变温度或 k，观察候选概率与选中结果"
+    },
+    "sessions": [
+      {
+        "title": "温度改变概率的集中程度",
+        "minutes": 15,
+        "explanation": "生成时可以始终取最高分，这叫贪心解码；也可以按概率抽取词元，得到不同续写。温度 T 通过 `logits/T` 调整分布：正温度较小时差异放大，分布更集中；较大时更平缓。下面只比较同一组教学分数，参数没有训练或更新，所以不能把概率变化说成模型“学会了新内容”。温度必须为正；想确定性选择最高分，可以直接使用 argmax，不必用除以零来模拟。先看概率如何变化，再考虑抽样结果，一次抽中低概率词元也并不违背概率分布。",
+        "code": "import torch\nlogits = torch.tensor([3., 2., 0.])\nfor temperature in [0.5, 2.0]:\n    probabilities = (logits / temperature).softmax(dim=-1)\n    print(temperature, probabilities)",
+        "expected": "温度0.5时第一项约0.879，温度2时约0.547；较低温度更集中。",
+        "check": {
+          "question": "只改变生成温度会直接修改什么？",
+          "options": [
+            "已训练的嵌入参数",
+            "训练文本",
+            "本次选择使用的概率分布"
+          ],
+          "answer": 2,
+          "explanation": "温度作用于生成时的分数转换，不会通过这个操作更新模型参数。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "用 top-k 排除低分候选",
+        "minutes": 15,
+        "explanation": "温度调整仍保留全部候选，top-k 则先保留最高的 k 项，把其余分数屏蔽，再重新归一化。k=1 时只剩一个候选，选择通常与贪心一致；k 较大允许更多变化，但“更多变化”并不等于“更正确”。工作台会在同一模型状态上比较生成策略，小模型产生重复或不连贯内容仍属可能。对照时保持输入和参数一致，并记录种子；否则无法知道差异来自采样还是训练。这里继续使用第11课见过的屏蔽思想，只是本次屏蔽候选词元，不是未来位置。",
+        "code": "from run import run_lesson\nprint(run_lesson(18))",
+        "expected": "同一模型状态使用不同生成策略；能够辨认候选选择变化，模型参数保持不变。",
+        "check": {
+          "question": "top-k=1 且最高分唯一时，还会选到第二高分词元吗？",
+          "options": [
+            "不会，它已被排除",
+            "会，概率始终至少一半",
+            "取决于训练集大小"
+          ],
+          "answer": 0,
+          "explanation": "只留下最高分的一个候选后，归一化给它全部概率。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "sampling",
+      "title": "改变温度或 k，观察候选概率与选中结果"
+    },
+    "reflection": "记录一次只改变采样设置的对照，区分选择变化与模型学习。",
+    "next_preview": "下一课把模型状态保存下来，确认重开后仍使用相同参数。"
+  },
+  "aiCache": {}
+}

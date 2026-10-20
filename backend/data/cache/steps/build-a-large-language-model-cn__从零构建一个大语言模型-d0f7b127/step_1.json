@@ -74,7 +74,7 @@
       {
         "order": 1,
         "action": "检查 Python 版本",
-        "detail": "打开终端（或命令提示符），输入 `python --version`（Windows）或 `python3 --version`（Mac/Linux）。确保版本 ≥ 3.8。若未安装，访问 python.org 下载安装，并勾选“Add Python to PATH”。",
+        "detail": "打开终端（或命令提示符），输入 `python --version`（Windows）或 `python3 --version`（Mac/Linux）。记录版本，并确认它与所选 PyTorch 安装版本兼容；不能把“≥3.8”当作所有后续 PyTorch 版本的通用支持条件。若未安装，访问 python.org 下载安装，并勾选“Add Python to PATH”。",
         "related_knowledge": [
           "k1"
         ]
@@ -104,7 +104,7 @@
       {
         "order": 5,
         "action": "升级 pip 并安装 PyTorch",
-        "detail": "先升级 pip：`pip install --upgrade pip`\n然后选择安装命令：\n- CPU 版：`pip install torch torchvision torchaudio`\n- 有 NVIDIA GPU（CUDA 11.8）：`pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118`\n更多选项请参考 pytorch.org。\nMac M1/M2/M3 用户用 CPU 版命令即可获得 MPS 支持。",
+        "detail": "先升级当前解释器的 pip：`python -m pip install --upgrade pip`\n然后选择安装命令：\n- 通用安装示例：`python -m pip install torch`（torchvision 和 torchaudio 对本书可选；实际 CPU/CUDA 安装命令按官网系统选项确定）\n- 有 NVIDIA GPU（CUDA 11.8）：`pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118`\n更多选项请参考 pytorch.org。\nApple Silicon 用户安装适配本机的 PyTorch 后，用 torch.backends.mps.is_available() 检查 MPS 是否可用；安装成功并不自动保证设备可用。",
         "related_knowledge": [
           "k3"
         ]
@@ -401,21 +401,501 @@
           "why_needed": "确认安装的版本与预期一致，并能从后缀判断 CUDA 支持情况，是故障排查的基础信息。"
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "这一课只建立后续代码可运行的环境；确认解释器、依赖与设备三者对应即可。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_163",
+          "title": "A.1.3 安装 PyTorch",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+        },
+        {
+          "chunk_id": "chunk_186",
+          "title": "9.1 PyTorch 在 GPU 设备上的计算",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "张量",
+          "first_step": "step_1",
+          "reminder": "本课先把张量作为可以放在 CPU 或 GPU 上运算的数值数组；下一课再展开各轴与自动微分。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "检查 Python 版本",
+          "concise": "先确认终端实际调用的是哪个 Python。版本号告诉你解释器版本，不能单凭“≥3.8”判断能否安装任意新版 PyTorch；两者还需兼容。后续使用同一个解释器执行安装和脚本，可减少“已经安装却无法导入”的问题。",
+          "expected": "能输出 Python 版本；记录你实际使用的 python 或 python3 命令。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "detail_override": "打开终端（或命令提示符），输入 `python --version`（Windows）或 `python3 --version`（Mac/Linux）。记录版本，并确认它与所选 PyTorch 安装版本兼容；不能把“≥3.8”当作所有后续 PyTorch 版本的通用支持条件。若未安装，访问 python.org 下载安装，并勾选“Add Python to PATH”。",
+          "illustration": {
+            "title": "终端的 python 究竟指向哪里？",
+            "nodes": [
+              {
+                "label": "命令入口",
+                "detail": "python 或 python3，由 PATH 解析"
+              },
+              {
+                "label": "解释器路径",
+                "detail": "sys.executable 显示实际运行的文件"
+              },
+              {
+                "label": "兼容版本",
+                "detail": "--version 显示版本，再匹配 PyTorch"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "查找可执行文件"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "查询这个解释器"
+              }
+            ],
+            "takeaway": "版本号和路径一起确认：随后安装包、运行脚本，都使用这个解释器。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "创建项目目录并进入",
+          "concise": "项目目录决定相对路径从哪里开始查找。进入 llm_project 后再创建环境和脚本，后面的 env_check.py、文本文件和模型文件才有明确的位置。已有目录可以直接进入，不必重复创建。",
+          "expected": "终端当前目录为 llm_project，后续文件保存在该目录。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "相对路径从当前目录开始",
+            "nodes": [
+              {
+                "label": "进入前",
+                "detail": "终端当前目录：上级目录"
+              },
+              {
+                "label": "进入项目",
+                "detail": "cd llm_project 改变当前目录"
+              },
+              {
+                "label": "读取脚本",
+                "detail": "env_check.py 指向项目里的同名文件"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "切换目录"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "解析相对路径"
+              }
+            ],
+            "takeaway": "创建目录只增加文件夹；进入目录后，脚本与数据的相对路径才以它为起点。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "创建虚拟环境",
+          "concise": "venv 在项目旁建立一套独立的解释器入口和第三方包目录，不会复制整台电脑的软件。使用上一步确认的 Python 执行 -m venv llm_env；同一机器上的其他项目可以保留不同的包版本。",
+          "expected": "llm_env 目录出现，并包含 bin（macOS/Linux）或 Scripts（Windows）。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "一个项目使用自己的包目录",
+            "nodes": [
+              {
+                "label": "已有 Python",
+                "detail": "已确认版本的解释器"
+              },
+              {
+                "label": "创建环境",
+                "detail": "python -m venv llm_env"
+              },
+              {
+                "label": "隔离依赖",
+                "detail": "llm_env 有解释器入口与包目录"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "运行 venv"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "建立环境"
+              }
+            ],
+            "takeaway": "虚拟环境隔离第三方包；给本项目安装 torch 不必改动其他项目的依赖。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "激活虚拟环境",
+          "concise": "激活环境会让当前终端优先使用 llm_env 里的 Python，新开终端需要重新激活。提示符是线索，更可靠的检查是运行 python -c \"import sys; print(sys.executable)\"，确认路径指向 llm_env。",
+          "expected": "sys.executable 指向本项目的虚拟环境。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "check": {
+            "question": "激活环境后，哪项最直接证明脚本将使用项目的 Python？",
+            "options": [
+              "sys.executable 指向 llm_env 内部",
+              "项目里已经有 llm_env 文件夹",
+              "终端能打开网页"
+            ],
+            "answer": 0,
+            "explanation": "创建目录不等于正在使用它。sys.executable 给出本次进程实际调用的解释器路径。"
+          },
+          "illustration": {
+            "title": "激活改变的是命令查找顺序",
+            "nodes": [
+              {
+                "label": "激活前的 PATH",
+                "detail": "可能先找到系统 Python"
+              },
+              {
+                "label": "激活后",
+                "detail": "llm_env/bin 或 Scripts 排在前面"
+              },
+              {
+                "label": "实际解释器",
+                "detail": "sys.executable 应包含 llm_env"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "激活当前终端"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "再次运行 python"
+              }
+            ],
+            "takeaway": "激活只影响当前终端的命令环境；解释器路径比提示符前缀更可靠。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "升级 pip 并安装 PyTorch",
+          "concise": "用 python -m pip 把包安装到刚确认的解释器中。先安装本书必需的 torch；torchvision 和 torchaudio 处理图像与音频，本课不依赖它们。CUDA 安装命令需匹配系统和驱动，Apple 芯片使用 MPS。安装完成后还要实际运行张量运算验证设备。",
+          "expected": "当前环境可以找到 torch 包；保留安装时选择的版本与设备方案。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "detail_override": "先升级当前解释器的 pip：`python -m pip install --upgrade pip`\n然后选择安装命令：\n- 通用安装示例：`python -m pip install torch`（torchvision 和 torchaudio 对本书可选；实际 CPU/CUDA 安装命令按官网系统选项确定）\n- 有 NVIDIA GPU（CUDA 11.8）：`pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118`\n更多选项请参考 pytorch.org。\nApple Silicon 用户安装适配本机的 PyTorch 后，用 torch.backends.mps.is_available() 检查 MPS 是否可用；安装成功并不自动保证设备可用。",
+          "illustration": {
+            "title": "让 pip 与运行脚本的 Python 对齐",
+            "nodes": [
+              {
+                "label": "项目 Python",
+                "detail": "llm_env 中的解释器"
+              },
+              {
+                "label": "调用安装器",
+                "detail": "python -m pip install torch"
+              },
+              {
+                "label": "项目包目录",
+                "detail": "torch 安装到该环境的 site-packages"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "由同一解释器启动"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "安装依赖"
+              }
+            ],
+            "takeaway": "python -m pip 明确安装归属，避免把包装到另一个 Python 后无法导入。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "验证 PyTorch 基本导入",
+          "concise": "import torch 验证当前 Python 能加载这个包，torch.__version__ 用于记录实际版本。这里不要求和书中截图完全相同；若报 ModuleNotFoundError，应先核对解释器路径与安装环境，再考虑重装。",
+          "expected": "输出一个实际的 PyTorch 版本号且无导入错误。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "import 如何验证包已接通？",
+            "nodes": [
+              {
+                "label": "启动 Python",
+                "detail": "仍使用 llm_env 的解释器"
+              },
+              {
+                "label": "查找 torch",
+                "detail": "在该解释器的模块路径中加载包"
+              },
+              {
+                "label": "输出版本",
+                "detail": "torch.__version__ 给出实际版本"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "执行 import"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "读取包属性"
+              }
+            ],
+            "takeaway": "能打印版本说明当前进程已成功加载 torch；这一步还没有验证设备能计算。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "创建 env_check.py 脚本",
+          "concise": "脚本先检查 CUDA、MPS，再选择可用设备；两个检测都为 False 时使用 CPU 仍能完成入门学习。device=device 让 a、b 在同一设备上创建，a+b 对每个对应位置相加，保留 2×3 的形状。",
+          "expected": "脚本能打印设备、两个张量及其和，结果形状为 [2,3]。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_166",
+              "title": "Listing A.1 Creating PyTorch tensors",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_186",
+              "title": "9.1 PyTorch 在 GPU 设备上的计算",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "visualization": {
+            "type": "pipeline",
+            "title": "运行环境与张量 shape：两个 [2,3] 张量相加"
+          },
+          "illustration": {
+            "title": "同一设备上的两个矩阵逐项相加",
+            "nodes": [
+              {
+                "label": "选择设备",
+                "detail": "CUDA 可用用 CUDA；否则检查 MPS/CPU"
+              },
+              {
+                "label": "创建 a、b",
+                "detail": "同一设备上，各有 2 行 3 列"
+              },
+              {
+                "label": "对应元素相加",
+                "detail": "示例 a[0,0]=1，b[0,0]=4 → 5"
+              },
+              {
+                "label": "结果 c",
+                "detail": "c=a+b，形状仍为 [2,3]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "传入 device"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "取相同坐标"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "对六个位置执行"
+              }
+            ],
+            "takeaway": "设备决定在哪算；逐元素加法只改变数值，不改变 2×3 的排列。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "运行 env_check.py",
+          "concise": "在保存脚本的目录、已激活的环境中运行 python env_check.py。脚本模式会顺序执行全部检查；它和交互模式使用同一个解释器，但能保存过程，便于以后排查环境变化。随机数每次不同是正常现象。",
+          "expected": "一条命令从头执行到底，输出版本、设备与张量加法结果。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_186",
+              "title": "9.1 PyTorch 在 GPU 设备上的计算",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "workbench": {
+            "command": "python original_course.py 1",
+            "file": "course.py",
+            "focus": "补充环境实验：打印当前 Python、PyTorch 与设备，并验证张量形状；原课仍需保存并运行自己的 env_check.py。"
+          },
+          "illustration": {
+            "title": "一条命令如何执行保存的实验？",
+            "nodes": [
+              {
+                "label": "项目目录",
+                "detail": "其中已有 env_check.py"
+              },
+              {
+                "label": "项目解释器",
+                "detail": "python env_check.py"
+              },
+              {
+                "label": "脚本输出",
+                "detail": "顺序打印版本、设备与 a+b"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "定位脚本文件"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "从头执行代码"
+              }
+            ],
+            "takeaway": "脚本保存了检查顺序；再次运行可重做同一过程，随机数本身可以不同。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "解读输出并确认成功",
+          "concise": "验收关注三项：torch 可导入、选择的设备能实际计算、结果形状为 [2,3]。没有 GPU 时 CPU 成功也算通过；有 GPU 却检测不到时再检查该设备的支持条件。不要把随机张量的具体数字当作标准答案。",
+          "expected": "能用自己的输出说明所用解释器、PyTorch 版本和设备。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_163",
+              "title": "A.1.3 安装 PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_186",
+              "title": "9.1 PyTorch 在 GPU 设备上的计算",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "check": {
+            "question": "电脑没有可用 GPU，脚本用 CPU 成功算出 [2,3] 张量，这课是否通过？",
+            "options": [
+              "通过，入门张量实验允许使用 CPU",
+              "不通过，CUDA 必须为 True",
+              "需要把结果手动改成 cuda"
+            ],
+            "answer": 0,
+            "explanation": "本课验收的是能实际执行 PyTorch；设备检测结果应如实记录。"
+          },
+          "illustration": {
+            "title": "验收看运算关系，不照抄随机数",
+            "nodes": [
+              {
+                "label": "实际设备",
+                "detail": "例如 CUDA=False、MPS=False → CPU"
+              },
+              {
+                "label": "实际加法",
+                "detail": "示例 [1,2,3]+[4,5,6]=[5,7,9]"
+              },
+              {
+                "label": "形状检查",
+                "detail": "两行分别计算，结果为 [2,3]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "在所选设备计算"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "核对结果结构"
+              }
+            ],
+            "takeaway": "CPU 上成功执行也通过；版本可读、设备可算、形状正确是独立的验证证据。"
+          }
+        }
+      ],
+      "practice_support": {
+        "0": {
+          "solution": "在已激活的虚拟环境中保存本课完整 env_check.py，再运行 python env_check.py。按顺序记录实际的 torch.__version__、CUDA/MPS 检测值与最终 device；没有 GPU 时 cpu 是有效结果。为了核对加法，在脚本计算 c 后临时加入：\n```python\nassert c.shape == (2, 3)\nassert c.device == a.device == b.device\nassert torch.allclose(c - a, b)\nassert torch.isfinite(c).all()\n```\n新开终端、重新激活同一环境再运行一遍，确认结果不依赖交互会话。提交脚本与真实输出；随机数不同不影响验收。工作台环境检查只能辅助排错，不能替代在本地保存和运行该文件。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "mode": "autopilot",
     "autopilot": {
-      "0": "好的，我们一步步来，把“检查 Python 版本”这件事讲得明明白白，就像在白板上边画边聊一样。\n\n---\n\n### 1. 生活化类比：你家的厨房和菜谱\n\n想象你买了一本很厚的菜谱，想照着做一道新菜。但菜谱里写着：\n> “本菜谱需要**第3.8版及以上的智能炒菜机**才能使用。”\n\n这时候，你得先到厨房里，看一眼你家的炒菜机是什么型号、什么版本。如果机器太老（比如 2.7 版），那菜谱里的很多指令它根本听不懂，一开机就会报错。\n\n换成编程的世界：\n- **Python** 就是那台“智能炒菜机”（一个翻译和执行命令的环境）。\n- **PyTorch** 就是你手里的“菜谱”（一个专门用来做深度学习的工具包）。\n- **检查 Python 版本**，就是走到机器前，按下按钮，看它显示版本号是多少。\n\n---\n\n### 2. 这一步到底要做什么？（最小白话版）\n\n一句话概括：  \n**打开电脑的“黑窗口”（终端），输入一句简单的“问话”，看看电脑里装没装 Python，以及装的版本是不是 3.8 或更新。**\n\n说白了，就是确认你的电脑已经准备好“听懂” PyTorch 的指令了。\n\n---\n\n### 3. 类比与专业词一一对应\n\n| 生活化类比 | 专业术语 | 大白话解释 |\n|------------|----------|------------|\n| 智能炒菜机 | **Python** 解释器 | 一个能运行 `.py` 文件，把我们写的英文单词变成电脑能执行的动作的软件 |\n| 机器的“型号/版本” | **Python 版本号** | 比如 `3.9.7`，数字越大越新，功能越多，老 bug 越少 |\n| 走到机器前，按一个查询按钮 | **在终端/命令提示符里输入命令** | 终端就是一个黑色的文字窗口，你跟电脑直接“对话”的地方 |\n| 机器显示的 `v3.10.11` | 终端输出的结果 | 告诉你当前安装的 Python 版本 |\n| 要求 ≥ 3.8 | **版本门槛** | PyTorch 的很多功能只有在 Python 3.8 及以上才能正常使用 |\n\n---\n\n### 4. 一个小小的“数字例子”（让你提前看到结果）\n\n打开终端（Mac 叫“终端”，Windows 叫“命令提示符”或 PowerShell），输入：\n\n**Mac / Linux：**\n```bash\npython3 --version\n```\n\n**Windows：**\n```bash\npython --version\n```\n\n按下回车后，屏幕可能显示：\n\n```\nPython 3.9.7\n```\n\n这就表示你的 Python 版本是 3.9.7。  \n因为 `3.9.7` 的第一个数字是 `3`，第二个数字是 `9`，比 `3.8` 更靠后，所以完全满足 **≥ 3.8** 的要求。可以往下走了。\n\n如果显示：\n\n```\n'python' 不是内部或外部命令，也不是可运行的程序\n```\n\n那就说明电脑还没装 Python（或者装了但没配置好），需要去 python.org 下载安装，并记得**勾选 “Add Python to PATH”**（意思就是把 Python 放到电脑可以随时找到的目录里，就像把炒菜机插上电源）。\n\n---\n\n### 5. 可运行的“代码”和详细注释\n\n严格来说，检查版本是在**终端**运行的命令，不是 Python 代码。但我们也给你一段 **Python 代码**，你可以存成 `check_python.py` 并运行，它同样能检查版本。\n\n#### 方案一：终端命令（必须会）\n**Windows 命令提示符：**\n```cmd\npython --version    ← 问电脑“你装的 Python 是啥版本？”\n```\n**Mac / Linux 终端：**\n```bash\npython3 --version   ← 同上\n```\n注释：\n- `python` 或 `python3` 是启动 Python 程序的命令，后面跟 `--version` 就是让它直接说出自己的版本。\n\n#### 方案二：一个简单的 Python 验证脚本（顺手验证更多信息）\n把下面代码复制，保存为 `check_python.py`，然后在终端运行：  \n`python check_python.py`（Windows）或 `python3 check_python.py`（Mac/Linux）\n\n```python\n# 1. 导入 sys 这个“系统工具箱”，里面装了 Python 本身的信息\nimport sys\n\n# 2. 打印 Python 的完整版本号（类似 \"3.9.7 (default, ...)\"）\nprint(\"你的 Python 版本是:\", sys.version)\n\n# 3. 把版本号拆开，比如 \"3.9.7\" → (3, 9, 7, 'final', 0)\nversion_info = sys.version_info\nprint(\"版本信息元组:\", version_info)\n\n# 4. 检查主版本=3 且次版本>=8\nif version_info.major == 3 and version_info.minor >= 8:\n    print(\"✅ 合格！Python 版本 ≥ 3.8，可以安装 PyTorch 了。\")\nelse:\n    print(\"❌ 版本太低，请升级到 Python 3.8 或以上。\")\n```\n\n当你运行这个脚本，输出大概会是这样：\n\n```\n你的 Python 版本是: 3.9.7 (default, Sep 16 2021, 13:09:58) [GCC 7.5.0]\n版本信息元组: sys.version_info(major=3, minor=9, micro=7, releaselevel='final', serial=0)\n✅ 合格！Python 版本 ≥ 3.8，可以安装 PyTorch 了。\n```\n\n---\n\n好了，现在你应该已经清楚“检查 Python 版本”是做什么、怎么看结果、以及出了问题怎么办了。这一步通过之后，我们就能安心地安装 PyTorch，然后让电脑算一个**张量加法**（可以理解成多维表格的加法）了。继续加油！",
-      "1": "好，这一步我们要做的事情，一句话就能说完：给我们的第一个小项目，在电脑上专门建一个文件夹，然后让终端“走进”这个文件夹里。\n\n但你可能会问：文件夹我平时用鼠标就能建，为什么非要用黑乎乎的终端敲命令？建完之后，电脑怎么知道“现在我在这个文件夹里”？这背后真正要建立的，是一种新的思维习惯——像指挥一个小助手一样，用文字指令操作电脑。下面我陪你把它彻底讲透。\n\n---\n\n## 1. 生活化类比：厨房里的“专用备菜区”\n\n想象你刚搬进一个新家，厨房很大，台面上堆满了各种工具、食材。你打算做一道复杂的菜（我们要做的 llm 项目），如果直接在乱糟糟的台面上操作，一会儿找刀，一会儿找锅，很容易把盐当糖撒了，也很难回头检查哪一步做错了。\n\n更聪明的做法是：\n\n- 你找来一个空的大托盘（**项目目录**）。\n- 把它放在台面上，以后这托盘里只放和这道菜有关的东西：菜谱、专用调料、切好的菜。\n- 做完这道菜，你端起托盘，所有东西一起收走，不会和其他菜的配料混在一起。\n- 当你开始做菜时，你需要“站到托盘前”，这样你所有的动作都默认在这块区域进行。\n\n这里的“大托盘”就是我们要建的文件夹（目录），“站到托盘前”就是让终端的工作位置进到文件夹里。这样一盘菜（一个项目）一个托盘，干净、安全、不混乱。\n\n---\n\n## 2. 这一步到底要做什么（用最少的专业词）\n\n我们需要在电脑上做两件小事：\n\n1. **建一个新文件夹**，名字叫 `llm_project`（你可以随便起名，这里统一用这个）。  \n   命令：`mkdir llm_project`  \n   - `mkdir` 是 make directory（创建目录）的缩写。目录就是文件夹的专业叫法。\n\n2. **把终端的“当前位置”切换到这个新文件夹里面**，这样之后我们下载文件、写代码，都会自动放在这个文件夹里，不会跑到别处。  \n   命令：`cd llm_project`  \n   - `cd` 是 change directory（切换目录）的缩写。\n\n为了少敲一行命令，我们常用 `&&` 把两条命令连在一起，让它们先后执行：  \n`mkdir llm_project && cd llm_project`  \n意思是：先创建文件夹，如果成功了（`&&` 表示前一条命令成功才继续），马上走进去。\n\n> **零基础提示**：终端（Terminal）就像你和电脑之间的“文字聊天窗口”，你输入一行指令，电脑执行一行。在 Windows 上可能是命令提示符或 PowerShell，Mac 上就是“终端”App。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活化类比 | 专业术语 / 操作        | 解释                                                                 |\n|------------|------------------------|----------------------------------------------------------------------|\n| 大托盘     | 目录（文件夹）         | 电脑里存放文件的一块命名空间，可以套娃（文件夹里放文件夹）。         |\n| “我要一个新托盘，名字叫……” | `mkdir llm_project`    | 在当前位置创建一个新文件夹，名字是 `llm_project`。                    |\n| “我站到托盘前”       | `cd llm_project`       | 切换终端的工作路径（当前目录）到 `llm_project` 里面。                 |\n| 托盘放在台面上       | 路径（path）           | 描述文件夹所在位置的地址，比如 `/home/用户名/llm_project`。           |\n| 厨房台面             | 用户主目录（home）     | 你登录电脑后默认打开的地方，类似 `C:\\Users\\你的用户名` 或 `/home/你的用户名`。 |\n| 我带着托盘去另一个房间 | 跨路径操作             | 今后可以用 `cd ..` 返回上一层，或者用绝对路径到任何地方。             |\n\n---\n\n## 4. 一个小例子：用路径的变化来理解\n\n假设你的电脑用户名叫 `xiaoming`。\n\n- 刚打开终端时，你站在“厨房台面”上（用户主目录），终端显示的路径类似：  \n  `C:\\Users\\xiaoming>`（Windows） 或 `xiaoming@macbook ~ %`（Mac/Linux 中 `~` 代表主目录）。\n\n- 执行 `mkdir llm_project` 后，台面上多了一个叫 `llm_project` 的空托盘，但你的“站立位置”没变，你仍然站在台面上。\n\n- 执行 `cd llm_project` 后，你一步走进了托盘里，终端提示符会变成类似：  \n  `C:\\Users\\xiaoming\\llm_project>` 或 `~/llm_project %`。  \n  现在你如果执行 `python` 或创建新文件，默认都会在这个托盘里发生。\n\n用数字模拟一下路径跳转：\n\n1. 初始位置：`/home/xiaoming`（我们把它记作 `①`）  \n2. 建目录后：`①` 下多了一个子目录 `①/llm_project`  \n3. `cd llm_project` 后：当前位置变为 `①/llm_project`（记作 `②`）  \n4. 以后在 `②` 里生成的所有文件都属于这个项目，干净独立。\n\n---\n\n## 5. 可运行代码（终端命令）与注释\n\n下面是在终端里实际要敲的命令。`#` 后面是解释，你不用敲进去。\n\n```bash\n# 第一步：在当前位置创建一个文件夹，名字叫 llm_project\nmkdir llm_project\n\n# 第二步：把终端的当前工作目录切换到刚刚创建的 llm_project 里\ncd llm_project\n\n# 上面两行可以合成一行，用 && 连接（只有前一条成功才继续）\nmkdir llm_project && cd llm_project\n```\n\n**每一行的解释：**\n\n- `mkdir llm_project`  \n  - `mkdir`：make directory，创建目录（文件夹）的命令。  \n  - `llm_project`：我们给新目录起的名字。可以在前面加路径，但这里没加，代表在当前终端所在的文件夹里创建。\n\n- `cd llm_project`  \n  - `cd`：change directory，更改当前工作目录的命令。  \n  - `llm_project`：目标目录的名字。因为我们刚建好，它就在脚下，所以直接写名字就能进去。\n\n- `&&`  \n  - 这是命令行里的“与”操作符，意思是：如果左边的命令执行成功（没有报错），就接着执行右边的命令。如果 `mkdir` 失败了（比如已经存在同名文件夹），就不会执行 `cd`，这样更安全。\n\n执行完之后，你可以用 `pwd`（print working directory，打印当前目录）来确认自己确实在 `llm_project` 里面。Mac/Linux 输出会带完整路径，Windows 也会打印出当前的绝对路径。\n\n---\n\n从现在开始，你就在这个项目的“专用托盘”里工作了。接下来安装 PyTorch、写 Python 脚本，都会在这个文件夹里发生。养成“一个项目一个文件夹”的习惯，是编程世界里最高效的整理术。",
-      "2": "好的，我们接着上一步，你现在已经在项目文件夹 `llm_project` 里了。接下来要做一件非常重要的事情：给这个项目准备一个“独立的小厨房”——也就是创建虚拟环境。\n\n---\n\n## 1. 生活化类比：为什么需要虚拟环境？\n\n想象你是一个厨师，今天要做一个川菜（一个项目），需要用到豆瓣酱、花椒、辣椒。厨房的公共架子上已经有各种调料，但很多调料跟你做的西餐（另一个项目）用的沙拉酱、番茄酱混在一起，时间久了就容易搞乱：瓶子长得像，味道串了，甚至有些调料版本不同（老干妈换新包装了）。最让人头疼的是，如果你为了一个菜调整了某瓶调料，可能会影响其他菜的味道。\n\n**虚拟环境，就是你为每一个项目单独分配一套“小调料架”**，里面只放这个项目需要的调料，跟其他项目完全隔离。这样：\n- 你可以在川菜项目里用豆瓣酱 1.0 版本，在西餐项目里用 2.0 版本，互不干扰。\n- 项目做完了，直接把小调料架扔掉（删除文件夹），公共厨房还是干干净净的。\n\n回到 Python 世界，这个“小调料架”就是一个**虚拟环境**（virtual environment，简称 venv）。它是一个文件夹，里面复制了一份独立的 Python 解释器和库安装工具（pip），你在这个环境里安装的任何第三方包（比如 PyTorch、NumPy）都只放在这个文件夹里，不会影响电脑上全局的 Python 环境或其他项目。\n\n---\n\n## 2. 这一步到底要做什么？\n\n我们要执行一条命令，在 `llm_project` 文件夹里再生成一个子文件夹，名字叫 `llm_env`。这个子文件夹就是一个**虚拟环境**，里面有一套独立的 Python 生态系统。之后我们运行 Python 代码、安装包，都会先“进入”或者“激活”这个环境，让所有操作都发生在里面。\n\n具体命令：\n\n- **Windows**（命令提示符或 PowerShell）：\n  ```\n  python -m venv llm_env\n  ```\n- **Mac / Linux**（终端）：\n  ```\n  python3 -m venv llm_env\n  ```\n\n`-m venv` 的意思是“运行 Python 内置的 `venv` 模块”，这个模块会帮我们在 `llm_env` 文件夹里创建出独立的 Python 环境。\n\n执行成功后，你会在 `llm_project` 里看到一个新文件夹 `llm_env`，它里面包含：\n- 一个 `python.exe`（或 `python` 可执行文件），是这个环境专用的 Python 解释器\n- 一个 `Lib`（Windows）/`lib`（Linux/Mac）文件夹，里面将来会存放我们安装的各种库，比如 `torch`、`numpy`\n- 一个 `Scripts`（Windows）/`bin`（Linux/Mac）文件夹，里面有 `pip` 和激活环境的脚本\n\n你暂时不需要进去看这些文件，目前只需要知道它是“隔离开的小世界”就可以了。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 厨房类比 | 电脑上的对应概念 |\n|----------|------------------|\n| 整间公共厨房 | 你电脑上安装的**全局 Python 环境**（所有项目默认用同一个） |\n| 为一道菜准备的小调料架 | **虚拟环境文件夹**（例如 `llm_env`） |\n| 调料架上的各种瓶子 | 在虚拟环境里用 `pip install` 安装的 **Python 包** |\n| 主厨（你）决定此刻取用哪个调料架 | **激活虚拟环境**——终端切换到该环境，之后所有 `python` 和 `pip` 命令都只影响那个虚拟环境 |\n| 做完菜把调料架扔了 | 直接**删除虚拟环境文件夹**，全局环境毫发无损 |\n\n你现在做的 `python -m venv llm_env` 就相当于**领取一个小调料架，并把它贴上标签 `llm_env`**。它现在还空着，但接下来我们就可以往里放“调料”（安装 PyTorch 等库）了。\n\n---\n\n## 4. 一个小例子：激活环境，检查“调料架”是空的\n\n为了让你更直观地理解，我们用几条简单的命令来验证一下虚拟环境的隔离性。**注意：这个例子只演示思路，你先不用跟着敲，看完讲解再执行。**\n\n假设你的全局 Python 环境里已经装了某个库，比如 `requests`（一个用于网络请求的包）。你打开终端，直接执行：\n```\npython -c \"import requests; print(requests.__version__)\"\n```\n可能会输出 `2.28.1`，说明全局有。\n\n然后你创建虚拟环境 `my_test_env` 并激活它：\n\n- Windows:\n  ```\n  my_test_env\\Scripts\\activate\n  ```\n- Mac/Linux:\n  ```\n  source my_test_env/bin/activate\n  ```\n\n激活后，终端提示符前面会多出 `(my_test_env)` 字样，告诉你现在正站在“小调料架”前。此时再运行同样的 `import requests`，会报错 `ModuleNotFoundError: No module named 'requests'`，因为这个环境还没有安装 `requests`。这就是隔离的作用——新环境是空白的，你需要重新安装项目所需的包。\n\n最后，运行 `deactivate` 可以退出虚拟环境，回到全局环境。\n\n这个小例子说明：\n- 虚拟环境创建后，它内部是**干净无包的**。\n- 激活不同的环境，就可以使用完全不同的包集合和版本。\n- 删除 `my_test_env` 文件夹，这个环境就彻底消失，对全局毫无影响。\n\n---\n\n## 5. 可运行的代码（命令）\n\n现在，请你打开终端，确保当前目录在 `llm_project` 下（可以用 `pwd` 或 `cd` 检查）。然后执行创建虚拟环境的命令，并根据系统执行激活命令。下面给出完整流程和中文注释。\n\n### 步骤一：创建虚拟环境\n\n**Windows（命令提示符或 PowerShell）：**\n```bash\npython -m venv llm_env\n```\n**Mac/Linux：**\n```bash\npython3 -m venv llm_env\n```\n这会在当前目录下生成 `llm_env` 文件夹。\n\n### 步骤二：激活虚拟环境\n\n**Windows（命令提示符）：**\n```bash\nllm_env\\Scripts\\activate\n```\n**Windows（PowerShell）：**\n```bash\n.\\llm_env\\Scripts\\Activate.ps1\n```\n（如果提示执行策略限制，可以先执行 `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`）\n\n**Mac/Linux：**\n```bash\nsource llm_env/bin/activate\n```\n\n成功激活后，你的终端提示符前面会出现 `(llm_env)`，像这样：\n```\n(llm_env) user@computer llm_project %\n```\n这表示你现在已经站在项目专用的小厨房里了。\n\n### 步骤三：验证环境独立性（可选，演示用）\n```bash\n# 查看当前使用的 Python 是虚拟环境里的\n# Windows 用 where python，Mac/Linux 用 which python\nwhere python     # 应显示 llm_env\\Scripts\\python.exe\nwhich python     # 应显示 llm_env/bin/python\n\n# 查看已安装的包（应该很少，只有 pip 等基础工具）\npip list\n```\n\n### 步骤四：退出虚拟环境（暂时不需要，了解即可）\n```bash\ndeactivate\n```\n提示符前面的 `(llm_env)` 会消失，代表回到全局环境。\n\n---\n\n创建好虚拟环境并激活后，下一步我们就可以在里面安装 PyTorch 和其他工具了。记住：**以后每次打开终端开始这个项目的工作，都要先激活虚拟环境**，这样才能让所有操作都限制在项目自己的“小厨房”里。",
-      "3": "好，来看这一步。你前面已经建好了一个独立的“厨房”（虚拟环境文件夹 `llm_env`），现在我们要做的就是真正“走进”这个厨房——**激活虚拟环境**。\n\n---\n\n## 1. 生活化类比：厨房里的“专属工作台”\n\n想象你在一个大厨房里（你的电脑），里面有很多厨师（不同的项目）同时做菜。  \n每个厨师需要不同的调料版本、锅具型号。如果所有人都在同一张台面上操作，酱油版本打架、锅大小不匹配，会乱成一团。\n\n于是你给每个厨师分配了一个**专属移动餐车**（虚拟环境）。  \n餐车上有完全独立的调料架、锅具、菜谱，不会和别人冲突。  \n**激活**就是你走到那辆餐车前，告诉自己：“现在开始，我拿调料、找锅、按菜谱全是在这辆车上操作。”  \n终端前面的 `(llm_env)` 就像餐车上的名牌，提醒你此刻在哪个车上。\n\n---\n\n## 2. 这一步到底要做什么\n\n一句话：**让终端知道，接下来所有 `python`、`pip install`、运行代码，全都在 `llm_env` 这个独立空间里执行。**\n\n- 不激活：你调用的 `python` 是电脑全局的那个 Python，用 `pip install` 安装的包会放到全局，不同项目混在一起。\n- 激活后：`python` 自动指向 `llm_env` 里面的 Python 解释器，`pip install` 安装的包只放在 `llm_env` 里，其他项目不受影响。\n\n激活成功标志：**终端提示符前面出现 `(llm_env)`。**  \n就像戴上写有项目名字的手环，干活时一眼就知道自己在哪个环境里。\n\n---\n\n## 3. 类比与专业术语对应表\n\n| 生活化说法 | 专业术语 / 实际含义 |\n|------------|----------------------|\n| 专属移动餐车 | **虚拟环境**（一个文件夹，里面独立存放 Python 解释器 + 库） |\n| 走到餐车前开始干活 | **激活虚拟环境**（修改当前终端的环境变量，让 `python` 和 `pip` 指向这个环境的可执行文件） |\n| 餐车上的名牌 `(llm_env)` | 终端提示符前面的 `(llm_env)`，表示已激活 |\n| 拿调料、找锅 | 调用 `python` 运行脚本，`pip install` 安装包 |\n| 离开餐车 | **退出虚拟环境**（后面会学到，用命令 `deactivate`） |\n\n---\n\n## 4. 数字例子（这里没有数学计算，改为“环境对比演示”）\n\n虽然没有数字相加，我们可以模拟一个场景来感受激活前后的区别：\n\n**激活前（全局环境测试）：**\n```bash\n# 终端输入（Mac 示例）\nwhich python\n# 可能输出：/usr/local/bin/python3   （这是系统全局的 Python）\n```\n\n**激活后：**\n```bash\n# 先在 llm_project 目录下，激活虚拟环境\nsource llm_env/bin/activate\n# 提示符变成 (llm_env) MacBook:llm_project user$\n\nwhich python\n# 输出：/Users/yourname/llm_project/llm_env/bin/python\n# 路径指向虚拟环境内部的 Python，这就是隔离！\n```\n\n可以看到，激活前后 `python` 命令指向的文件完全不同，这就确保了所有操作都在隔离空间内。\n\n---\n\n## 5. 可运行代码（命令）及中文注释\n\n下面是在终端中执行的命令，不是 Python 脚本。每一行都给出了 Windows 和 Mac/Linux 版本。\n\n```bash\n# ===== 1. 确认当前在项目目录 llm_project 下 =====\n# Windows 和 Mac/Linux 通用\npwd        # Mac/Linux 显示当前目录\ncd         # Windows 显示当前目录\n# 如果不在 llm_project，先 cd 进去：\n# cd llm_project\n\n# ===== 2. 激活虚拟环境 =====\n# Mac / Linux 用户执行：\nsource llm_env/bin/activate\n\n# Windows 用户执行（请用反斜杠，不是斜杠）：\n# llm_env\\Scripts\\activate\n\n# ===== 3. 检查是否激活成功 =====\n# 终端提示符前面出现 (llm_env) 就对了\n# 示例：（Mac 下）\n# (llm_env) user@MacBook llm_project %\n# 出现括号里的名字就是成功！\n\n# 额外检查（可选）：用 which 命令查看实际使用的 python 路径\n# Mac/Linux:\nwhich python\n# Windows (PowerShell):\n# (Get-Command python).Source\n```\n\n**注意点：**\n- 激活命令每次打开新终端窗口都要重新执行一遍（因为激活只对当前终端会话生效）。\n- 如果想退出虚拟环境，只需输入 `deactivate`，提示符前面的 `(llm_env)` 就会消失。\n- 后续步骤中，所有 `pip install torch` 等指令，都必须在 **已激活** 的终端里执行。\n\n现在你已经激活了虚拟环境，等于穿上了项目专属的“实验服”。下一步就可以放心在这个隔离空间里安装 PyTorch 了。",
-      "4": "好，我们继续搭建环境。你已经有了一个干净的虚拟环境，现在要给它装上 PyTorch 这个“大脑”，让它能理解并计算我们以后要用的各种数据。\n\n## 1. 生活化类比：给新厨房配一套专业厨具\n\n想象你刚租了一间空厨房（这就是你刚才用 `python -m venv` 创建的虚拟环境）。里面只有最基本的锅碗瓢盆（Python 自带的标准库）。现在你要做一道非常复杂的菜——训练一个大语言模型。这需要一套功能强大的专业厨具：一个能快速切菜的智能料理机、一个能同时处理多种食材的万能烤箱（这就是 PyTorch）。\n\n但在买这套厨具之前，你得先确保你的“采购工具”（pip）是最新版的，否则可能买不到最新型号的厨具，或者买回来装不上。所以，**这一步就是：先升级你的采购工具 pip，然后用它把 PyTorch 这套强大的厨具搬进你的厨房里。**\n\n## 2. 这一步到底要做什么——用人话讲清楚\n\n**目标：** 在刚才激活的虚拟环境里，安装一个叫做 PyTorch 的 Python 库。这个库专门用来处理一种叫做**张量**（可以理解为多维数组，后面马上解释）的数据结构，并且能利用显卡（GPU）进行超级快的计算。大语言模型的训练和推理，99% 都靠它。\n\n**具体操作分两步：**\n\n- **第一步：升级 pip。** `pip` 是 Python 的包管理工具（就是“应用商店”），用来下载和安装别人写好的库。旧版本的 pip 可能无法正确下载最新版的 PyTorch，所以我们先让它自己升级一下。\n- **第二步：选择正确的安装命令，把 PyTorch 装进去。** 因为每个人的电脑配置不同（有的人有 NVIDIA 显卡可以做硬件加速，有的人只能用 CPU 计算），PyTorch 提供了不同的版本。你需要根据自己的情况选一条命令执行。\n\n**怎么选？**\n- 如果你只是普通的笔记本电脑，或者用的 Mac 电脑（包括 M1/M2/M3 芯片），你大概率没有那种能用于大模型训练的专业 NVIDIA 显卡（或者虽然有但不会配置）。那么你就选 **CPU 版**。这个版本在任何电脑上都能跑，只是速度慢一些。Mac 的 M 系列芯片用 CPU 版会自动获得苹果的 MPS 加速（类似于轻量级 GPU 加速），所以不必担心。\n- 如果你确定你的电脑有一块 NVIDIA 的独立显卡（比如 GeForce RTX 3060 等），并且已经正确安装了 CUDA 11.8 的驱动和工具包，那么你可以选择 **GPU 版（CUDA 11.8）**。这样以后计算时就能调用显卡，速度飞起。\n\n> 绝大多数学员刚开始学习时，用 CPU 版就完全足够了。等以后需要训练大模型时再切换到 GPU 也不迟。\n\n## 3. 专业术语和类比的对应关系\n\n| 生活类比 | 专业术语 | 说明 |\n| :--- | :--- | :--- |\n| 采购工具 | `pip`（Pip Installs Packages） | Python 的包管理器，用来从互联网上下载并安装第三方库。命令行里输 `pip install 包包名` 就能安装。 |\n| 升级采购工具 | `pip install --upgrade pip` | 让 pip 自己更新到最新版，避免因为版本太低而下载失败。 |\n| 专业厨具套装 | PyTorch | 一个开源的机器学习框架，核心功能是处理张量（多维数组）和自动计算梯度（后面会学到）。是当前最流行的深度学习框架之一。 |\n| 套装里的不同刀具 | `torch`, `torchvision`, `torchaudio` | PyTorch 的三个核心库：`torch` 是基础（张量计算、神经网络），`torchvision` 专门处理图像，`torchaudio` 专门处理音频。安装时我们习惯一起装上，后面都可能用得着。 |\n| 普通灶台 | CPU 版本 | 只用中央处理器计算。速度一般，但所有电脑都能用。 |\n| 猛火燃气灶 | GPU 版本（CUDA） | 需要 NVIDIA 显卡和 CUDA 支持。计算速度能快几十上百倍，是做深度学习的主力。 |\n| Mac 自带的混合灶 | MPS 支持 | 苹果 M 芯片的加速框架。用 CPU 版命令安装后，PyTorch 会自动用到它，比纯 CPU 快，但不如高端 NVIDIA 显卡。 |\n\n## 4. 验证安装的数字例子：张量加法\n\n安装完成后，我们怎么知道这套“厨具”是好的呢？我们来做一个小测试：让 Python 做一次**张量加法**。\n\n什么是张量（Tensor）？你可以先把它理解成一个**带计算功能的多维数组**。比如：\n\n- 一个单独的数字 `5`，可以看成是**0 阶张量（标量）**。\n- 一列数字 `[1, 2, 3]`，就是**1 阶张量（向量）**，就像一张只有一行的表格。\n- 一个 2x3 的数字表格 `[[1,2,3], [4,5,6]]`，就是**2 阶张量（矩阵）**。\n- 还可以有三维、四维……更多维的张量。在代码里，它们就是 `torch.tensor`。\n\n现在，我们做最简单的张量加法：`[1, 2] + [3, 4]`。如果用普通 Python 列表，`[1,2] + [3,4]` 会变成 `[1,2,3,4]`（拼接）。但 PyTorch 的张量加法会按照数学规则，**对应位置的数字相加**，得到 `[4, 6]`。\n\n**这就是我们要运行的验证代码：**\n\n```python\nimport torch                     # 导入 PyTorch 库\na = torch.tensor([1, 2])        # 创建一个 1 阶张量，内容是 [1, 2]\nb = torch.tensor([3, 4])        # 创建另一个张量 [3, 4]\nc = a + b                       # 把两个张量相加\nprint(c)                        # 打印结果，应该是 tensor([4, 6])\n```\n\n如果这一行稳稳地打印出 `tensor([4, 6])`，就说明 PyTorch 安装成功了！\n\n## 5. 可运行的代码步骤（在终端里逐行执行）\n\n请确保你的虚拟环境是激活状态（终端前面有 `(llm_env)` 字样）。然后按顺序复制下面的命令执行。**Windows 用户请把命令里的 `python3` 换成 `python`**。\n\n### 第一步：升级 pip\n```bash\n# 无论什么系统，都用这个命令\npython -m pip install --upgrade pip\n# 说明：-m 表示运行 pip 模块，--upgrade 表示升级到最新版\n```\n\n### 第二步：安装 PyTorch（根据你的情况二选一）\n\n**情况 A：绝大多数人（普通电脑、Mac 全系列）—— 安装 CPU 版**\n```bash\npip install torch torchvision torchaudio\n# 说明：一次性安装三个库。Mac M芯片的用户，这样装完后会自动启用 MPS 加速。\n```\n\n**情况 B：确认有 NVIDIA 显卡且 CUDA 11.8 已就绪 —— 安装 GPU 版**\n```bash\npip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118\n# 说明：--index-url 指定从 PyTorch 的 CUDA 11.8 专用下载源获取，确保得到 GPU 版本。\n```\n\n> 如果不知道 CUDA 是什么，直接选情况 A 的 CPU 版，完全没问题。\n\n等待下载安装完毕（可能会花几分钟，取决于网速）。\n\n### 第三步：验证安装\n\n安装完后，不要关终端，直接输入 `python` 进入 Python 交互环境，然后逐行输入：\n\n```python\nimport torch                     # 导入 PyTorch。如果没报错，说明装上了。\nprint(torch.__version__)         # 打印 PyTorch 版本号，例如 2.5.1+cpu 或 2.5.1+cu118\nprint(torch.cuda.is_available()) # 检查 GPU 是否可用。CPU 版这里会显示 False（正常）\nprint(torch.backends.mps.is_available()) # Mac M 芯片用户可以看到 True\n\n# 接下来做张量加法的验证\na = torch.tensor([1, 2])        # 创建张量 a\nb = torch.tensor([3, 4])        # 创建张量 b\nc = a + b                       # 加法运算\nprint(c)                        # 期望输出: tensor([4, 6])\n```\n\n如果最后一行输出了 `tensor([4, 6])`，恭喜你！PyTorch 环境已经完美就绪。你可以输入 `exit()` 退出 Python 交互环境，回到虚拟环境终端。\n\n现在，你的厨房里不仅有基础锅具，还配齐了智能料理机和万能烤箱。接下来，我们就可以开始处理食材（数据）了。",
-      "5": "让我们用生活化的方式来理解“验证 PyTorch 基本导入”这一步在做什么。\n\n### 1. 生活化类比：打开你的“AI 工具箱”\n\n想象你刚买了一套高级维修工具（PyTorch），它们被装在一个贴有防伪标签的密码箱里。现在你要做的不是直接修东西，而是：\n\n- **找到箱子、输入密码**（在终端输入 `import torch`）——看看工具箱能不能顺利打开；\n- **核对箱子侧面的版本标签**（执行 `print(torch.__version__)`）——确认里面的工具是不是你订购的最新款，没有发错货。\n\n如果箱子顺利打开，标签也显示正确的型号（比如 2.2.0），那就证明“货”完好，接下来你才能安心地使用里面的扳手、螺丝刀（张量、模型这些 AI 零件）。\n\n### 2. 这一步到底要做什么？\n\n这一步只做两件最简单的事：\n\n1. **让 Python 认识 `torch` 这个名字**  \n   用 `import torch` 告诉 Python：“我要用 PyTorch 这个工具箱”。如果安装正确、环境没乱，Python 就会悄悄地加载 PyTorch，不报任何错误。\n\n2. **查看 PyTorch 的版本号**  \n   `print(torch.__version__)` 会打印一个类似 `2.2.0` 的数字。这就是工具箱的“出厂版本”。能看到这个数字，说明 PyTorch 不仅能导入，还能被正常询问信息。\n\n两步都成功，就等于“环境搭建”的最后一颗螺丝拧紧了。以后你写的所有深度学习代码，都要以这个动作为起点。\n\n### 3. 专业术语和类比的一一对应\n\n| 生活化说法 | 对应的专业术语（操作） | 含义解释 |\n|------------|------------------------|----------|\n| 密码箱 / 工具箱 | `torch`（PyTorch 库） | 这是一个别人提前写好的代码库，专门用来搭建和训练神经网络。 |\n| 输入密码打开箱子 | `import torch` | 在 Python 里加载这个库，让它里面的所有功能（函数、类）可以被你调用。 |\n| 箱子侧面的标签 | `torch.__version__` | 库的内部变量，记录了它的版本号。双下划线包围的变量是 Python 里约定俗成的“内部信息”。 |\n| 核对标签上的型号 | `print(torch.__version__)` | 把版本号打印到屏幕上，让你肉眼确认。 |\n\n### 4. 数字例子：逐步看懂版本号\n\n我们要看到的数字很简单，就是 `2.2.0` 这样的三位数。\n\n**例子分析：**  \n如果你看到 `2.2.0`，可以这样拆解：\n- 第一个数字 `2`：**主版本号**（大升级，可能不兼容旧代码）；\n- 第二个数字 `2`：**次版本号**（加了新功能，但基本兼容）；\n- 第三个数字 `0`：**修订号**（修了一些小 bug）。\n\n这就像你买了一台手机，系统版本是 `iOS 17.3.1`，道理一样：让你知道自己手上的是哪一代工具，方便查资料、找教程时对应正确的版本。\n\n**整个过程的“输入 → 输出”：**\n\n1. 你在终端输入 `python`，回车后进入一个可以一行行写代码的对话环境（>>> 开头）。\n2. 敲入 `import torch`，回车。\n   - 如果静悄悄出现下一个 `>>>`，没红色字，就成功。\n3. 敲入 `print(torch.__version__)`，回车。\n   - 屏幕下方出现 `2.2.0`（你的具体版本号可能略有不同）。\n4. 敲 `exit()` 退回普通终端。\n\n这四步就完成了一次“检查呼吸”式的测试。\n\n### 5. 可运行代码，逐行解释\n\n下面就是你需要在终端里逐行敲入的代码（**注意：** 每行后面敲回车；不要一次性复制粘贴所有行，因为 Python 交互环境是一行行执行的）。\n\n```python\n# 进入 Python 的交互对话模式（这一步不是在 Python 里写，而是提前在终端输入 python 回车）\n# 终端会变成 >>> 的样子，然后你逐行输入下面的指令：\n\n# 1. 导入 PyTorch 库，昵称是 torch\nimport torch\n# 这一行让 Python 加载整个 PyTorch 工具箱。\n# 如果没有报错（没有红字），说明工具箱完整且路径正确。\n\n# 2. 打印 PyTorch 的版本号\nprint(torch.__version__)\n# torch.__version__ 是工具箱内置的版本信息。\n# print() 的作用是把里面的东西显示到屏幕上。\n# 如果你看到类似 '2.2.0' 的输出，恭喜，一切正常！\n\n# 3. 退出交互环境\nexit()\n# 这会关闭对话窗口（或回到普通终端提示符），表明检查结束。\n```\n\n**为什么不能省略？**  \n如果跳过这一步，后面写模型代码时一上来就报错，你根本不知道是“工具没装好”还是“代码写错了”。先花 10 秒确认导入和版本，能为你省下数小时的排错时间。\n\n现在，打开你的终端，激活虚拟环境（提示符前有 `(llm_env)`），然后试试看吧！",
-      "6": "好的，我们开始这一步。你已经有了 Python 和 PyTorch 环境，并且能在交互式解释器里成功 `import torch`。这就像新买了一台游戏主机，已经开箱插电，看到了开机画面。但要想真正玩游戏，还得插上手柄、放张光盘试试，确认画面、声音、手柄反馈都正常。这一步要做的就是这件事：**写一个小脚本，一次性检查所有关键设备是否就绪，并跑一个最简单的计算，确保整个链条通畅。**\n\n---\n\n## 1. 生活化类比：新手机的开机自检\n\n想象你买了一部新手机。开机后，系统会自动做一系列检测：屏幕亮不亮？触摸灵不灵？扬声器出不出声？摄像头能不能拍照？这些检查不是要在每个 App 里都做一遍，而是集中在一个“诊断程序”里跑完。如果每一项都打勾，你就知道这部手机可以正常使用了。\n\n我们的 `env_check.py` 就是这样一个诊断程序。它会依次检查：\n\n1. **PyTorch 版本** — 相当于看看手机系统版本号，确认装的是不是最新稳定版。\n2. **有没有可用的显卡（GPU）** — 相当于检查手机有没有独立图像处理芯片，能不能玩大型游戏。\n3. **自动选择最好的运算设备** — 相当于手机自动决定“用省电的核心”还是“用高性能核心”。\n4. **做一次真实的加法运算** — 相当于打开相机拍一张照片，看看成像有没有问题。\n\n一切通过后，你就可以放心地进入后面的学习，不用在遇到奇怪报错时才回头排查环境。\n\n---\n\n## 2. 用最少的专业词，讲清楚这一步到底要做什么\n\n我们把脚本要做的事拆成四个小任务：\n\n- **任务 1：打印 PyTorch 版本号**。确保我们装的 torch 包是完整可用的。\n- **任务 2：检测 GPU 可用性**。GPU 是能让计算大幅加速的硬件。常见的 GPU 有两种：NVIDIA 的 CUDA 显卡，以及苹果 M 系列芯片里的 MPS 图形核心。脚本会分别检查这两种 GPU 是否可用，并打印“是/否”。\n- **任务 3：自动选择一个“设备”**。设备（device）就是**计算实际发生的地方**。如果有 NVIDIA GPU，就用 CUDA 设备；M 芯片 Mac 用 MPS 设备；否则退回到 CPU（中央处理器）。选好后打印出来，让你知道以后的计算将在哪里运行。\n- **任务 4：创建两个随机数字表格（张量），把它们加起来，验证结果**。两个表格都是 2 行 3 列，包含随机小数。加起来后，每个位置就是对应位置的两个数字之和。这一步的目的是确认我们可以在选定的设备上创建数据并进行计算，不会报错。\n\n完成这四步，环境验证就算通过了。\n\n---\n\n## 3. 把“新概念”和“类比”一一对应起来\n\n脚本里出现了几个你可能第一次遇到的专业词，我们一个个解释：\n\n### （1）张量（Tensor）\n**生活类比**：张量就是一个**多维的数字表格**。  \n- 单个数字，叫“0 维张量”（标量），就像 Excel 里一个单独的格子。  \n- 一列数字，叫“1 维张量”（向量），就像 Excel 里一列的数据。  \n- 多行多列，叫“2 维张量”（矩阵），就像 Excel 里的一个 sheet。  \n- 更多维度，就是“高维张量”，像一堆 Excel sheet 叠起来。\n\nPyTorch 里几乎所有数据都用张量表示。我们脚本里创建的就是一个 2 行 3 列的二维张量。\n\n### （2）设备（Device）\n**生活类比**：设备就是“让谁来干活”。  \n- CPU：大脑，什么都能干，但处理大量数字计算比较慢。  \n- GPU（CUDA 或 MPS）：专门干重复计算的小助手军团。成千上万个简单计算可以同时做，就像工厂里几千个工人同时拧螺丝。  \n- PyTorch 的张量必须“放在”某个设备上。相同设备的张量才能一起运算。脚本里的 `device` 变量就记录了“我们选中了哪个助手团”。\n\n### （3）`torch.rand(2, 3)`\n这个函数生成一个 2 行 3 列的张量，每个格子里的数字是 0 到 1 之间的随机小数（均匀分布）。我们用它造出两个随机矩阵 a 和 b，用来做加法实验。\n\n### （4）`c = a + b`\n当两个形状相同的张量相加时，**对应位置直接相加**。就像两个 Excel 表格求和，左上角加左上角，右下角加右下角。\n\n### （5）形状（Shape）\n形状就是张量的各维度尺寸。2 行 3 列的张量，形状就是 `(2, 3)`。脚本最后打印 `c.shape`，结果应该是 `torch.Size([2, 3])`，表示加法结果还是 2 行 3 列。\n\n---\n\n## 4. 一个小数字例子，逐步算出结果\n\n假设我们生成的随机数不是随机的，而是固定的两个表格：\n\n**张量 a（2行3列）**：  \n```\n[[0.2, 0.5, 0.1],\n [0.7, 0.3, 0.9]]\n```\n\n**张量 b（2行3列）**：  \n```\n[[0.6, 0.2, 0.4],\n [0.1, 0.8, 0.3]]\n```\n\n那么 a + b 就是**逐个位置相加**：\n\n- 第 1 行第 1 列：0.2 + 0.6 = **0.8**\n- 第 1 行第 2 列：0.5 + 0.2 = **0.7**\n- 第 1 行第 3 列：0.1 + 0.4 = **0.5**\n- 第 2 行第 1 列：0.7 + 0.1 = **0.8**\n- 第 2 行第 2 列：0.3 + 0.8 = **1.1**\n- 第 2 行第 3 列：0.9 + 0.3 = **1.2**\n\n结果矩阵 c：\n```\n[[0.8, 0.7, 0.5],\n [0.8, 1.1, 1.2]]\n```\n\n形状仍是 `(2, 3)`。\n\n你运行时生成的数字会不同（因为是随机的），但运算规则完全一样。\n\n---\n\n## 5. 可运行代码与逐行中文注释\n\n下面就是你要保存到 `env_check.py` 中的完整代码。在项目目录下用任意文本编辑器创建这个文件，复制进去，保存。\n\n```python\n# 导入 PyTorch 库，这是我们后续所有深度学习操作的基石\nimport torch\n\n# 定义一个 main 函数，把主要逻辑放进去，是 Python 编程的好习惯\ndef main():\n    # 1. 打印 PyTorch 版本，确认我们已经成功安装\n    print('PyTorch version:', torch.__version__)\n\n    # 2. 检测两种 GPU 加速是否可用\n    #    CUDA：NVIDIA 显卡的加速平台\n    #    MPS：Apple 自研芯片（M1/M2/M3）的图形加速\n    cuda_ok = torch.cuda.is_available()\n    mps_ok = torch.backends.mps.is_available()\n    print('CUDA available:', cuda_ok)          # True 或 False\n    print('MPS (Apple GPU) available:', mps_ok) # True 或 False\n\n    # 3. 根据检测结果，自动选择最佳运算设备\n    if cuda_ok:\n        device = torch.device('cuda')   # 有 NVIDIA 卡，用 CUDA\n    elif mps_ok:\n        device = torch.device('mps')    # Mac 芯片，用 Metal Performance Shaders\n    else:\n        device = torch.device('cpu')    # 都没有，就用 CPU 慢慢算\n\n    print('Using device:', device)      # 输出最终选中的设备，比如 'cuda' 或 'cpu'\n\n    # 4. 做一个最简单的张量加法实验\n    #    torch.rand(2, 3) 创建一个 2 行 3 列的随机张量（每个值在 0~1 之间）\n    #    device=device 指定把张量放在刚才选定的设备上\n    a = torch.rand(2, 3, device=device)\n    b = torch.rand(2, 3, device=device)\n\n    # 加法：两个形状相同的张量对应位置直接相加\n    c = a + b\n\n    # 打印结果，看看数值\n    print('Tensor a (2x3):', a)\n    print('Tensor b (2x3):', b)\n    print('a + b:', c)\n    print('Shape of result:', c.shape)  # 应该是 torch.Size([2, 3])\n\n# 如果直接运行这个脚本（而不是被导入），就执行 main 函数\nif __name__ == '__main__':\n    main()\n```\n\n**如何运行：**\n\n1. 确保你的终端仍然在项目目录 `llm_project` 下，并且虚拟环境已激活（提示符以 `(llm_env)` 开头）。\n2. 执行：\n   ```bash\n   python env_check.py\n   ```\n3. 观察输出。正常情况下，你会看到类似：\n   ```\n   PyTorch version: 2.2.0\n   CUDA available: False\n   MPS (Apple GPU) available: True\n   Using device: mps\n   Tensor a (2x3): tensor([[0.4312, 0.7651, 0.1239],\n                           [0.9872, 0.3204, 0.5610]], device='mps:0')\n   Tensor b (2x3): tensor([[0.2145, 0.8901, 0.4567],\n                           [0.1023, 0.6543, 0.7890]], device='mps:0')\n   a + b: tensor([[0.6457, 1.6552, 0.5806],\n                  [1.0895, 0.9747, 1.3500]], device='mps:0')\n   Shape of result: torch.Size([2, 3])\n   ```\n4. 如果没有任何报错，并且形状正确，就说明你的 PyTorch 环境完全就绪，GPU/CPU 工作正常。可以放心进入下一步学习了。\n\n---\n\n这一关通过后，你就相当于拥有了一个动力澎湃、检测完毕的“数字工厂”。接下来无论做什么张量运算、训练模型，都已经有了坚实的地基。",
-      "7": "## 1. 生活化类比 —— 我们去“设备健身房”试个水\n\n想象你刚租了一个新健身房，里面可能有一台高级跑步机（**GPU**，图形处理器，专门处理大量重复计算的芯片），也可能只有一个普通木地板（**CPU**，电脑里的中央处理器，什么都能干，但用蛮力一点点算）。你想确认这健身房能不能用、跑步机通没通电、能不能光脚在上面站着试一下。\n\n于是你做了三件事：\n\n- **“刷脸进门”**：看一下健身房里到底有没有通电的跑步机（检查 **CUDA**，NVIDIA 显卡的计算平台；**MPS**，Apple 自家芯片上的 GPU 加速方案）。\n- **“选器材”**：有跑步机就用跑步机，有 Apple 特别跑道就用它，什么都没有就选地板（**device**，你把计算任务交给哪个“器材”执行），然后告诉所有后续动作都在那个器材上做。\n- **“举起两个小哑铃，然后加起来”**：你随机捡起两个 2 行 3 列的数字表格（这就是**张量**，每个表格里的每个小格子都是一个数），让两个表格里对应位置的数相加，看看结果是不是对得上，也看看健身房器材跑得顺不顺利。\n\n如果这一切顺利，就说明你的“AI 健身房”正式开张了，以后所有复杂的训练都可以在这里进行。\n\n现在，你已经写好了 `env_check.py` 这个“试运行检查单”（就像已经手写了进门、选器材、举哑铃的操作流程），这一步就是**去健身房真正照着单子走一遍**——也就是运行这个脚本，亲眼看到输出。\n\n## 2. 这一步到底要做什么 —— 白话版\n\n你现在要做的是：在终端里敲一条命令，让 Python 把那个 `env_check.py` 文件执行一遍，并根据输出**亲眼确认**四件事：\n\n1. PyTorch 的版本号正常显示（证明装对了，没摔坏）。\n2. 你的电脑是否有能用的显卡（CUDA 可用？MPS 可用？），这就告诉你未来能不能用 GPU 加速训练。\n3. PyTorch 最终选了什么“设备”来算（`cpu` 还是 `cuda` 还是 `mps`）。\n4. 它能不能在选好的设备上顺利创建两个 2×3 的小数字表格（张量），并做一次对应位置相加，最后印出结果形状。\n\n你不需要修改代码，只需要粘贴一条命令，然后看终端吐出来的字。如果字符合预期，就说明环境搭建完全成功。\n\n## 3. 把类比和术语一一对应起来\n\n- **健身房** ↔ 你的电脑计算硬件（CPU + 可能有 GPU）\n- **跑步机 / 特别跑道 / 木地板** ↔ 三种可选的**设备（device）**：\n  - `cuda`：NVIDIA 显卡提供的 GPU 加速，适合做大量并行运算（像跑步机履带，可以同时跑很多步子）。\n  - `mps`：Apple 芯片（M1/M2/M3...）提供的 GPU 加速（Apple 自己家的专用跑道）。\n  - `cpu`：中央处理器，啥都能干，但算大数据会慢（木地板，一步步走）。\n- **刷脸进门检查** ↔ 代码里的 `torch.cuda.is_available()` 和 `torch.backends.mps.is_available()`，这两个函数返回 `True` 或 `False`，就像门口的指示灯亮不亮。\n- **选器材** ↔ `torch.device('cuda')` 等，创建出一个“设备”对象，告诉后面所有操作用哪个。\n- **小哑铃（两个 2×3 表格）** ↔ **张量（tensor）**，你可以把它理解为多维数字阵列：0 维是单个数字，1 维是列表，2 维是像 Excel 那样的行列表，3 维以上可以想象成一叠表格。这里用的是 2 行 3 列的二维张量。\n- **随机捡起哑铃** ↔ `torch.rand(2, 3, device=device)` ，意思是：“在一个 2×3 的格子框里，每个格子随机填一个 0~1 之间的小数，并把这个格子框放到我们选的设备上。”\n- **举起哑铃并加起来** ↔ `c = a + b`，两个形状一样的张量做对应位置加法。\n- **检查哑铃形状** ↔ `c.shape` ，就是看结果表格是几行几列，这里应该是 `(2, 3)`。\n\n## 4. 小数字例子 —— 一步一步算出来\n\n假设 `torch.rand` 随机生成了下面这两个 2 行 3 列的表（数字我编的，但原理一样）：\n\n张量 a （像第一个 2×3 的哑铃）：\n```\n[0.12,  0.85,  0.34]\n[0.67,  0.23,  0.91]\n```\n\n张量 b （第二个哑铃）：\n```\n[0.45,  0.11,  0.78]\n[0.56,  0.90,  0.42]\n```\n\n我们要算 **a + b**，就是每个位置上的小格子的数自己加自己：\n\n- 第 1 行，第 1 列：0.12 + 0.45 = **0.57**\n- 第 1 行，第 2 列：0.85 + 0.11 = **0.96**\n- 第 1 行，第 3 列：0.34 + 0.78 = **1.12**\n- 第 2 行，第 1 列：0.67 + 0.56 = **1.23**\n- 第 2 行，第 2 列：0.23 + 0.90 = **1.13**\n- 第 2 行，第 3 列：0.91 + 0.42 = **1.33**\n\n所以相加结果 c 是：\n```\n[0.57,  0.96,  1.12]\n[1.23,  1.13,  1.33]\n```\n\n最后我们检查 `c.shape` ，它会显示 `(2, 3)` ，表示就是这个 2 行 3 列的样子，没算错行列数。\n\n你实际跑出来的数字会是完全不同的随机数，但逻辑和形状一模一样。\n\n## 5. 可运行的完整代码与中文注释\n\n你已经在项目目录下有了 `env_check.py` 文件，内容如下。直接运行即可，不需要再修改。我把注释逐行解释一遍：\n\n```python\nimport torch  # 导入 PyTorch 库，这样我们就能用它提供的所有函数\n\ndef main():\n    # 打印 PyTorch 的版本号，确认安装成功\n    print('PyTorch version:', torch.__version__)\n\n    # --- 检查并选择计算设备（相当于看健身房有哪些器材）---\n    # torch.cuda.is_available()：查询是否有 NVIDIA GPU 可用\n    cuda_ok = torch.cuda.is_available()\n    # torch.backends.mps.is_available()：查询是否有 Apple 芯片的 GPU 加速\n    mps_ok = torch.backends.mps.is_available()\n    print('CUDA available:', cuda_ok)     # True 或 False\n    print('MPS (Apple GPU) available:', mps_ok)\n\n    # 按优先级选设备：有 NVIDIA GPU 就先用它，其次用 Apple 的，都没有就用 CPU\n    if cuda_ok:\n        device = torch.device('cuda')   # 创建一个代表 NVIDIA GPU 的设备对象\n    elif mps_ok:\n        device = torch.device('mps')    # 创建一个代表 Apple GPU 的设备对象\n    else:\n        device = torch.device('cpu')    # 创建一个代表 CPU 的设备对象\n    print('Using device:', device)      # 印出最终选择了什么设备\n\n    # --- 创建两个 2x3 的随机张量，并放到选好的设备上 ---\n    # torch.rand(2, 3) 生成一个 2 行 3 列的表格，每个格子是 0~1 之间的随机数\n    # device=device 指定这个表格放在 CPU 还是 GPU 上\n    a = torch.rand(2, 3, device=device)\n    b = torch.rand(2, 3, device=device)\n\n    # --- 张量加法：对应位置相加 ---\n    c = a + b   # 形状一样的张量可以直接用 + 号做逐元素相加\n\n    # --- 打印结果 ---\n    print('Tensor a (2x3):', a)      # 看看 a 的随机数表\n    print('Tensor b (2x3):', b)      # 看看 b 的随机数表\n    print('a + b:', c)               # 看看相加后的结果表\n    print('Shape of result:', c.shape) # 形状应该为 (2, 3)，即 2 行 3 列\n\nif __name__ == '__main__':\n    main()  # 这是 Python 脚本的标准写法：当直接运行这个文件时，执行 main() 函数\n```\n\n**如何运行**：\n\n1. 确保终端前面有 `(llm_env)`，代表虚拟环境已激活（前面步骤4已经教过，你记得怎么检查）。\n2. 在 `llm_project` 目录下执行：\n   ```bash\n   python env_check.py\n   ```\n3. 你会看到类似下面的输出（版本号和随机数会不一样）：\n   ```\n   PyTorch version: 2.2.0\n   CUDA available: False\n   MPS (Apple GPU) available: True\n   Using device: mps\n   Tensor a (2x3): tensor([[0.1234, 0.5678, 0.9101],\n                           [0.2345, 0.6789, 0.3456]], device='mps:0')\n   Tensor b (2x3): tensor([[0.7890, 0.1112, 0.3141],\n                           [0.5161, 0.7181, 0.9202]], device='mps:0')\n   a + b: tensor([[0.9124, 0.6790, 1.2242],\n                  [0.7506, 1.3970, 1.2658]], device='mps:0')\n   Shape of result: torch.Size([2, 3])\n   ```\n4. 如果看到类似上面的东西且没有红色报错，恭喜，你的 PyTorch 开发环境已经就绪！可以进入下一步了。",
-      "8": "很好，你已经完成了环境搭建的核心步骤——安装了 PyTorch 并运行了第一个张量加法脚本。现在这一步叫“解读输出并确认成功”，就像你刚拼好一架乐高飞机，按下开关看它翅膀是不是真的能转、指示灯有没有亮。我们不急着往下冲，先停下来“验货”，确保整个基础打得牢靠。\n\n---\n\n## 1. 生活化类比：新买的高压锅第一次试压\n\n你买了一台全新的电压力锅。插上电源后，你不会马上打开食谱做酱牛肉，而是会先做一次 **“试压”——倒两杯水，盖好盖子，选择“煮饭”模式，看它能不能正常升压、排气、保温，最后打开看水有没有被烧开，指示灯对不对。**  \n只有看到**压力阀正确顶起**、**水烧开了**、**没有乱报警**，你才敢说：“这台锅安装正确，可以正常使用。”\n\n这里 “运行 env_check.py” 就是这个试压动作，而我们现在做的“解读输出”就是去检查那些小细节：\n- 插头插好了吗？（Python 版本是否能导入 torch？）\n- 锅的型号对吗？（是不是我买的那款 PyTorch 2.2.0？）\n- 如果是有高压和常压双模式的锅，能正确识别并切换到高压模式吗？（有 GPU 时真的会调用 GPU 吗？）\n- 加热功能正常吗？水真的能加热吗？（张量加法真的算对了吗？结果形状对吗？）\n\n---\n\n## 2. 这一步到底要做什么？\n\n目标很单纯：**逐行检查 `python env_check.py` 在终端里打印出来的文字，证实没有欺骗、没有“我以为是 GPU 其实跑在 CPU 上”的情况。**  \n具体你要确认 4 件大事：\n\n1. **PyTorch 版本号**与当初安装的预期一致（比如 2.2.0）。  \n2. **GPU 可用性报告**：如果你有 NVIDIA 显卡并装了 CUDA 版，`CUDA available` 必须是 `True`；如果是苹果 M 芯片，`MPS available` 必须是 `True`；如果都没有，那就只能老老实实用 CPU。  \n3. **设备选择结果**：打印出的 `Using device:` 后面，应该是 `cuda`（N 卡）、`mps`（苹果 GPU）或 `cpu`，并且与上面两个布尔值对应得上。  \n4. **张量加法的形状和结果**：最后输出的 `Shape of result` 必须是 `torch.Size([2, 3])`，而且两个随机张量相加后，每一行数字都是对应位置的和（肉眼扫一眼即可）。\n\n只要这四项都绿灯，就说明你的 Python/PyTorch 环境已经“真·可运行”，不是虚的。\n\n---\n\n## 3. 把检查和专业术语一一对应\n\n我们之前已经接触过一些词，这里快速对照一下：\n\n- **PyTorch version**：就是 torch 这个包被安装的版本号。就像压力锅上贴的型号贴纸，证明你买的是 2.2.0 而不是老款 1.9。  \n- **CUDA available / MPS available**：  \n  - **CUDA**（Compute Unified Device Architecture）是 NVIDIA 显卡的并行计算平台。如果返回 `True`，表示系统里有能加速计算的 NVIDIA 显卡，且驱动和 PyTorch 能正常对话。  \n  - **MPS**（Metal Performance Shaders）是苹果为自家 M1/M2/M3 芯片设计的 GPU 加速框架。类似 CUDA，但专供苹果。  \n  - 这两个标志位就是告诉你：“我有硬核加速器，而且软件能指挥它”。  \n- **设备（device）**：PyTorch 中的一个“指挥部标识”，告诉张量（矩阵、数据）要去哪里计算——`cuda` 指 NVIDIA GPU，`mps` 指苹果 GPU，`cpu` 指中央处理器。代码里用 `torch.device('cuda')` 来创建这个标识。  \n- **张量（tensor）**：可以理解成一个多维数字框框，2x3 就是一个 2 行 3 列的小表格。`shape` 就是这个表格的行数和列数，比如 `[2, 3]` 代表 2 行 3 列。之前步骤 7 你已经见过随机张量的生成了。\n\n所有这些东西在这一步里，你不需要手动操作，只需要**瞪大眼睛核对屏幕上的字**。\n\n---\n\n## 4. 一个很小的数字例子，轻松看懂输出\n\n假设你有一台带 NVIDIA 显卡的电脑，运行 `env_check.py` 后，终端会输出类似下面的内容（中间的数字因随机而异）：\n\n```\nPyTorch version: 2.2.0\nCUDA available: True\nMPS (Apple GPU) available: False\nUsing device: cuda\nTensor a (2x3): tensor([[0.8320, 0.2134, 0.5198],\n                        [0.9023, 0.1123, 0.7654]], device='cuda:0')\nTensor b (2x3): tensor([[0.1234, 0.5678, 0.9012],\n                        [0.3456, 0.7890, 0.2345]], device='cuda:0')\na + b: tensor([[0.9554, 0.7812, 1.4210],\n               [1.2479, 0.9013, 0.9999]], device='cuda:0')\nShape of result: torch.Size([2, 3])\n```\n\n我们把注意力集中在 **“确认”** 上：\n\n1. **版本号**：第一行是 `2.2.0`，假如你安装的就是 2.2.0，这就对了。  \n2. **GPU 可用性**：`CUDA available: True`，说明 NVIDIA 显卡能被调用。`MPS` 是 `False`，因为你用的不是苹果芯片，这就很合理。  \n3. **设备选择**：接下来看到 `Using device: cuda`，逻辑一致：有 CUDA 就用 CUDA。  \n4. **张量加法**：现在看那两个 2x3 表格。取左上角第一行第一列的两个数：0.8320 + 0.1234 = 0.9554，结果表格的同样位置就是 0.9554。这就是逐元素相加。最底下 `Shape of result: torch.Size([2, 3])` 说明结果表格仍然是 2 行 3 列，说明加法操作正确，没有变形。\n\n如果你的电脑是苹果 M1，输出会类似：\n```\nMPS available: True\nUsing device: mps\n```\n而 `CUDA available: False` 也没关系，这是正常的。\n\n如果只能跑 CPU，那所有张量的 `device` 后面会写成 `device='cpu'`，加法同样正确，只是计算慢一些。那也是成功！\n\n所以成功的核心标志就一句话：**选择的设备和可用性报告一致，加法形状正确，版本号正确。**\n\n---\n\n## 5. 可执行代码：检查输出其实是一份“核对清单”\n\n我们不需要再写新的 Python 代码，因为 `env_check.py` 已经写好了。我们把它当作一个“自动检查员”，现在要做的是**对照它的输出来执行一份“人工检查清单”**。就像飞行员起飞前的纸质检查表。\n\n你可以想象自己用下面的伪代码在脑内运行：\n\n```python\n# 以下是你终端里实际看到的输出，逐行对号入座\n输出 = \"\"\"\nPyTorch version: 2.2.0\nCUDA available: True\nMPS (Apple GPU) available: False\nUsing device: cuda\nTensor a (2x3): tensor(...)\nTensor b (2x3): tensor(...)\na + b: tensor(...)\nShape of result: torch.Size([2, 3])\n\"\"\"\n\n# 检查1：版本符合预期吗？\nif \"2.2.0\" in 输出:\n    print(\"✅ 版本正常\")\n\n# 检查2：GPU标志位是否符合你的硬件？\nif \"CUDA available: True\" in 输出:\n    print(\"✅ 检测到 NVIDIA GPU\")\nelif \"MPS available: True\" in 输出:\n    print(\"✅ 检测到 Apple GPU\")\nelse:\n    print(\"✅ 将使用 CPU，这也是成功的\")\n\n# 检查3：设备选择是否与标志位一致？\n# 比如上面 CUDA True 且 Using device: cuda，说明一致\nif \"Using device: cuda\" in 输出 and \"CUDA available: True\" in 输出:\n    print(\"✅ 成功选用 CUDA\")\n# 其他组合同理...\n\n# 检查4：形状检查\nif \"Shape of result: torch.Size([2, 3])\" in 输出:\n    print(\"✅ 张量加法形状正确\")\n\n# 如果以上全部通过，打印“环境搭建成功！”\n```\n\n真实操作时，你不需要写任何代码，只需要**看终端，动脑子**。如果四条都通过，这个步骤就圆满画上句号。\n\n---\n\n**总结**  \n“解读输出并确认成功”看似不起眼，但它是一个里程碑。它证明你的 Python 环境不是“摆设”，是真正能和硬件对话、能开始跑 LLM 相关计算的可靠工具。后面我们不管构建多么炫的注意力机制、Transformer 模型，都是建立在这个“干净、可运行”的地基上。现在，你可以放心地进入下一课了。"
+      "0": "先确认终端实际调用的是哪个 Python。版本号告诉你解释器版本，不能单凭“≥3.8”判断能否安装任意新版 PyTorch；两者还需兼容。后续使用同一个解释器执行安装和脚本，可减少“已经安装却无法导入”的问题。\n\n版本号和路径一起确认：随后安装包、运行脚本，都使用这个解释器。\n\n核对：能输出 Python 版本；记录你实际使用的 python 或 python3 命令。",
+      "1": "项目目录决定相对路径从哪里开始查找。进入 llm_project 后再创建环境和脚本，后面的 env_check.py、文本文件和模型文件才有明确的位置。已有目录可以直接进入，不必重复创建。\n\n创建目录只增加文件夹；进入目录后，脚本与数据的相对路径才以它为起点。\n\n核对：终端当前目录为 llm_project，后续文件保存在该目录。",
+      "2": "venv 在项目旁建立一套独立的解释器入口和第三方包目录，不会复制整台电脑的软件。使用上一步确认的 Python 执行 -m venv llm_env；同一机器上的其他项目可以保留不同的包版本。\n\n虚拟环境隔离第三方包；给本项目安装 torch 不必改动其他项目的依赖。\n\n核对：llm_env 目录出现，并包含 bin（macOS/Linux）或 Scripts（Windows）。",
+      "3": "激活环境会让当前终端优先使用 llm_env 里的 Python，新开终端需要重新激活。提示符是线索，更可靠的检查是运行 python -c \"import sys; print(sys.executable)\"，确认路径指向 llm_env。\n\n激活只影响当前终端的命令环境；解释器路径比提示符前缀更可靠。\n\n核对：sys.executable 指向本项目的虚拟环境。",
+      "4": "用 python -m pip 把包安装到刚确认的解释器中。先安装本书必需的 torch；torchvision 和 torchaudio 处理图像与音频，本课不依赖它们。CUDA 安装命令需匹配系统和驱动，Apple 芯片使用 MPS。安装完成后还要实际运行张量运算验证设备。\n\npython -m pip 明确安装归属，避免把包装到另一个 Python 后无法导入。\n\n核对：当前环境可以找到 torch 包；保留安装时选择的版本与设备方案。",
+      "5": "import torch 验证当前 Python 能加载这个包，torch.__version__ 用于记录实际版本。这里不要求和书中截图完全相同；若报 ModuleNotFoundError，应先核对解释器路径与安装环境，再考虑重装。\n\n能打印版本说明当前进程已成功加载 torch；这一步还没有验证设备能计算。\n\n核对：输出一个实际的 PyTorch 版本号且无导入错误。",
+      "6": "脚本先检查 CUDA、MPS，再选择可用设备；两个检测都为 False 时使用 CPU 仍能完成入门学习。device=device 让 a、b 在同一设备上创建，a+b 对每个对应位置相加，保留 2×3 的形状。\n\n设备决定在哪算；逐元素加法只改变数值，不改变 2×3 的排列。\n\n核对：脚本能打印设备、两个张量及其和，结果形状为 [2,3]。",
+      "7": "在保存脚本的目录、已激活的环境中运行 python env_check.py。脚本模式会顺序执行全部检查；它和交互模式使用同一个解释器，但能保存过程，便于以后排查环境变化。随机数每次不同是正常现象。\n\n脚本保存了检查顺序；再次运行可重做同一过程，随机数本身可以不同。\n\n核对：一条命令从头执行到底，输出版本、设备与张量加法结果。",
+      "8": "验收关注三项：torch 可导入、选择的设备能实际计算、结果形状为 [2,3]。没有 GPU 时 CPU 成功也算通过；有 GPU 却检测不到时再检查该设备的支持条件。不要把随机张量的具体数字当作标准答案。\n\nCPU 上成功执行也通过；版本可读、设备可算、形状正确是独立的验证证据。\n\n核对：能用自己的输出说明所用解释器、PyTorch 版本和设备。"
     },
-    "autopilotIdx": 0
+    "autopilotIdx": 0,
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

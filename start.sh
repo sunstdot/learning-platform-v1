@@ -35,6 +35,7 @@ trap cleanup SIGINT SIGTERM
 echo -e "${BLUE}[TopDown] 启动后端服务...${NC}"
 cd "$ROOT_DIR/backend"
 source venv/bin/activate
+python scripts/rebuild_curriculum.py || exit 1
 python -m uvicorn main:app --reload --port 8002 &
 BACKEND_PID=$!
 

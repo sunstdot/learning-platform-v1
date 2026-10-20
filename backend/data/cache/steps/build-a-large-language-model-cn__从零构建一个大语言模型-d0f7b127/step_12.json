@@ -96,7 +96,7 @@
       {
         "order": 2,
         "action": "实现堆叠单头方式（MultiHeadAttentionWrapper）",
-        "detail": "创建 num_heads 个独立的注意力头，逐一计算后 concat。\n```python\nclass MultiHeadAttentionWrapper(nn.Module):\n    \"\"\"Listing 3.4: 通过堆叠多个单头注意力实现多头注意力\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n        \n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        \n        # 为每个头创建独立的单头注意力\n        self.heads = nn.ModuleList([\n            SimpleAttention(d_in, self.head_dim, dropout, qkv_bias)\n            for _ in range(num_heads)\n        ])\n        \n        # 输出投影层\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        \n    def forward(self, x):\n        # 分别计算每个头的注意力\n        head_outputs = [head(x) for head in self.heads]\n        \n        # Concat 所有头的输出: (batch, num_heads, seq, head_dim) -> (batch, seq, d_out)\n        context = torch.cat(head_outputs, dim=-1)\n        \n        # 输出投影\n        output = self.W_out(context)\n        return output\n```\n**关键点**：每个头独立计算，最后在 d_out 维度 concat。",
+        "detail": "创建 num_heads 个独立的注意力头，逐一计算后 concat。\n```python\nclass MultiHeadAttentionWrapper(nn.Module):\n    \"\"\"基于 Listing 3.4 的对比改编：d_out 为总宽度，额外加入输出投影，暂不含掩码\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n        \n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        \n        # 为每个头创建独立的单头注意力\n        self.heads = nn.ModuleList([\n            SimpleAttention(d_in, self.head_dim, dropout, qkv_bias)\n            for _ in range(num_heads)\n        ])\n        \n        # 输出投影层\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        \n    def forward(self, x):\n        # 分别计算每个头的注意力\n        head_outputs = [head(x) for head in self.heads]\n        \n        # Concat 所有头的输出: (batch, num_heads, seq, head_dim) -> (batch, seq, d_out)\n        context = torch.cat(head_outputs, dim=-1)\n        \n        # 输出投影\n        output = self.W_out(context)\n        return output\n```\n**关键点**：每个头独立计算，最后在 d_out 维度 concat。",
         "related_knowledge": [
           "k3"
         ]
@@ -104,7 +104,7 @@
       {
         "order": 3,
         "action": "实现权重分割方式（MultiHeadAttention）",
-        "detail": "使用单个大矩阵同时计算所有头，利用 reshape 实现并行。\n```python\nclass MultiHeadAttention(nn.Module):\n    \"\"\"Listing 3.5: 通过权重分割实现高效的多头注意力\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n        \n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        \n        # 共享的 Q、K、V 投影矩阵 (d_in -> d_out)\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        \n        # 输出投影\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n        \n    def forward(self, x):\n        batch_size, seq_len, _ = x.shape\n        \n        # 线性投影得到 Q, K, V\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        \n        # 将 d_out 维度分割为 num_heads 个 head_dim\n        # (batch, seq, d_out) -> (batch, num_heads, seq, head_dim)\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        \n        # 计算缩放点积注意力\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        \n        # 加权求和: (batch, num_heads, seq, head_dim)\n        context = torch.matmul(attn_weights, V)\n        \n        # 合并多头: (batch, num_heads, seq, head_dim) -> (batch, seq, d_out)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n        \n        # 输出投影\n        output = self.W_out(context)\n        return output\n```",
+        "detail": "使用单个大矩阵同时计算所有头，利用 reshape 实现并行。\n```python\nclass MultiHeadAttention(nn.Module):\n    \"\"\"基于 Listing 3.5 的无掩码对比改编；接入 GPT 前须补回因果掩码\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n        \n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        \n        # 每张大投影矩阵包含各头独立的输出行 (d_in -> d_out)，不是各头共享同一小权重\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        \n        # 输出投影\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n        \n    def forward(self, x):\n        batch_size, seq_len, _ = x.shape\n        \n        # 线性投影得到 Q, K, V\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        \n        # 将 d_out 维度分割为 num_heads 个 head_dim\n        # (batch, seq, d_out) -> (batch, num_heads, seq, head_dim)\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        \n        # 计算缩放点积注意力\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        \n        # 加权求和: (batch, num_heads, seq, head_dim)\n        context = torch.matmul(attn_weights, V)\n        \n        # 合并多头: (batch, num_heads, seq, head_dim) -> (batch, seq, d_out)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n        \n        # 输出投影\n        output = self.W_out(context)\n        return output\n```",
         "related_knowledge": [
           "k4"
         ]
@@ -130,7 +130,7 @@
       {
         "order": 6,
         "action": "计算并比较参数量",
-        "detail": "分析两种实现方式的参数量差异。\n```python\ndef count_parameters(model):\n    return sum(p.numel() for p in model.parameters())\n\nwrapper_params = count_parameters(wrapper_model)\nefficient_params = count_parameters(efficient_model)\n\nprint(f\"MultiHeadAttentionWrapper 参数数量: {wrapper_params:,}\")\nprint(f\"MultiHeadAttention 参数数量: {efficient_params:,}\")\nprint(f\"参数量差异: {wrapper_params - efficient_params:,}\")\n\n# 理论分析\nd_k = d_model // num_heads  # 64\nprint(f\"\\n理论分析 (d_model={d_model}, num_heads={num_heads}, d_k={d_k}):\")\nprint(f\"堆叠方式: 每个头需要 W_query, W_KEY, W_value 各 d_model×d_k 参数\")\nprint(f\"         + 输出投影 d_model×d_model\")\nstacked_theory = num_heads * 3 * d_model * d_k + d_model * d_model\nprint(f\"         理论参数量: {stored_theory:,}\")\n\nprint(f\"\\n权重分割: 共享 W_query, W_KEY, W_value 各 d_model×d_model 参数\")\nefficient_theory = 3 * d_model * d_model + d_model * d_model\nprint(f\"         理论参数量: {efficient_theory:,}\")\nprint(f\"\\n权重分割更高效的原因:\")\nprint(\"1. 参数量更少: 4*d_model² vs 4*d_model*d_k*num_heads = 4*d_model²（当d_k*num_heads=d_model时相同）\")\nprint(\"2. 矩阵更大，可利用 BLAS/cuBLAS 优化\")\nprint(\"3. 内存访问模式更友好，GPU 并行效率更高\")\n```",
+        "detail": "在两种实现总宽度和偏置配置相同的前提下比较参数量：\n```python\ndef count_parameters(model):\n    return sum(p.numel() for p in model.parameters())\n\nwrapper_params = count_parameters(wrapper_model)\nefficient_params = count_parameters(efficient_model)\nD = d_model\nhead_dim = D // num_heads\nstacked_weights = num_heads * 3 * D * head_dim + D * D\nefficient_weights = 3 * D * D + D * D\n# 上一步配置为 qkv_bias=True，三个投影和输出层均含偏置。\nbias_params = sum(p.numel() for name, p in efficient_model.named_parameters()\n                  if name.endswith('bias'))\nprint('Wrapper:', wrapper_params)\nprint('Efficient:', efficient_params)\nprint('两种权重数:', stacked_weights, efficient_weights)\nprint('偏置数:', bias_params)\nassert wrapper_params == efficient_params\nassert efficient_params == efficient_weights + bias_params\n```\nD=768、所有投影含偏置时为 4D²+4D=2362368。原 stored_theory 是变量名笔误，且“参数量更少”的说法不成立；这里的高效主要来自更少循环和更适合并行的大矩阵运算。",
         "related_knowledge": [
           "k6"
         ]
@@ -138,7 +138,7 @@
       {
         "order": 7,
         "action": "添加注意力权重可视化（可选）",
-        "detail": "添加一个方法来可视化注意力权重，帮助理解模型行为。\n```python\nclass MultiHeadAttentionWithVis(MultiHeadAttention):\n    \"\"\"带可视化功能的多头注意力\"\"\"\n    \n    def forward(self, x, return_attn_weights=False):\n        batch_size, seq_len, _ = x.shape\n        \n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        \n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        \n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        \n        context = torch.matmul(attn_weights, V)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n        \n        output = self.W_out(context)\n        \n        if return_attn_weights:\n            return output, attn_weights\n        return output\n\n# 使用示例\nmodel = MultiHeadAttentionWithVis(d_model, d_model, context_length, num_heads)\noutput, attn_weights = model(x, return_attn_weights=True)\n\nprint(f\"注意力权重 shape: {attn_weights.shape}\")  # (batch, num_heads, seq, seq)\nprint(f\"第一个头的注意力权重:\\n{attn_weights[0, 0]}\")\n```",
+        "detail": "添加一个方法来可视化注意力权重，帮助理解模型行为。下方示例用于 dropout=0 或 eval 下的观测；它展示的是 softmax 后、Dropout 前的权重。若要训练此子类，必须在与 V 相乘前执行 self.dropout，才能保持与父类相同的 Dropout 行为。本课比较版本仍不含因果掩码。\n```python\nclass MultiHeadAttentionWithVis(MultiHeadAttention):\n    \"\"\"带可视化功能的多头注意力\"\"\"\n    \n    def forward(self, x, return_attn_weights=False):\n        batch_size, seq_len, _ = x.shape\n        \n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        \n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        \n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        \n        context = torch.matmul(attn_weights, V)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n        \n        output = self.W_out(context)\n        \n        if return_attn_weights:\n            return output, attn_weights\n        return output\n\n# 使用示例\nmodel = MultiHeadAttentionWithVis(d_model, d_model, context_length, num_heads)\noutput, attn_weights = model(x, return_attn_weights=True)\n\nprint(f\"注意力权重 shape: {attn_weights.shape}\")  # (batch, num_heads, seq, seq)\nprint(f\"第一个头的注意力权重:\\n{attn_weights[0, 0]}\")\n```",
         "related_knowledge": [
           "k2",
           "k4"
@@ -400,20 +400,536 @@
           "why_needed": "理解权重分割的效率优势，掌握如何通过权重共享或矩阵分割优化注意力机制"
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "单头注意力及因果限制已经清楚。本课按原小节对比多头的循环实现与并行实现，关注形状和权重如何对应。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_046",
+          "title": "Listing 3.4 A wrapper class to implement multi-head attention",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+        },
+        {
+          "chunk_id": "chunk_048",
+          "title": "Listing 3.5 An efficient multi-head attention class",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "因果掩码",
+          "first_step": "step_11",
+          "reminder": "并行计算头不改变因果要求；本课无掩码比较版本在接入 GPT 前需补齐。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "准备基础模块导入",
+          "concise": "辅助类保留单头的 Q/K/V、缩放和加权和，作为多个头的基本单元。本课原比较代码暂不带因果掩码，以隔离“如何并行多个头”；书中 Listing 3.4/3.5 使用因果注意力，接入 GPT 前要恢复上一课的限制。",
+          "expected": "单头输出 [B,T,d_out]，能明确该辅助类目前可读取未来。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_043",
+              "title": "Listing 3.3 A compact causal attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_046",
+              "title": "Listing 3.4 A wrapper class to implement multi-head attention",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_048",
+              "title": "Listing 3.5 An efficient multi-head attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "illustration": {
+            "title": "多头比较先固定单头的计算定义",
+            "nodes": [
+              {
+                "label": "单头辅助模块",
+                "detail": "Q/K/V → 缩放点积 → softmax → 加权和"
+              },
+              {
+                "label": "本课比较条件",
+                "detail": "两种实现都暂不加因果 mask"
+              },
+              {
+                "label": "并行组织差异",
+                "detail": "一边循环多个头，一边张量拆分"
+              },
+              {
+                "label": "接入 GPT 前",
+                "detail": "给最终多头实现恢复因果屏蔽"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "提供相同单头运算"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "统一连接范围"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "用于自回归时加约束"
+              }
+            ],
+            "takeaway": "统一是否有掩码，才能只比较多头组织方式；无掩码比较版不能直接作为 GPT 因果层。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "实现堆叠单头方式（MultiHeadAttentionWrapper）",
+          "concise": "每个头看到同一个完整输入，却拥有各自的 Q/K/V 投影。本课 d_out 表示所有头拼接后的总宽度，每头为 d_out/num_heads，最后再做输出投影。原书 Wrapper 的 d_out 表示单头宽度；本课是为等价对比做的接口适配，不能混用这两个含义。",
+          "expected": "12 个 64 维头拼接为 768 维，再经输出投影得到 [B,T,768]。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_046",
+              "title": "Listing 3.4 A wrapper class to implement multi-head attention",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_048",
+              "title": "Listing 3.5 An efficient multi-head attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "detail_override": "创建 num_heads 个独立的注意力头，逐一计算后 concat。\n```python\nclass MultiHeadAttentionWrapper(nn.Module):\n    \"\"\"基于 Listing 3.4 的对比改编：d_out 为总宽度，额外加入输出投影，暂不含掩码\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n        \n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        \n        # 为每个头创建独立的单头注意力\n        self.heads = nn.ModuleList([\n            SimpleAttention(d_in, self.head_dim, dropout, qkv_bias)\n            for _ in range(num_heads)\n        ])\n        \n        # 输出投影层\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        \n    def forward(self, x):\n        # 分别计算每个头的注意力\n        head_outputs = [head(x) for head in self.heads]\n        \n        # Concat 所有头的输出: (batch, num_heads, seq, head_dim) -> (batch, seq, d_out)\n        context = torch.cat(head_outputs, dim=-1)\n        \n        # 输出投影\n        output = self.W_out(context)\n        return output\n```\n**关键点**：每个头独立计算，最后在 d_out 维度 concat。",
+          "illustration": {
+            "title": "每个头看到完整输入，输出各自一段特征",
+            "nodes": [
+              {
+                "label": "完整输入 [B,T,768]",
+                "detail": "同一份输入送给所有 12 个头"
+              },
+              {
+                "label": "12 套独立投影",
+                "detail": "每头 Q/K/V 从 768 映射到 64"
+              },
+              {
+                "label": "拼接头输出",
+                "detail": "12 个 [B,T,64] → [B,T,768]"
+              },
+              {
+                "label": "输出投影",
+                "detail": "再用 768→768 的线性层混合头特征"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "各头读取全部特征"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "沿最后一轴拼接"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "混合各头贡献"
+              }
+            ],
+            "takeaway": "本课 d_out 指总宽度；每头宽度为 d_out/12，不能误用原书 Wrapper 的单头宽度含义。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "实现权重分割方式（MultiHeadAttention）",
+          "concise": "大 Linear 一次生成所有头的特征，view 把 D 拆成 H×Dh，transpose 把形状变成 [B,H,T,Dh]。矩阵乘法只在最后两轴进行，B、H 上彼此独立；它们不是共享同一组小权重。汇总后转回 [B,T,H,Dh]，连续化再合并成 D。",
+          "expected": "分数为 [B,H,T,T]，最终输出仍为 [B,T,D]。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_048",
+              "title": "Listing 3.5 An efficient multi-head attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "check": {
+            "question": "D=768、H=12，每个头的特征宽度是多少？",
+            "options": [
+              "12",
+              "64",
+              "768"
+            ],
+            "answer": 1,
+            "explanation": "最后一轴拆成 H×Dh，768/12=64；每个头仍读取完整序列。"
+          },
+          "visualization": {
+            "type": "attention",
+            "title": "分头与合头：[B,T,D] ↔ [B,H,T,Dh]"
+          },
+          "workbench": {
+            "command": "python original_course.py 12",
+            "file": "course.py",
+            "focus": "在同一补充项目观察多头分割和输出形状；原课的双实现权重复制与数值等价验证仍需执行原模块，不能只看工作台输出形状。"
+          },
+          "detail_override": "使用单个大矩阵同时计算所有头，利用 reshape 实现并行。\n```python\nclass MultiHeadAttention(nn.Module):\n    \"\"\"基于 Listing 3.5 的无掩码对比改编；接入 GPT 前须补回因果掩码\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n        \n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        \n        # 每张大投影矩阵包含各头独立的输出行 (d_in -> d_out)，不是各头共享同一小权重\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        \n        # 输出投影\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n        \n    def forward(self, x):\n        batch_size, seq_len, _ = x.shape\n        \n        # 线性投影得到 Q, K, V\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        \n        # 将 d_out 维度分割为 num_heads 个 head_dim\n        # (batch, seq, d_out) -> (batch, num_heads, seq, head_dim)\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        \n        # 计算缩放点积注意力\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        \n        # 加权求和: (batch, num_heads, seq, head_dim)\n        context = torch.matmul(attn_weights, V)\n        \n        # 合并多头: (batch, num_heads, seq, head_dim) -> (batch, seq, d_out)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n        \n        # 输出投影\n        output = self.W_out(context)\n        return output\n```",
+          "illustration": {
+            "title": "一次大投影如何变成 12 个头？",
+            "nodes": [
+              {
+                "label": "投影 Q [B,T,768]",
+                "detail": "同样方式处理 K 与 V"
+              },
+              {
+                "label": "拆分最后一轴",
+                "detail": "view → [B,T,12,64]"
+              },
+              {
+                "label": "把头轴提前",
+                "detail": "transpose → [B,12,T,64]"
+              },
+              {
+                "label": "每头独立注意力",
+                "detail": "分数 [B,12,T,T]，汇总后再拼回 768"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "768=12×64"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "交换 T 与 H 轴"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "只乘最后两个轴"
+              }
+            ],
+            "takeaway": "大矩阵里不同输出行属于不同头；计算在 B、H 轴上彼此独立，头之间并未共享同一组小参数。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "实现权重复制函数使两者等价",
+          "concise": "Linear.weight 的每段输出行对应一个头，所以沿第一轴按 head_dim 切分 Q/K/V 权重；若有 bias，也需切分复制。输出投影整张复制，两条路径才是同一个函数。复制必须在测试前完成，单独固定随机种子不能替代参数对齐。",
+          "expected": "每个 wrapper 头的权重与大矩阵对应切片相同。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_048",
+              "title": "Listing 3.5 An efficient multi-head attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_210",
+              "title": "练习 3.1",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95C.%E4%B9%A0%E9%A2%98%E8%A7%A3%E7%AD%94.md"
+            }
+          ],
+          "illustration": {
+            "title": "大权重矩阵的哪些行属于第一个头？",
+            "nodes": [
+              {
+                "label": "大 Linear.weight",
+                "detail": "Q/K/V 各为 [768,768]，输出维在行"
+              },
+              {
+                "label": "第 0 头参数",
+                "detail": "取行 0:64；第 1 头取行 64:128"
+              },
+              {
+                "label": "偏置与输出层",
+                "detail": "bias 同段复制；输出投影完整复制"
+              },
+              {
+                "label": "对齐后的两实现",
+                "detail": "每个头收到相同投影，再做相同混合"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "沿输出行切段"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "逐头复制权重"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "补齐其余参数"
+              }
+            ],
+            "takeaway": "只复制部分权重不能证明等价；Q/K/V、偏置和输出投影都要一一对齐。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "创建测试配置和验证等价性",
+          "concise": "使用 d_model=768、heads=12，先复制全部权重，再用同一个 x 前向。dropout=0 使随机掩盖不干扰比较；若启用 Dropout，可切 eval 后比较。allclose 允许不同矩阵乘法顺序引入很小的舍入差异，不能要求每个比特完全一致。",
+          "expected": "两者 shape=[2,6,768]，复制权重后的输出在容差内一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_048",
+              "title": "Listing 3.5 An efficient multi-head attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "illustration": {
+            "title": "公平的输出等价实验要固定哪些量？",
+            "nodes": [
+              {
+                "label": "同一个输入 x",
+                "detail": "形状 [B,T,768]，两模型都读取它"
+              },
+              {
+                "label": "对齐全部参数",
+                "detail": "使用权重复制函数对应 12 个头"
+              },
+              {
+                "label": "关闭随机丢弃",
+                "detail": "dropout=0 或切换 eval"
+              },
+              {
+                "label": "输出对比",
+                "detail": "两路输出同形状，allclose 在容差内"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 3,
+                "label": "固定输入数据"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "固定函数参数"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "消除随机差异"
+              }
+            ],
+            "takeaway": "对齐输入、参数与随机层后，剩余小误差主要可能来自矩阵计算顺序和浮点舍入。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "计算并比较参数量",
+          "concise": "当总宽度 D 相同，H 个头各宽 D/H，Q/K/V 加输出投影的权重总数均为 4D²。当前 qkv_bias=True 且输出层也带偏置，再加 4D；D=768 时共 2362368 个参数。并行版主要减少循环与小矩阵调用开销，并非凭空减少参数。",
+          "expected": "两个模型参数总数相等，理论值与实际统计一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_048",
+              "title": "Listing 3.5 An efficient multi-head attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "check": {
+            "question": "总宽度和偏置配置相同，权重分割版为何通常更高效？",
+            "options": [
+              "参数一定更少",
+              "减少循环和小矩阵调用，便于并行",
+              "只保留第一个头"
+            ],
+            "answer": 1,
+            "explanation": "本课两种实现参数总数相同，主要区别是组织同一计算的方式。"
+          },
+          "detail_override": "在两种实现总宽度和偏置配置相同的前提下比较参数量：\n```python\ndef count_parameters(model):\n    return sum(p.numel() for p in model.parameters())\n\nwrapper_params = count_parameters(wrapper_model)\nefficient_params = count_parameters(efficient_model)\nD = d_model\nhead_dim = D // num_heads\nstacked_weights = num_heads * 3 * D * head_dim + D * D\nefficient_weights = 3 * D * D + D * D\n# 上一步配置为 qkv_bias=True，三个投影和输出层均含偏置。\nbias_params = sum(p.numel() for name, p in efficient_model.named_parameters()\n                  if name.endswith('bias'))\nprint('Wrapper:', wrapper_params)\nprint('Efficient:', efficient_params)\nprint('两种权重数:', stacked_weights, efficient_weights)\nprint('偏置数:', bias_params)\nassert wrapper_params == efficient_params\nassert efficient_params == efficient_weights + bias_params\n```\nD=768、所有投影含偏置时为 4D²+4D=2362368。原 stored_theory 是变量名笔误，且“参数量更少”的说法不成立；这里的高效主要来自更少循环和更适合并行的大矩阵运算。",
+          "illustration": {
+            "title": "并行化为什么没有减少参数量？",
+            "nodes": [
+              {
+                "label": "循环 12 个头",
+                "detail": "Q/K/V：12×3×768×64=3×768²"
+              },
+              {
+                "label": "一次大投影",
+                "detail": "Q/K/V：3×768×768，同样多权重"
+              },
+              {
+                "label": "共同输出层与偏置",
+                "detail": "输出权重 768²；四组偏置合计 4×768"
+              },
+              {
+                "label": "相同总参数数",
+                "detail": "4×768²+4×768=2362368"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 3,
+                "label": "加同样的输出层"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "加同样的输出层"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "计入共同部分"
+              }
+            ],
+            "takeaway": "高效版主要减少循环和小矩阵调用；当宽度与偏置配置相同时，参数量完全相同。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "添加注意力权重可视化（可选）",
+          "concise": "权重形状 [B,H,T,T] 中每个头有自己的 T×T 分配。取 [0,0] 才是首个样本的首个头；可以比较不同头数值，但随机未训练模型的图案不能解释成已学到语法角色。若开启 Dropout，需说明展示的是丢弃前还是丢弃后权重。",
+          "expected": "可读出每个头的权重矩阵，Dropout 前各行和接近 1。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_048",
+              "title": "Listing 3.5 An efficient multi-head attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "visualization": {
+            "type": "attention",
+            "title": "每个头拥有独立的 T×T 注意力权重"
+          },
+          "detail_override": "添加一个方法来可视化注意力权重，帮助理解模型行为。下方示例用于 dropout=0 或 eval 下的观测；它展示的是 softmax 后、Dropout 前的权重。若要训练此子类，必须在与 V 相乘前执行 self.dropout，才能保持与父类相同的 Dropout 行为。本课比较版本仍不含因果掩码。\n```python\nclass MultiHeadAttentionWithVis(MultiHeadAttention):\n    \"\"\"带可视化功能的多头注意力\"\"\"\n    \n    def forward(self, x, return_attn_weights=False):\n        batch_size, seq_len, _ = x.shape\n        \n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        \n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        \n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        \n        context = torch.matmul(attn_weights, V)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n        \n        output = self.W_out(context)\n        \n        if return_attn_weights:\n            return output, attn_weights\n        return output\n\n# 使用示例\nmodel = MultiHeadAttentionWithVis(d_model, d_model, context_length, num_heads)\noutput, attn_weights = model(x, return_attn_weights=True)\n\nprint(f\"注意力权重 shape: {attn_weights.shape}\")  # (batch, num_heads, seq, seq)\nprint(f\"第一个头的注意力权重:\\n{attn_weights[0, 0]}\")\n```",
+          "illustration": {
+            "title": "多头权重图多出一根 head 轴",
+            "nodes": [
+              {
+                "label": "完整注意力权重",
+                "detail": "[B,H,T,T]，本例 H=12"
+              },
+              {
+                "label": "选择样本与头",
+                "detail": "weights[0,0] → 首样本首头 [T,T]"
+              },
+              {
+                "label": "同样取另一个头",
+                "detail": "weights[0,1] → 同样本第二头"
+              },
+              {
+                "label": "观察内容",
+                "detail": "每行分配可不同；Dropout 前行和约为 1"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "固定 B=0、H=0"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "固定 B=0、H=1"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "观察该头权重"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "对照另一头权重"
+              }
+            ],
+            "takeaway": "不同头有独立投影所以分配可以不同；随机权重图案不代表已学到具体语法角色。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "封装为完整模块并测试",
+          "concise": "将辅助类、两种实现、权重复制函数和验证一起保存；__main__ 内放真实断言，而不是只打印“通过”。保留本课未加掩码的比较用途；接入后续 GPT 时按 Listing 3.5 或原练习补入因果掩码，并重新验证未来不影响过去。",
+          "expected": "模块可独立验证形状、权重对应、输出等价及参数量。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_046",
+              "title": "Listing 3.4 A wrapper class to implement multi-head attention",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_048",
+              "title": "Listing 3.5 An efficient multi-head attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "illustration": {
+            "title": "模块断言分别排查哪一层错误？",
+            "nodes": [
+              {
+                "label": "统一模块文件",
+                "detail": "保存辅助类、两实现及复制函数"
+              },
+              {
+                "label": "先检查形状",
+                "detail": "输入 [B,T,D] → 输出 [B,T,D]"
+              },
+              {
+                "label": "再检查数值等价",
+                "detail": "复制权重且关 Dropout 后 allclose"
+              },
+              {
+                "label": "核对参数与因果性",
+                "detail": "参数数应一致；接 GPT 前另测未来屏蔽"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "运行接口断言"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "排查计算与切分"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "核对结构与适用条件"
+              }
+            ],
+            "takeaway": "__main__ 应执行真实断言；打印“通过”本身不能证明实现等价或具备因果性。"
+          }
+        }
+      ],
+      "practice_support": {
+        "0": {
+          "solution": "沿用原小节的三个类与权重复制函数，显式设置总宽度和头数：\n```python\nkwargs = dict(d_in=768, d_out=768, context_length=6,\n              num_heads=12, dropout=0.0, qkv_bias=True)\nwrapper = MultiHeadAttentionWrapper(**kwargs)\nefficient = MultiHeadAttention(**kwargs)\ncopy_weights_to_wrapper(wrapper, efficient)\nwrapper.eval()\nefficient.eval()\nx = torch.randn(2, 6, 768)\nwith torch.no_grad():\n    a, b = wrapper(x), efficient(x)\nassert a.shape == b.shape == (2, 6, 768)\nassert torch.allclose(a, b, atol=1e-5, rtol=1e-5)\nprint(a.shape, b.shape, '最大误差:', (a-b).abs().max().item())\n```\n每头的输出宽度为64，拼接12头得到768。这个验证对应本课改编代码：d_out是总宽度、两边都加输出投影、暂不含掩码。原书 Listing 3.4 的 d_out 是单头宽度，直接混用原书 Wrapper 参数会得到不同输出形状。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "mode": "autopilot",
     "autopilot": {
-      "0": "下面我们用“一次对话，老师边画边讲”的方式来拆解这一步。放心，我会把每个生词都先用大白话解释清楚。\n\n---\n\n## 1. 生活化类比：用“点菜”理解注意力\n\n想象你站在一个自助食堂里，面前有 5 道菜（宫保鸡丁、麻婆豆腐、清炒时蔬、红烧肉、番茄蛋汤）。  \n你的**胃口喜好**是：今天特别想吃“辣”和“肉”。  \n于是你扫一眼每道菜，在心里快速打分：这道菜有多符合我的口味？  \n\n- 宫保鸡丁：辣 + 肉 → 9 分  \n- 麻婆豆腐：辣但没肉 → 6 分  \n- 清炒时蔬：不辣不肉 → 1 分  \n- 红烧肉：肉但不辣 → 7 分  \n- 番茄蛋汤：都不沾 → 2 分  \n\n之后你把分数变成百分比权重（比如所有分数加起来是 25，那么宫保鸡丁占 9/25 = 36%）。  \n最后，你按照这个权重，把菜夹到碗里混合：36% 宫保鸡丁 + 24% 麻婆豆腐 + 4% 清炒时蔬 + 28% 红烧肉 + 8% 番茄蛋汤。  \n这样你得到了一碗“综合了所有菜，但更偏向你喜欢的那几道”的混合菜。  \n\n这就是**注意力机制的核心**：给定一个“查询”（你的胃口），将一堆“键”（每道菜的属性）与查询做匹配打分，再把“值”（菜本身）按分数加权混合，最终得到一个“你有意注意”的结果。\n\n---\n\n## 2. 这一步到底要做什么（最小专业词版）\n\n现在我们用代码实现上面这个“自助食堂打分”的过程。  \n我们要建一个 **单头注意力（Single‑Head Attention）** 的小工具，它接受一批输入数据，输出“关注过”的结果。  \n具体是：\n\n- 输入是一个二维表格（像一个班级的学生成绩单，行是学生，列是各科分数）。\n- 对每个学生（每一行），我们都要生成这个学生的 **查询（Q）**、**键（K）**、**值（V）**。  \n  （“查询”是我想关注什么；“键”是用来匹配的标签；“值”是真正要提取的内容）\n- 用 Q 和所有 K 做比较，得到注意力分数。\n- 把分数归一化成百分制权重（softmax），再用 dropout 随机丢掉一点以防止死记硬背。\n- 最后拿这些权重去混合 V，得到输出——相当于每个学生都“关注”了其他学生的信息，综合出更丰富的表示。\n\n这一步只是**准备基础积木**，为后面搭“多头注意力”的大楼做准备。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活场景                 | 代码/公式里的术语                                     |\n|--------------------------|-------------------------------------------------------|\n| 你的胃口                 | **查询（Query，Q）**                                    |\n| 菜的口味属性标签         | **键（Key，K）**                                        |\n| 菜本身（宫保鸡丁等）     | **值（Value，V）**                                      |\n| 给每道菜打分             | **Q 与 K 点积，再除以 sqrt(d)** 得到注意力分数（相似度） |\n| 分数变成百分比，和为 1   | **softmax**（把数值转换为概率分布）                     |\n| 按百分比混合菜           | **用注意力权重对 V 做加权求和**（matmul）               |\n| 随机忽略一些菜，防止挑食 | **dropout**（在训练时随机丢弃部分注意力权重）           |\n| 自动学习“怎么打分”       | **线性层（nn.Linear）W_q, W_k, W_v**（可学习的参数）    |\n\n解释细节：  \n- 为什么 Q、K、V 都是通过**线性变换**（`nn.Linear`）得到的？  \n  因为原始输入是生成绩单，不代表它直接就能充当“胃口”或“标签”。我们要让模型自己学会从成绩单里提取出“应该关心什么”、“用什么去匹配”、“实际提取什么内容”。这个提取就是乘以一个矩阵（加上偏置），相当于一种规则转换。  \n- **点积**：你有一个查询向量（你的口味），一个键向量（菜的属性），将对应位置相乘再求和，得到一个数表示它们有多匹配。  \n- **除以 sqrt(d)**：维度高了点积结果会很大，为了让 softmax 后的梯度更稳定，做一下收缩。d 是查询向量的长度（即 `d_out`）。  \n- **softmax**：把一串任意实数变成（0,1）之间的正数，且总和为 1，可以看成概率分配。  \n- **dropout**：训练时以概率 p 随机把一些权重设为 0，防止过拟合。推理时不生效。\n\n---\n\n## 4. 一个小数字例子（手算全过程）\n\n假设我们只有 **2 个学生**，每个学生的**原始特征长度 d_in = 4**，我们希望转换后的 Q、K、V 长度为 **d_out = 3**。  \nbatch=1（一批一个班级），序列长度=2。\n\n### 输入 x\n```\nx = [\n  [1, 2, 3, 4],   # 学生 0\n  [5, 6, 7, 8]    # 学生 1\n]\n```\n形状：(1, 2, 4) 即 (batch, seq_len, d_in)\n\n### 初始化 W_q, W_k, W_v\n我们手动设定权重矩阵和偏置（实际是随机初始化，这里为了演示给具体数字）：  \n假设 W_q 是一个 4x3 矩阵，偏置为0。我们给个简单的：\n```\nW_q = [\n  [0.1, 0.2, 0.3],\n  [0.4, 0.5, 0.6],\n  [0.7, 0.8, 0.9],\n  [1.0, 1.1, 1.2]\n]\n```\nW_k 和 W_v 设为相同（简化）。\n\n### 计算 Q, K, V\n对于学生 0 的原始向量 [1,2,3,4] 做矩阵乘法：\n- q0 = [1,2,3,4] · W_q  \n  第一维：1*0.1 + 2*0.4 + 3*0.7 + 4*1.0 = 0.1+0.8+2.1+4.0 = 7.0  \n  第二维：1*0.2 + 2*0.5 + 3*0.8 + 4*1.1 = 0.2+1.0+2.4+4.4 = 8.0  \n  第三维：1*0.3 + 2*0.6 + 3*0.9 + 4*1.2 = 0.3+1.2+2.7+4.8 = 9.0  \n  得 q0 = [7.0, 8.0, 9.0]\n\n- 学生 1 的原始向量 [5,6,7,8]：  \n  第一维：5*0.1+6*0.4+7*0.7+8*1.0 = 0.5+2.4+4.9+8.0=15.8  \n  第二维：5*0.2+6*0.5+7*0.8+8*1.1 = 1.0+3.0+5.6+8.8=18.4  \n  第三维：5*0.3+6*0.6+7*0.9+8*1.2 = 1.5+3.6+6.3+9.6=21.0  \n  得 q1 = [15.8, 18.4, 21.0]\n\n同理 K 和 V 也得到了同样的数字（因为权重一样，输入一样）。  \n所以 Q = K = V = [[7.0, 8.0, 9.0], [15.8, 18.4, 21.0]]\n\n### 计算注意力分数\n分数矩阵 = Q 与 K 的转置相乘，再除以 sqrt(d_out=3) ≈ 1.732。\n\nQ 的形状 (2,3)，K 转置成 (3,2)。矩阵乘得 (2,2)：\n```\n分数[0][0] = q0 · k0 = 7*7 + 8*8 + 9*9 = 49+64+81 = 194\n分数[0][1] = q0 · k1 = 7*15.8 + 8*18.4 + 9*21.0 = 110.6+147.2+189.0 = 446.8\n分数[1][0] = q1 · k0 = 15.8*7 + 18.4*8 + 21.0*9 = 110.6+147.2+189.0 = 446.8\n分数[1][1] = q1 · k1 = 15.8*15.8+18.4*18.4+21.0*21.0 ≈ 249.64+338.56+441 = 1029.2\n```\n除以 1.732 后：\n```\nscores = [\n  [112.0, 258.0],\n  [258.0, 594.4]\n]\n```\n\n### softmax（dim=-1 沿每行做）\n先对每行计算指数，再归一化。  \n第一行：[e^112, e^258] 数值巨大，趋向于 [极小, 极大]，所以 softmax 后接近于 [0, 1]。  \n第二行：[e^258, e^594.4] 更极端，几乎 [0, 1]。  \n也就是说，每个学生的注意力几乎完全集中在另一个学生身上？不对，这里对角线上是自己对自己关注，因为数值太大，softmax 会变成几乎全集中在最大值那一列。但只要理解计算过程即可。实际情况下数据经过归一化等会平滑。\n\n假设我们得到注意力权重矩阵（简写，近似）：\n```\nattn_weights = [\n  [0.0, 1.0],\n  [0.0, 1.0]\n]\n```\n\n### 加权求和（上下文向量）\ncontext = attn_weights @ V  \nV 的每个行是一个学生的值向量。  \n对于学生 0：0.0 * v0 + 1.0 * v1 = [15.8, 18.4, 21.0]  \n学生 1：0.0 * v0 + 1.0 * v1 = [15.8, 18.4, 21.0]  \n输出形状 (1, 2, 3) 即每个学生得到长度为 3 的上下文向量。\n\n这个例子中，因为 V 和 Q、K 相同，且数字很大，最后结果显得不现实，但**过程**就是这样一步步来的。真正的网络会学习出合理的 Q、K、V 投影，让分数有意义。\n\n---\n\n## 5. 可运行代码（带详细中文注释）\n\n下面就是你在步骤里看到的代码，我加上了更多解释性注释，并给出了一个极其简单的运行示例。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nimport math\n\nclass SimpleAttention(nn.Module):\n    \"\"\"\n    简化版单头注意力，用于理解原理。\n    功能：对输入序列，让每个位置都能“关注”到其他位置的信息，输出同样长度的上下文表示。\n    \"\"\"\n    def __init__(self, d_in, d_out, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        # 三个线性变换：把原始输入分别映射成 查询(Q)、键(K)、值(V)\n        # d_in: 输入每个位置的特征维度\n        # d_out: 映射后的 Q/K/V 维度\n        # bias: 是否加偏置项，默认 False\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        # dropout 用于在训练时随机丢弃一部分注意力权重，防止过拟合\n        self.dropout = nn.Dropout(dropout)\n\n    def forward(self, x):\n        # x 的形状: (batch_size, seq_len, d_in)\n        # batch_size: 一批有多少个句子/样本\n        # seq_len: 序列长度（比如句子中有多少个单词）\n        # d_in: 每个位置的原始特征数\n\n        # 1. 生成 Q, K, V：每个位置都会得到自己的“查询”、“键”、“值”\n        q = self.W_query(x)   # (batch, seq_len, d_out)\n        k = self.W_key(x)\n        v = self.W_value(x)\n\n        # 2. 计算注意力分数 = Q 与 K 的点积，并缩小尺度\n        # q 与 k.transpose(-2, -1): 将 K 的最后两维转置，以便做矩阵乘法\n        # 结果形状: (batch, seq_len, seq_len)，表示每个查询与所有键的匹配得分\n        # 除以 math.sqrt(d_out) 是为了防止点积结果过大，让 softmax 梯度更平缓\n        attn_scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(q.size(-1))\n\n        # 3. 用 softmax 将分数转化为概率权重（和为 1），沿着最后一个维度（每一行）\n        attn_weights = F.softmax(attn_scores, dim=-1)\n\n        # 4. 应用 dropout（只在训练时生效）\n        attn_weights = self.dropout(attn_weights)\n\n        # 5. 用注意力权重对 V 加权求和，得到最终上下文向量\n        # 形状：(batch, seq_len, d_out)\n        context = torch.matmul(attn_weights, v)\n\n        return context\n\n\n# ---------- 测试运行 ----------\nif __name__ == \"__main__\":\n    # 构造一个迷你输入：batch=1, 序列长度=4, 每个位置特征维度=6\n    batch_size = 1\n    seq_len = 4\n    d_in = 6\n    d_out = 3\n\n    # 生成随机输入（模拟一个句子包含4个单词，每个单词用6维向量表示）\n    x = torch.randn(batch_size, seq_len, d_in)\n\n    # 创建注意力模块实例\n    attn = SimpleAttention(d_in, d_out, dropout=0.1)\n\n    # 设置为训练模式（这样 dropout 才会生效）\n    attn.train()\n    out = attn(x)\n    print(\"输入形状:\", x.shape)  # torch.Size([1, 4, 6])\n    print(\"输出形状:\", out.shape) # torch.Size([1, 4, 3])\n    print(\"输出结果:\\n\", out)\n\n    # 切换到评估模式（dropout 失效），输出会保持稳定\n    attn.eval()\n    out_eval = attn(x)\n    print(\"评估模式输出:\\n\", out_eval)\n```\n\n**运行这段代码，你会看到输出形状从 (1,4,6) 变成了 (1,4,3)。** 表示我们将每个4个位置的信息综合后压缩成了更紧凑的、包含了注意力信息的3维向量。\n\n---\n\n## 接下来你会学到什么？\n这个 `SimpleAttention` 就是我们理解 **多头注意力（Multi‑Head Attention）** 的积木。多头注意力相当于把很多个这样的单头注意力并行执行，每个“头”关注不同的内容（比如一个头关心辣度，一个头关心肉类），最后把各头的输出拼接起来，再经过一次线性变换。上面的小例子完全能帮你理解后续的多头并行及等价验证。\n\n---\n\n我们来回顾一下：  \n1. 我们通过“食堂点菜”理解了 Q、K、V 和加权混合。  \n2. 用最小专业词描述了单头注意力的计算流水线。  \n3. 把类比元素一一映射到代码实现中的函数和矩阵运算。  \n4. 用只有2个学生、3维特征的微型数据走了一遍手工计算。  \n5. 给出了可以立刻运行、自我验证的 PyTorch 代码。\n\n有了这个基础，下一步你再去搭多头注意力就像把几个这样的小模块排在一起用，原理完全相通。",
-      "1": "让我们从一个生活中的类比开始，一步步理解这一步到底在做什么。\n\n## 1. 生活化类比：一群评委看画\n\n想象你要评估一幅画的质量，但只找一个评委可能会偏颇——他只关注色彩，忽略了构图。更聪明的做法是**请来多个专家**：\n\n- 评委A专看色彩搭配\n- 评委B专看线条构图  \n- 评委C专看光影明暗\n\n每个评委分别独立打分，最后把三个人的意见汇总起来，形成一个综合的评估报告。这样就能从不同角度“注意到”更丰富的信息。\n\n**多头注意力（Multi-Head Attention）** 就是这个思路在神经网络里的实现。它不是用一个“注意力专家”去理解输入，而是同时用多个专家（每个专家就是**一个“头”**），让它们各自关注输入中不同的关系，然后把所有头的发现拼在一起，最后再做一个综合判断。\n\n你现在已经学会了**单头注意力（SimpleAttention）**，它就像一个专家。这一步要做的，就是把多个这样的专家打包成一个整体，这就是`MultiHeadAttentionWrapper`。\n\n---\n\n## 2. 这一步要做什么？（用最少专业词）\n\n目标是：**把多个你已经熟悉的`SimpleAttention`实例并排放在一起，每个都独立地处理同一个输入，最后把它们的输出像拼图一样拼起来，再过一层全连接网络进行融合。**\n\n具体操作是：\n\n1. 准备 `num_heads` 个独立的 `SimpleAttention`，每个都是一个“头”。\n2. 给每个头分配一个**输出维度** `head_dim`，它是总输出维度 `d_out` 除以头数，比如总输出要 6 维，用 3 个头，那每个头只输出 2 维（这样拼起来刚好 6 维）。\n3. 对输入 `x`，让所有头分别算一遍，得到一组输出张量的列表。\n4. 把这些输出在最后一个维度上**拼接**（concatenate），恢复成 `d_out` 维的向量。\n5. 最后用一个线性层（`W_out`）再处理一下，让不同头的信息能更好地融合。\n\n核心好处：每个头因为参数不同，可以学到输入中**不同的关注模式**（就像评委关注不同方面），综合后模型的表达能力更强。\n\n---\n\n## 3. 类比和代码中术语一一对应\n\n| 生活化类比                 | 代码中的概念                                        |\n| -------------------------- | --------------------------------------------------- |\n| 评估画作                   | 处理一个序列输入 `x`（形状 `batch, seq_len, d_in`） |\n| 多个专家（评委A、B、C）    | `self.heads` 列表里多个 `SimpleAttention` 实例      |\n| 每个专家的专长（自己的眼光） | 每个头拥有自己独立的 `W_query`, `W_key`, `W_value` 投影（Q/K/V你已经会了） |\n| 专家各自的打分维度限制     | `head_dim = d_out // num_heads`，每个头输出维度较小 |\n| 汇总所有专家报告           | `torch.cat(head_outputs, dim=-1)` 把输出拼起来      |\n| 最后综合判断               | `self.W_out(d_out, d_out)` 线性层融合信息并输出     |\n\n关键点提醒：Q/K/V 你在单头注意力里已经理解了，这里的区别是**每个头都有自己的 Q/K/V 投影矩阵**，而不是共享的。所以每个头看到的是输入的不同“投影视角”。\n\n---\n\n## 4. 走一遍小型数字例子\n\n我们设：\n- 输入维度 `d_in = 4`\n- 总输出维度 `d_out = 6`\n- 头数 `num_heads = 3`\n- 每个头的输出维度 `head_dim = 6 // 3 = 2`\n- 假设输入 `x` 是 1 个样本，序列长度 `seq_len = 2`，所以 `x` 形状为 `(1, 2, 4)`\n\n（我们不需要真实算出注意力分数，只需理解形状变化过程。）\n\n**步骤演示：**\n\n1. **每个头分别前向传播**\n   - 对于头 0：输入 `(1,2,4)` → 经过自己的 Q/K/V 投影（都变到 2 维）→ 计算注意力 → 输出 `context` 形状 `(1, 2, 2)` （因为 `head_dim=2`）\n   - 头 1 和头 2 同理，各输出 `(1, 2, 2)`\n\n2. **拼接三个头的输出**\n   - 列表：`[(1,2,2), (1,2,2), (1,2,2)]`\n   - `torch.cat(..., dim=-1)` → 在最后一维拼接，得到 `(1, 2, 6)`，即恢复到了 `d_out=6`\n\n3. **输出投影**\n   - `W_out` 是一个线性层，输入 6 维，输出 6 维。它把拼接后的 6 维向量做一个可学习的线性变换（类似混合不同头的信息），最终输出形状仍然是 `(1, 2, 6)`。\n\n整个过程参数总数：每个头的 Q/K/V 权重矩阵大小为 `4×2`（三个头共 3 组），加上 W_out 的 `6×6` 矩阵，总参数量远小于一个单头直接从 4 到 6 的注意力加一个 `6×18` 变换？实际效果是让模型能并行捕捉不同模式。\n\n---\n\n## 5. 可运行代码与逐行解释\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nimport math\n\n# ---------- 你已经有的 SimpleAttention 类（略，保持原样）----------\nclass SimpleAttention(nn.Module):\n    def __init__(self, d_in, d_out, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n\n    def forward(self, x):\n        # x: (batch, seq_len, d_in)\n        q = self.W_query(x)\n        k = self.W_key(x)\n        v = self.W_value(x)\n        # 注意力分数计算：Q·K^T / sqrt(d)\n        attn_scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(q.size(-1))\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        # 加权求和\n        context = torch.matmul(attn_weights, v)\n        return context   # (batch, seq_len, d_out)\n\n# ---------- 新学的 MultiHeadAttentionWrapper ----------\nclass MultiHeadAttentionWrapper(nn.Module):\n    \"\"\"通过堆叠多个单头注意力实现多头注意力\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        # 保证总输出维度能被头数整除\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n\n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads          # 每个\"专家\"的小输出维度\n\n        # 创建 num_heads 个独立的单头注意力实例，每个输出维度为 head_dim\n        self.heads = nn.ModuleList([\n            SimpleAttention(d_in, self.head_dim, dropout, qkv_bias)\n            for _ in range(num_heads)\n        ])\n\n        # 最后的综合层：把拼接后的 d_out 维信息再整合一次\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n\n    def forward(self, x):\n        # 对每个头分别计算注意力，得到一个列表，每个元素 shape = (batch, seq_len, head_dim)\n        head_outputs = [head(x) for head in self.heads]\n\n        # 在最后一个维度拼接：从 [(B, S, head_dim) * num_heads] 变成 (B, S, d_out)\n        context = torch.cat(head_outputs, dim=-1)\n\n        # 综合所有头的信息\n        output = self.W_out(context)    # (B, S, d_out)\n        return output\n\n\n# ---------- 测试代码 ----------\n# 设定参数\nbatch = 2\nseq_len = 5\nd_in = 8\nd_out = 12\nnum_heads = 4\ncontext_length = 10  # 这里暂时未用到，仅满足初始化参数\n\n# 创建模型实例\nmha_wrapper = MultiHeadAttentionWrapper(\n    d_in=d_in,\n    d_out=d_out,\n    context_length=context_length,\n    num_heads=num_heads,\n    dropout=0.0,\n    qkv_bias=False\n)\n\n# 构造随机输入\nx = torch.randn(batch, seq_len, d_in)\n# 前向传播\nout = mha_wrapper(x)\n\nprint(\"输入形状:\", x.shape)          # torch.Size([2, 5, 8])\nprint(\"输出形状:\", out.shape)        # torch.Size([2, 5, 12])\nprint(\"head_dim (每个头的输出维度):\", mha_wrapper.head_dim)  # 3\nprint(\"头的数量:\", mha_wrapper.num_heads)                  # 4\n```\n\n**逐行解释最重要的部分：**\n- `self.heads = nn.ModuleList([...])`：创建一个包含多个 `SimpleAttention` 的列表，但用 `ModuleList` 注册以保证 PyTorch 能追踪参数。\n- `[head(x) for head in self.heads]`：把同一个输入 `x` 喂给每一个头，各自返回 `context` 向量。\n- `torch.cat(head_outputs, dim=-1)`：沿着特征维度拼接，把多个头的“小报告”合并成一份“大报告”。因为每个头输出 `head_dim`，`num_heads` 个头拼接后维度正好是 `d_out`。\n- `self.W_out(context)`：这一步是可学习的线性变换，让模型能混合各个头的信息，而不只是机械地拼接。\n\n## 小结\n\n这一步就是**多头注意力的“朴素”实现**：用你已经掌握的单头注意力作为积木，搭建出多个专家并行的结构，最后拼接并融合。它为下一步理解更高效的矩阵并行实现（一次性算出所有头的Q/K/V）铺平了路——下一步你会看到如何把循环变成一次大矩阵乘法，从而提升速度。",
-      "2": "好的，我们来到这一步的核心：**用“切分重塑”的方式实现多头注意力，而不是让每个头从头跑一遍**。我会一边画白板一边讲，保证你能看到每个数字是怎么“搬家”的。\n\n---\n\n## 1. 生活化类比：同时煎 8 个荷包蛋\n\n假设你开了一个早餐摊，每天要煎**8 个荷包蛋**。\n\n- **堆叠单头方式**（你上一步做的）：你拿出 8 个小锅，每个锅单独打一个蛋，单独开火，翻面，最后把 8 个熟蛋放在一个大盘子里。\n- **权重分割方式**（这一步要学的）：你直接拿出一个**特制的 8 连坑平底锅**，一次性把 8 个蛋打进去，只要控制一次火候，一次翻面，出锅时把每个蛋摆在对应的位置上。\n\n更进一步，你这个特制锅的设计很巧妙：你本来就要把蛋液倒进锅坑里，但蛋液一开始是装在**一个大碗**里的。你用一个动作把蛋液倒进锅，然后锅底有沟槽，让蛋液**自然而然流到 8 个坑里**。煎好后，你又用一个动作把 8 个蛋铲出来，按顺序摆好。\n\n这个“特制锅 + 沟槽分流”就是今天的主角：**用一个大矩阵同时投影 Q/K/V，然后 reshape（重塑）出多个头，并行计算，最后再拼回来**。\n\n---\n\n## 2. 这一步到底在做什么？（最少专业词版）\n\n你已经知道，给模型一个句子，每个词会变成一个向量（一串数字）。**多头注意力**就是让句子从不同角度（多个头）去理解自己，每个头关注不同的关系。\n\n上一步是 **“有多少个头，就建多少个独立的注意力模块”**，一个一个计算，最后拼接。非常直观，但有两个缺点：\n- **慢**：8 个头就要做 8 次独立的矩阵乘法，不能充分利用 GPU 的并行能力。\n- **代码重复**：创建 8 个独立模块，实际上它们干的活儿非常相似。\n\n这一招的改进是：\n1. **只创建一套 Q/K/V 投影大矩阵**，但把输出维度扩成 `num_heads * head_dim`（比如总共要 8×64=512 维）。\n2. 用这个大矩阵一次算出所有头需要的 Q、K、V。\n3. 通过 **reshape（改变形状）** 和 **transpose（转置，即交换维度）** 把大块数据切成每一个头的小块。\n4. 所有头在同一个矩阵运算里并行算注意力——就像一锅煎 8 个蛋。\n5. 算完后再 reshape 回原来的形状，最后做一次投影。\n\n结果和堆叠单头**数学上完全等价**，但速度更快，也是所有深度学习框架（如 PyTorch）默认的多头注意力写法。\n\n---\n\n## 3. 类比与专业术语对应表\n\n| 生活化概念 | 代码/数学概念 | 解释 |\n| :--- | :--- | :--- |\n| 大碗蛋液 | `W_query(x)` 得到的 Q （一个大矩阵） | 用一个大矩阵 `W_query`（形状 `d_in × d_out`）一次生成所有头的 Q |\n| 锅底的 8 个坑 | `num_heads` 个头，每个 `head_dim` | 把 `d_out` 分成 `num_heads` 份，每份大小 `head_dim` |\n| 蛋液顺着沟槽流进 8 个坑 | `.view()` + `.transpose()` | Q 原本形状 `(batch, seq, d_out)` → 切成 `(batch, num_heads, seq, head_dim)` |\n| 同时煎 8 个蛋 | `torch.matmul(Q, K.transpose)` 注意力计算 | 所有头的注意力分数并行计算（batch 和 heads 维度视为独立） |\n| 铲出来按顺序摆好 | `.transpose()` + `.view()` 恢复形状 | 计算完后，从 `(batch, num_heads, seq, head_dim)` 转回 `(batch, seq, d_out)` |\n| 最后装盘装饰 | `W_out` 输出投影 | 合并后的结果再通过一层线性变换，混合头间信息 |\n\n---\n\n## 4. 用一个超级小的数字例子，逐步算出结果\n\n我们来让数据“可视化”。假设：\n- 批量大小 `batch_size = 1`（一次只处理一句话）\n- 句子长度 `seq_len = 2`（两个词：`\"我\"` 和 `\"爱\"`）\n- 输入维度 `d_in = 4`（每个词用一个 4 维向量表示）\n- 输出维度 `d_out = 6`，头数 `num_heads = 2`\n- 于是每个头的维度 `head_dim = 6 / 2 = 3`\n\n### 步骤 1：输入 x\n\n我们随意给一个数值，比如：\n```\nx = [            ← batch 只有一个句子\n      [1, 0, 1, 0],   ← 词 \"我\" 的向量\n      [0, 2, 0, 2]    ← 词 \"爱\" 的向量\n    ]\n形状: (1, 2, 4)\n```\n\n### 步骤 2：一次投影生成 Q、K、V\n\n`W_query` 是一个 `4 × 6` 的矩阵（忽略偏差，简化）。经过 `Q = W_query(x)`，Q 的形状是 `(1, 2, 6)`，6 维里藏着 2 个头的数据（前 3 维是头 0，后 3 维是头 1）。\n\n假设 Q 的值计算结果为（随意写）：\n```\nQ = [\n      [  [1, 2, 3,   4, 5, 6],    ← 词 \"我\" 的 Q（前3个是头0，后3个是头1）\n         [7, 8, 9,  10,11,12]     ← 词 \"爱\" 的 Q\n      ]\n    ]\n形状: (1, 2, 6)\n```\n同理得到 K 和 V，形状也都是 `(1, 2, 6)`。\n\n### 步骤 3：重塑并转置，分出两个头\n\n代码：\n```python\nQ = Q.view(batch_size, seq_len, num_heads, head_dim).transpose(1, 2)\n```\n\n- `view(1, 2, 2, 3)` 会把最后一个维度 6 拆成 `(2, 3)`：前一半是头 0，后一半是头 1。\n  于是形状变成 `(1, 2, 2, 3)`，即 `(batch, seq, num_heads, head_dim)`。\n- `.transpose(1, 2)` 交换第 1 和第 2 维度，变成 `(1, 2, 2, 3)` 也就是 `(batch, num_heads, seq, head_dim)`。\n\n这样一来，原来的 Q 矩阵变成了两个“小 Q 矩阵”：\n```\n头 0 的 Q: [[1,2,3],     ← 词\"我\"\n            [7,8,9]]     ← 词\"爱\"\n\n头 1 的 Q: [[4,5,6], \n            [10,11,12]]\n```\n用索引表达就是：`Q[0, 0, :, :]` 是头 0 的 Q，`Q[0, 1, :, :]` 是头 1 的 Q。\n\nK 和 V 也做同样操作。\n\n### 步骤 4：并行计算注意力\n\n现在 Q, K, V 的形状都是 `(1, 2, 2, 3)`，即 `(batch, num_heads, seq, head_dim)`。\n\n计算注意力分数：\n```python\nattn_scores = torch.matmul(Q, K.transpose(-2, -1)) / sqrt(head_dim)\n```\n`K.transpose(-2, -1)` 把 K 的最后两维交换，从 `(1,2,2,3)` 变成 `(1,2,3,2)`，方便做矩阵乘法。这一步同时计算两个头的注意力！\n\n分数矩阵形状为 `(1, 2, 2, 2)`，即 `(batch, num_heads, seq, seq)`。每个头内部都有一个 2×2 的注意力分数表。\n\n然后 softmax + dropout，再与 V 相乘：\n```python\ncontext = torch.matmul(attn_weights, V)   # 形状仍是 (1, 2, 2, 3)\n```\n`context[0,0,:,:]` 就是头 0 的输出，`context[0,1,:,:]` 是头 1 的输出。\n\n### 步骤 5：合并回头，恢复形状\n\n我们需要把两个头的输出拼回一个向量（每个词 6 维）：\n```python\ncontext = context.transpose(1, 2).contiguous().view(batch_size, seq_len, d_out)\n```\n- `.transpose(1,2)` 把形状从 `(1, 2, 2, 3)` 变回 `(1, 2, 2, 3)` 即 `(batch, seq, num_heads, head_dim)`。\n- `.contiguous().view(1, 2, 6)` 把这个 4D 张量拍扁最后两维，得到 `(1, 2, 6)`：词的输出又变回 6 维（头 0 的 3 维 + 头 1 的 3 维）。\n\n最后通过 `W_out`（6×6）投影一下，得到最终输出。\n\n**完事！**\n\n---\n\n## 5. 可运行代码（中文注释讲解每一行）\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nimport math\n\nclass MultiHeadAttention(nn.Module):\n    \"\"\"通过权重分割实现高效的多头注意力（等同于多个单头 concat）\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out 必须能被头数整除\"\n        \n        self.d_out = d_out                      # 模型输出的总维度\n        self.num_heads = num_heads              # 头的个数\n        self.head_dim = d_out // num_heads      # 每个头处理的维度大小（蛋坑大小）\n        \n        # 只创建一套 Q、K、V 投影矩阵（大锅），但输出维度是 d_out = num_heads * head_dim\n        # 可以理解为：一次性把“所有头的 Q 向量”都算出来\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        \n        # 合并多头信息后的输出投影（装盘装饰）\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n        \n    def forward(self, x):\n        batch_size, seq_len, _ = x.shape\n        \n        # --- 1. 一次线性投影，得到所有头混在一起的 Q/K/V ---\n        # 每个形状: (batch, seq, d_out)，其中 d_out 已经包含了所有头的数据\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        \n        # --- 2. 将混在一起的数据“分割”并“重塑”成独立的多头 ---\n        # Q.view(batch, seq, num_heads, head_dim) \n        #   是把每个词的 d_out 维拆成 num_heads 份，每份 head_dim 大小\n        # .transpose(1, 2) 是把 seq 和 num_heads 交换位置\n        # 最终形状: (batch, num_heads, seq, head_dim)\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        \n        # --- 3. 并行计算缩放点积注意力（所有头同时做） ---\n        # Q 与 K 的转置相乘，算出每对词之间的原始相关性\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        # softmax 把相关性转换为概率（权重），mask 可以在此添加（本例省略）\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        # 用权重加权求和 V，得到每个头的上下文表示\n        context = torch.matmul(attn_weights, V)\n        # 此时 context 形状: (batch, num_heads, seq, head_dim)\n        \n        # --- 4. 合并所有头的输出，恢复原始形状 ---\n        # 先交换维度: (batch, num_heads, seq, head_dim) -> (batch, seq, num_heads, head_dim)\n        context = context.transpose(1, 2)\n        # contiguous() 是让内存连续，然后 view 把最后两维合并成 d_out\n        context = context.contiguous().view(batch_size, seq_len, self.d_out)\n        \n        # --- 5. 最后的输出投影 ---\n        output = self.W_out(context)\n        return output\n\n\n# ========== 验证：与堆叠单头方式的结果一致 ==========\nif __name__ == \"__main__\":\n    # 设定参数\n    batch_size, seq_len, d_in, d_out, num_heads = 1, 2, 4, 6, 2\n    dropout = 0.0\n    torch.manual_seed(42)\n    \n    # 随机输入\n    x = torch.randn(batch_size, seq_len, d_in)\n    \n    # 实例化两个模型（确保权重可对比时，可以给相同初始化，这里仅展示用法）\n    mha_wrapper = MultiHeadAttentionWrapper(d_in, d_out, seq_len, num_heads, dropout)\n    mha_split   = MultiHeadAttention(d_in, d_out, seq_len, num_heads, dropout)\n    \n    # 为了演示等价性，我们手动将 split 版本的 W_out 替掉（实际训练中需权重对应）\n    # 这里省略权重复制步骤，仅运行看形状是否一致\n    with torch.no_grad():\n        out_wrapper = mha_wrapper(x)\n        out_split   = mha_split(x)\n    \n    print(\"堆叠单头输出形状:\", out_wrapper.shape)  # (1, 2, 6)\n    print(\"权重分割输出形状:\", out_split.shape)    # (1, 2, 6)\n    print(\"两种方式输出是否完全相同？只有精心设置权重后才完全等价，这里只看结构。\")\n```\n\n**关键点再强调一次**：这一步新增的是 **view 和 transpose 的数据重塑技巧**，它让我们能用“一个大矩阵”的并行计算，替代“多个小头”的串行循环。数学结果不变，但硬件利用率和代码效率都大幅提升。现在你脑子里那张“多头注意力”的图，应该从“8 个小锅”升级到“1 个 8 连坑平底锅”了。",
-      "3": "好，我们先把刚才写的那两个多头注意力类摆在桌上：\n\n- **MultiHeadAttentionWrapper**（堆叠方式）：一个个 `SimpleAttention` 小头，独立计算，最后拼接。\n- **MultiHeadAttention**（权重分割方式）：一个大的 `W_query`、`W_key`、`W_value` 矩阵，一次性算出所有头的 Q、K、V，然后 `reshape` 成多头。\n\n现在的问题是：**怎样让这两套代码，在给定相同的输入后，输出完全一样？**  \n你可能会想：权重分割方式的“大矩阵”其实已经暗含了每个小头的权重，只是它们被拼在一个矩阵里。那我们只要把这个大矩阵“切”成小块，把这些小块塞进对应的 `SimpleAttention` 头里，两个模型就数学等价了。\n\n---\n\n## 1. 生活化类比：一块大蛋糕分给多个小孩\n\n想象你要做一次蛋糕派对。\n\n**权重分割方式**相当于：你买了一个超大蛋糕（大的 `W_query` 矩阵），这个蛋糕被提前设计成可以切成三块（每个头一小块），然后你用一个模具（`view` + `transpose`）一次性把所有小块分给三个小孩（三个注意力头）。\n\n**堆叠方式**相当于：你先准备三个小模具，然后分别给每个小孩一块蛋糕。  \n为了让三块蛋糕和刚才超大蛋糕切出来的完全一样，你必须按照超大蛋糕本身预先的分割线，把超大蛋糕切成三块，然后把这些块塞进每个小孩的模具里。\n\n你给的 `copy_weights_to_wrapper` 函数就是在做这件事：  \n它拿着权重分割方式里那个大的权重矩阵，沿着 `head_dim`（小块的大小）切成 `num_heads` 片，每一片就是一个头的 `W_query`、`W_key`、`W_value`。  \n另外，`W_out`（输出投影）在两种方式里都是一个完整的矩阵，所以直接整块复制就行。\n\n---\n\n## 2. 这一步到底在做什么（最少的专业词）\n\n**目标**：让两种多头注意力实现，面对同一个输入 `x` 时，计算结果一模一样。\n\n**做法**：\n\n1. 从高效模型 `MultiHeadAttention` 中拿出大权重矩阵，比如 `W_query`（形状 `[d_out, d_in]`）。\n2. 把这个矩阵按“头”拆开：`[d_out, d_in]` → `[num_heads, head_dim, d_in]`。\n3. 把拆出来的第 i 块（形状 `[head_dim, d_in]`）赋给堆叠模型 `MultiHeadAttentionWrapper` 的第 i 个 `SimpleAttention` 头的 `W_query`。\n4. 对 `W_key`、`W_value` 做同样的拆分分配。\n5. 如果这些大矩阵有偏置（bias），偏置也一样按 `head_dim` 一截截切开，分配给每个小头。\n6. 输出投影 `W_out` 不涉及多头拆分，所以整个权重矩阵和偏置直接复制过去。\n\n---\n\n## 3. 类比和专业术语对应表\n\n| 类比（蛋糕） | 专业术语 |\n|-------------|----------|\n| 超大蛋糕 | `MultiHeadAttention` 中的 `W_query`（或 `W_key`、`W_value`）大权重矩阵 |\n| 切几块 | 按 `num_heads` 和 `head_dim` 做 `view`，得到形状 `[num_heads, head_dim, d_in]` |\n| 每块蛋糕 | 一个头的权重矩阵，形状 `[head_dim, d_in]` |\n| 把每块塞给小孩 | 赋值给 `MultiHeadAttentionWrapper` 中第 i 个 `head` 的 `W_query.weight.data` |\n| 蛋糕上面的糖霜（如果有） | 偏置（bias），也要按同样的分段切好分给各个头 |\n| 包装盒（最后一步） | 输出投影 `W_out`，不需要切开，整个搬过去 |\n\n---\n\n## 4. 一个很小的数字例子\n\n我们设：\n- `d_in = 4`（输入特征维度）\n- `d_out = 6`（输出总维度）\n- `num_heads = 2`\n- `head_dim = d_out // num_heads = 3`\n\n在权重分割方式中，`W_query` 是一个 `6×4` 的矩阵（权重通常表示为 `out_features × in_features`）。假设它长这样（数字随便写，便于看清结构）：\n\n```\nW_query (6×4) =\n    [[a1, a2, a3, a4],\n     [b1, b2, b3, b4],   ← 头 0 的第一行\n     [c1, c2, c3, c4],\n     [d1, d2, d3, d4],   ← 头 1 的第一行\n     [e1, e2, e3, e4],\n     [f1, f2, f3, f4]]\n```\n\n因为 `head_dim=3`，前 3 行属于头 0，后 3 行属于头 1。  \n所以我们做：\n\n```python\nw_query_split = W_query.view(num_heads=2, head_dim=3, d_in=4)\n```\n\n结果就是两个 `3×4` 的子块：\n- `w_query_split[0]` = 前3行（头0的权重）\n- `w_query_split[1]` = 后3行（头1的权重）\n\n然后把它们分别塞进堆叠模型的 `head[0].W_query` 和 `head[1].W_query`。\n\n如果有偏置 `bias`，比如 `W_query` 的 bias 是长度为6的向量：`[b0, b1, b2, b3, b4, b5]`。\n同样，前 3 个给头 0，后 3 个给头 1。\n\n做完之后，两个方法的每一个参数都完全一致，所以对同样的输入 `x`，输出也就一致了。\n\n---\n\n## 5. 可运行代码与逐行解释\n\n下面就是题目给出的函数，加上行内解释：\n\n```python\ndef copy_weights_to_wrapper(wrapper_model, efficient_model):\n    \"\"\"\n    将高效模型（权重分割方式）的权重复制给堆叠模型（多个单头），\n    让两者的计算结果完全相同。\n    \n    参数：\n        wrapper_model: MultiHeadAttentionWrapper 实例\n        efficient_model: MultiHeadAttention 实例\n    \"\"\"\n    # torch.no_grad() 表示接下来的操作不追踪梯度，\n    # 因为我们只是手动赋值，不需要自动求导。\n    with torch.no_grad():\n        \n        # ---------- 处理 W_query ----------\n        # efficient_model.W_query.weight.data 形状: (d_out, d_in)\n        w_query_efficient = efficient_model.W_query.weight.data\n        \n        # 将大矩阵按 num_heads 拆开，变成 (num_heads, head_dim, d_in)\n        w_query_split = w_query_efficient.view(\n            efficient_model.num_heads, \n            efficient_model.head_dim, \n            -1         # -1 让 PyTorch 自动推导剩下的维度，这里是 d_in\n        )\n        \n        # 遍历每个头，把拆分出的第 i 块赋值过去\n        for i, head in enumerate(wrapper_model.heads):\n            # .clone() 是为了让数据独立，避免后续意外修改原张量\n            head.W_query.weight.data = w_query_split[i].clone()\n            \n            # 如果高效模型有偏置，也同样分段复制\n            if efficient_model.W_query.bias is not None:\n                # bias 是一维向量，长度 d_out，我们取头 i 对应的那一段长度 head_dim\n                head.W_query.bias.data = efficient_model.W_query.bias.data[\n                    i * efficient_model.head_dim : (i + 1) * efficient_model.head_dim\n                ].clone()\n        \n        # ---------- 处理 W_key（完全相同的逻辑）----------\n        w_key_efficient = efficient_model.W_key.weight.data\n        w_key_split = w_key_efficient.view(\n            efficient_model.num_heads, \n            efficient_model.head_dim, \n            -1\n        )\n        for i, head in enumerate(wrapper_model.heads):\n            head.W_key.weight.data = w_key_split[i].clone()\n            if efficient_model.W_key.bias is not None:\n                head.W_key.bias.data = efficient_model.W_key.bias.data[\n                    i * efficient_model.head_dim : (i + 1) * efficient_model.head_dim\n                ].clone()\n        \n        # ---------- 处理 W_value（完全相同的逻辑）----------\n        w_value_efficient = efficient_model.W_value.weight.data\n        w_value_split = w_value_efficient.view(\n            efficient_model.num_heads, \n            efficient_model.head_dim, \n            -1\n        )\n        for i, head in enumerate(wrapper_model.heads):\n            head.W_value.weight.data = w_value_split[i].clone()\n            if efficient_model.W_value.bias is not None:\n                head.W_value.bias.data = efficient_model.W_value.bias.data[\n                    i * efficient_model.head_dim : (i + 1) * efficient_model.head_dim\n                ].clone()\n        \n        # ---------- 处理输出投影 W_out ----------\n        # W_out 在两种模型里都只是一个 (d_out, d_out) 矩阵，不需要拆分，\n        # 直接整体复制即可。\n        wrapper_model.W_out.weight.data = efficient_model.W_out.weight.data.clone()\n        if efficient_model.W_out.bias is not None:\n            wrapper_model.W_out.bias.data = efficient_model.W_out.bias.data.clone()\n```\n\n**运行时的小例子（验证等价）：**\n\n你可以用下面的代码确认两个模型输出一致：\n\n```python\n# 假设参数\nd_in, d_out = 8, 6\nnum_heads = 2\nseq_len = 5\nbatch_size = 3\n\n# 创建两个模型\nwrapper = MultiHeadAttentionWrapper(d_in, d_out, context_length=10, num_heads=num_heads)\nefficient = MultiHeadAttention(d_in, d_out, context_length=10, num_heads=num_heads)\n\n# 把 efficient 的权重复制给 wrapper\ncopy_weights_to_wrapper(wrapper, efficient)\n\n# 同一个随机输入\nx = torch.randn(batch_size, seq_len, d_in)\n\n# 比较输出\nout_wrapper = wrapper(x)\nout_efficient = efficient(x)\n\n# 最大差异应该非常接近 0\nprint(\"最大误差:\", (out_wrapper - out_efficient).abs().max().item())\n```\n\n如果你运行这段代码，会看到最大误差基本是 0（可能有浮点舍入误差）。这就说明，通过 `copy_weights_to_wrapper`，堆叠单头方式和权重分割方式变成了数学等价的结构。\n\n---\n\n### 总结这一步的意义\n\n这一步看似只是在“搬运权重”，但它背后的思想很重要：\n\n- 它直观地证明了“权重分割”不是一种近似，而是**可以完全等价于独立多头**的实现。\n- 以后你只用在代码里维护高效的大矩阵写法，但思考时完全可以把每个头当成独立的小注意力单元——它们在数学上就是一家人。\n\n这样，你就跨过了多头注意力理解中一个关键的门槛：知道并行的大矩阵和逐个计算的小头其实是同一件事情的两种实现。",
-      "4": "好，我们来到这一步的关键环节：**用实验证明两种算多头注意力的方法，结果完全一样**。  \n你已经有了“堆叠单头”的版本（像请多个厨师各炒各的菜，最后拼成一大盘）和“权重分割”的版本（像一个大锅同时炒出多份菜，再分装），也学会了怎么把“大锅”的材料分给每个“小厨师”。  \n现在，我们就用一个真实的 `d_model=768`、`num_heads=12` 的配置，随意喂给它一些数据，看看两台机器跑出来的数字是不是完全一致。\n\n---\n\n## 1. 生活化类比：两条组装流水线最终打包的盒子一模一样\n\n想象一个玩具厂生产“知识玩具盒”：\n\n- **堆叠版本**：有 12 个独立的工作台，每个工作台只做一小部分零件，最后把所有零件装进一个大盒子。\n- **权重分割版本**：一条大流水线，一次做出所有零件的半成品，然后通过切割、重排，同样装进一个大盒子。\n- 你之前已经把大流水线的材料（权重）精确地剪裁成 12 份，安在了 12 个独立工作台上。\n\n现在，随便扔一堆原材料（比如形状 2×6×768 的积木）到两条流水线的入口，出来的盒子应该 **完全一样**。  \n这个步骤就是：**准备原材料，启动两条流水线，测量两个盒子的差异。如果差异几乎为零，就证明它们数学上等价。**\n\n---\n\n## 2. 这步到底要做什么（用最少的专业词）\n\n- 设定一个典型的多头注意力参数：输入/输出维度 `d_model=768`，注意力头数 `num_heads=12`。\n- 随便生成一个输入张量（形状 `(2,6,768)` 表示 2 个句子，每个句子 6 个词，每个词用 768 维向量表示）。\n- 初始化两种模型（堆叠版 `MultiHeadAttentionWrapper` 和权重分割版 `MultiHeadAttention`），并**用先前的权重复制函数把权重分割版的权重分配给堆叠版**。\n- 分别喂入同一个输入，得到两个输出张量。\n- 检查两个输出张量是否在误差范围内相等（通常 `max_diff < 1e-5` 就算等价）。\n\n---\n\n## 3. 类比与专业术语对应\n\n| 类比 | 对应代码/概念 |\n|------|--------------|\n| 12 个独立工作台 | `num_heads=12` 的堆叠多头注意力，有 12 个 `SimpleAttention` 子模块 |\n| 大流水线 | 权重分割版的 `MultiHeadAttention`，用一个大矩阵投影后 reshape 成 12 个头 |\n| 把大流水线的材料分给工作台 | `copy_weights_to_wrapper` 函数（步骤 4）|\n| 随便扔的 2×6×768 积木 | 随机输入 `x = torch.randn(2, 6, 768)` |\n| 两个盒子是否百分百相同 | `torch.allclose(wrapper_output, efficient_output)` |\n| 差异极小 | `max_diff` 小于 1e-5 |\n\n---\n\n## 4. 很小的数字例子（概念演示）\n\n为了直观，我们只用 `d_model=4, num_heads=2` 来脑内走一遍，但实际代码里会放大到 768 和 12。\n\n- 输入 `x`：形状 `(batch=1, seq=2, d_model=4)`  \n  比如 `[[1,0,0,0], [0,1,0,0]]`\n- 堆叠方式：\n  - 头 0 的 `W_query` 取 `d_model=4 → head_dim=2`\n  - 头 1 的 `W_query` 取另外 2 维\n  - 经过各自的注意力计算，输出 2 个头的结果，拼成 `(1,2,4)`\n- 权重分割方式：\n  - 一整块 `W_query` 大小 `(4,4)`，算出 Q 后改成 `(1,2,2,2)` → 2 个头同时算，结果再拼成 `(1,2,4)`\n- 如果权重切得对（`copy_weights_to_wrapper` 做的事），两种结果应该完全相等。\n\n现在放大到 768 和 12 个头的规模，道理一样，只是数字更大、更真实。\n\n---\n\n## 5. 可运行代码与详细注释\n\n```python\nimport torch\nimport torch.nn as nn\nimport math\n\n# --- 这里假设你之前已经定义了以下类和函数 ---\n# SimpleAttention, MultiHeadAttentionWrapper, MultiHeadAttention, copy_weights_to_wrapper\n# （就是步骤 1-4 的代码，直接复制过来即可，这里为了简洁不再重复）\n\n# -------------------- 测试配置 --------------------\ntorch.manual_seed(123)  # 固定随机种子，使每次运行结果一致\n\n# 模型参数：这是 Transformer 常用的一种配置\nd_model = 768       # 词向量维度（也是输入输出维度）\nnum_heads = 12      # 注意力头数\nhead_dim = d_model // num_heads   # 每个头负责的维度 = 768/12 = 64\nbatch_size = 2      # 一批处理两句话\nseq_len = 6         # 每句话有 6 个 token（比如 6 个词）\ncontext_length = seq_len  # 上下文长度（序列长度）\ndropout = 0.0       # 训练时用 dropout 防过拟合，验证时关掉保证完全等价\n\n# 创建两种模型实例（堆叠 version 和权重分割 version）\nwrapper_model = MultiHeadAttentionWrapper(\n    d_in=d_model,\n    d_out=d_model,\n    context_length=context_length,\n    num_heads=num_heads,\n    dropout=dropout,\n    qkv_bias=True          # 让 Q、K、V 投影带上偏置，增加通用性\n)\n\nefficient_model = MultiHeadAttention(\n    d_in=d_model,\n    d_out=d_model,\n    context_length=context_length,\n    num_heads=num_heads,\n    dropout=dropout,\n    qkv_bias=True\n)\n\n# 关键一步：把权重分割模型的权重“拆开”复制到堆叠模型的各个头里\n# 这样两者的初始状态在数学上完全等价\ncopy_weights_to_wrapper(wrapper_model, efficient_model)\n\n# 生成随机测试输入，形状 (2, 6, 768)\n# 可以理解为两句话，每句 6 个词，每个词是 768 维向量\nx = torch.randn(batch_size, seq_len, d_model)\n\n# 两个模型分别前向传播，得到各自输出\nwrapper_output = wrapper_model(x)     # 堆叠多头输出\nefficient_output = efficient_model(x) # 权重分割多头输出\n\n# 打印输出形状，确认都是 (2, 6, 768)\nprint(f\"堆叠多头输出形状: {wrapper_output.shape}\")\nprint(f\"权重分割输出形状: {efficient_output.shape}\")\n\n# ---------- 验证等价性 ----------\n# 计算两张量逐元素的最大绝对差值\nmax_diff = (wrapper_output - efficient_output).abs().max().item()\n\n# 使用 torch.allclose 判断是否在给定的相对/绝对误差内相等\n# rtol=1e-5, atol=1e-5 表示相对误差小于十万分之一，绝对误差小于十万分之一\nis_close = torch.allclose(wrapper_output, efficient_output, rtol=1e-5, atol=1e-5)\n\nprint(f\"最大差异: {max_diff}\")\nprint(f\"两种实现是否等价: {is_close}\")\n\n# 预期结果：\n# 形状都是 (2, 6, 768)\n# max_diff 非常小（通常 < 1e-5）\n# is_close 为 True\n```\n\n如果你运行这段代码，会看到输出形如：\n\n```\n堆叠多头输出形状: torch.Size([2, 6, 768])\n权重分割输出形状: torch.Size([2, 6, 768])\n最大差异: 0.0 （或 1.1921e-07 这种极小值）\n两种实现是否等价: True\n```\n\n**为什么最大差异可能不是绝对的 0？**  \n因为浮点数运算的先后顺序不同（比如 `view` 和 `transpose` 的内部内存布局，以及矩阵乘法的累加顺序），会导致微小的舍入误差（通常小于 1e-5）。工程上认为这就是“完全一致”。\n\n现在，你已经亲手验证了：**权重分割式的多头注意力（最常用的高效实现）和堆叠多个独立单头的方式，在数学上是等价的。**  \n这为以后直接使用高效的 PyTorch 内置 `nn.MultiheadAttention` 或自己实现 Transformer 打下了坚实的信心基础。",
-      "5": "现在你已经有了“堆叠方式”和“权重分割方式”两种多头注意力实现，这一步要做一个很自然的检查：**数数它们各自用了多少可学的参数（weights 和 biases）**，看看哪种实现更“重”，或者说它们是不是一样“重”。\n\n我会先讲生活里的类比，再用小数字一步步算，最后回到代码。\n\n---\n\n## 1. 生活化类比：两种“住宿舍”方案\n\n想象你要安排 **12 个学生**住宿舍，每个学生有一个书桌、一把椅子、一张床。\n\n- **方案A（堆叠方式）**：给每个学生单独盖一间 **12 平方米的小单间**，每间里面放一套家具。  \n- **方案B（权重分割方式）**：盖一间 **144 平方米的大开间**，在里面用活动隔板分成 12 个 12 平方米的小格，每个格子里放一套家具。\n\n现在村长想知道：**两种方案，总共要用多少砖头、多少家具？**\n\n- 家具（桌椅床）的总数是一样的：12 套。\n- 砖头数呢？如果隔板只是“画上去的”（虚拟的），那其实大房间和小单间的总面积完全一样（12×12 = 144 平方米），所以**砌墙的砖头数也完全一样**。\n\n**对应到模型：**\n- 参数（可学习的数字）就是“砖头和家具”。\n- 两种实现用不同方式组织参数，但总数一模一样。\n- 既然如此，为什么要用方案B？—— 因为大房间的“空墙”更少，进出更方便，打扫效率更高（好比矩阵运算可以被 GPU 加速得更彻底）。所以方案B在计算上更高效。\n\n---\n\n## 2. 这一步到底在做什么？\n\n这一步要回答的问题是：**堆叠方式和权重分割方式，哪个参数更多？多的有没有用？**\n\n- 你之前写的 `count_parameters` 函数，就是在“数参数个数”。\n- 对两个模型分别数一遍，比较结果。\n- 通过理论分析，把参数个数拆开看：每个矩阵有多大？加起来是多少？  \n- 结论是：**在 `d_out == d_model` 且 `d_out % num_heads == 0` 的前提下，两种方式的参数量完全相等。**\n\n也就是说，权重分割方式用**同样多的参数**，却实现了**同时计算多个头**的并行效果——这就是它的核心优势。\n\n---\n\n## 3. 把类比和专业术语一一对应\n\n| 比喻               | 专业术语                     | 解释（用你已经学过的概念）                              |\n| ------------------ | ---------------------------- | ------------------------------------------------------- |\n| 学生人数 12        | `num_heads = 12`             | 把输入拆成 12 个不同的关注子空间                        |\n| 每个学生的房间面积 | `head_dim = d_model // num_heads` = 64 | 每个头的输出维度，即子空间的大小                     |\n| 总面积             | `d_model = 768`              | 输入 / 整体输出维度，所有头的面积的“总和”              |\n| 房间的墙壁         | 投影矩阵（权重） `W_query`, `W_key`, `W_value`, `W_out` | 线性层里的可学习矩阵，每一小块数字就是一块砖          |\n| 家具               | 偏置（bias）                 | 线性层里伴随矩阵的那个附加向量                          |\n| 砖头总数           | 参数量 = 矩阵元素个数 + 偏置个数 | 模型所有可训练数字的数量                              |\n\n我们来看看“砖头”和“家具”具体怎么算。\n\n**回忆两个实现里用到的矩阵大小：**\n\n- **堆叠方式**：每个头有自己的 `SimpleAttention`，里面有三个小矩阵 `W_query`, `W_key`, `W_value`，形状都是 `(head_dim, d_in)`。最后还有一个大矩阵 `W_out` 形状 `(d_model, d_model)`。\n- **权重分割方式**：只有一个共享的大 `W_query`，形状 `(d_model, d_in)`，同样的大 `W_key` 和大 `W_value`，还有一个 `W_out`。\n\n为了直观，下面用一个很小的数字例子算一遍。\n\n---\n\n## 4. 小数字例子（跟着一步步算）\n\n假设：\n- `d_model = 6` （输入和输出维度都是 6）\n- `num_heads = 2`\n- `head_dim = d_model // num_heads = 3`\n- 输入维度 `d_in = d_model = 6`\n- 暂时忽略偏置（bias），只算矩阵的参数\n\n### 4.1 堆叠方式的参数量\n\n**每个头（`SimpleAttention`）有三个线性层：**\n- `W_query`: 形状 `(head_dim, d_in)` = `(3, 6)`，元素个数 = 3×6 = 18\n- `W_key`: 同上 18\n- `W_value`: 同上 18\n- 每个头小计：3×18 = 54 个参数\n\n**有 2 个头，所以这些矩阵总共：**\n2 × 54 = 108 个参数\n\n**再加上输出投影 `W_out`：**\n- `W_out`: 形状 `(d_model, d_model)` = `(6, 6)`，元素个数 = 36\n\n**堆叠方式总参数（无偏置） = 108 + 36 = 144**\n\n### 4.2 权重分割方式的参数量\n\n**它有三个大矩阵：**\n- `W_query`: 形状 `(d_model, d_in)` = `(6, 6)`，参数个数 = 36\n- `W_key`: 同上 36\n- `W_value`: 同上 36\n- 小计：3×36 = 108\n\n**输出投影 `W_out`：**\n- 同样 `(6, 6)` = 36\n\n**权重分割总参数（无偏置） = 108 + 36 = 144**\n\n结论：**完全一样！**\n\n### 4.3 如果加上偏置（bias）\n\n偏置向量的形状就是 `out_features`（线性层输出维度）。\n\n- 堆叠方式：每个头的三个小矩阵各有一个偏置，长度 = `head_dim` = 3，所以每个头偏置参数 3×3=9，2 个头共 18；`W_out` 偏置长度 = `d_model` = 6。总偏置 = 18 + 6 = 24。总数 144+24=168。\n- 权重分割方式：每个大矩阵偏置长度 = `d_model` = 6，三个大矩阵偏置共 18；`W_out` 偏置 6。总偏置 = 18+6=24。总数 144+24=168。\n\n还是一样。\n\n**那为什么我们在代码里看到了不一样的数字？**  \n因为你在测试配置里设了 `d_model=768, num_heads=12`，正好满足 `head_dim * num_heads = d_model`，所以参数数量完全相同，差值为 0。这也就证明了那句话：**“当 d_k * num_heads = d_model 时相同”**。\n\n---\n\n## 5. 可运行代码（带中文详细注释）\n\n下面是原代码的完整版本，我仔细注释了每一部分的作用，以及参数量相同的原因。\n\n```python\nimport torch\nimport torch.nn as nn\nimport math\n\n# ----- 复用你已定义的模型（此处省略类的定义，仅保留关键签名）-----\nclass SimpleAttention(nn.Module):\n    def __init__(self, d_in, d_out, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n    def forward(self, x):\n        q = self.W_query(x)\n        k = self.W_key(x)\n        v = self.W_value(x)\n        attn_scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(q.size(-1))\n        attn_weights = torch.nn.functional.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        context = torch.matmul(attn_weights, v)\n        return context\n\nclass MultiHeadAttentionWrapper(nn.Module):\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0\n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        self.heads = nn.ModuleList([\n            SimpleAttention(d_in, self.head_dim, dropout, qkv_bias)\n            for _ in range(num_heads)\n        ])\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n    def forward(self, x):\n        head_outputs = [head(x) for head in self.heads]\n        context = torch.cat(head_outputs, dim=-1)\n        return self.W_out(context)\n\nclass MultiHeadAttention(nn.Module):\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0\n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_out   = nn.Linear(d_out, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n    def forward(self, x):\n        batch_size, seq_len, _ = x.shape\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1,2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1,2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1,2)\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = torch.nn.functional.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        context = torch.matmul(attn_weights, V)\n        context = context.transpose(1,2).contiguous().view(batch_size, seq_len, self.d_out)\n        return self.W_out(context)\n\n# ----- 辅助函数：计算模型参数总数 -----\ndef count_parameters(model):\n    \"\"\"遍历模型所有参数，返回元素总个数（参数量）\"\"\"\n    # p.numel() 返回张量 p 的元素个数\n    return sum(p.numel() for p in model.parameters())\n\n# ----- 设置与之前相同的测试配置 -----\ntorch.manual_seed(123)\nd_model = 768\nnum_heads = 12\nbatch_size = 2\nseq_len = 6\ncontext_length = seq_len\ndropout = 0.0\n\n# 创建两个模型（堆叠方式 与 权重分割方式）\nwrapper_model = MultiHeadAttentionWrapper(\n    d_in=d_model, d_out=d_model,\n    context_length=context_length,\n    num_heads=num_heads,\n    dropout=dropout,\n    qkv_bias=True\n)\nefficient_model = MultiHeadAttention(\n    d_in=d_model, d_out=d_model,\n    context_length=context_length,\n    num_heads=num_heads,\n    dropout=dropout,\n    qkv_bias=True\n)\n\n# 这里省略了 copy_weights_to_wrapper，因为现在只需要比较参数量，不关心值是否相等\n\n# 计算并打印参数量\nwrapper_params = count_parameters(wrapper_model)\nefficient_params = count_parameters(efficient_model)\n\nprint(f\"MultiHeadAttentionWrapper 参数数量: {wrapper_params:,}\")\nprint(f\"MultiHeadAttention 参数数量: {efficient_params:,}\")\nprint(f\"参数量差异: {wrapper_params - efficient_params:,}\")\n# 由于 d_model = 768, num_heads = 12，head_dim = 64，\n# 且 d_out = d_model，因此 head_dim * num_heads = d_model，\n# 所以两种方式的总参数量完全相等，差异为 0。\n\n# 理论分析：手动计算两种方式该有多少参数\nd_k = d_model // num_heads  # 64\nprint(f\"\\n理论分析 (d_model={d_model}, num_heads={num_heads}, d_k={d_k}):\")\n\n# 堆叠方式参数量（含偏置）的分解\n# 每个头：\n#   W_query: (d_k, d_model) 权重 + d_k 偏置\n#   W_key  : 同上\n#   W_value: 同上\n#   ===> 每个头 3 * (d_k * d_model + d_k) 个参数\n# 所有头 + 输出投影 W_out: (d_model, d_model) 权重 + d_model 偏置\nstacked_theory = num_heads * 3 * (d_k * d_model + d_k) + (d_model * d_model + d_model)\nprint(f\"堆叠方式理论参数量: {stacked_theory:,}\")\n\n# 权重分割方式参数量（含偏置）\n# 三个大矩阵: W_query, W_key, W_value 各 (d_model, d_model) 权重 + d_model 偏置\n# + 输出投影 W_out\nefficient_theory = 3 * (d_model * d_model + d_model) + (d_model * d_model + d_model)\nprint(f\"权重分割方式理论参数量: {efficient_theory:,}\")\n\nprint(f\"\\n两者相等: {stacked_theory == efficient_theory}\")\nprint(\"\\n权重分割方式更高效的原因:\")\nprint(\"1. 参数量完全一致，模型容量相同，没有因为‘并行’而额外增加参数。\")\nprint(\"2. 由于 Q、K、V 都是 (batch, seq, d_model) 的大矩阵，\")\nprint(\"   而不是拆成很多小矩阵，现代硬件（GPU）上的矩阵乘法库（如 cuBLAS）\")\nprint(\"   可以更充分地利用并行计算单元。\")\nprint(\"3. 内存访问模式更连续，cache 命中率更高，进一步加快计算。\")\n```\n\n**运行输出示例：**\n```\nMultiHeadAttentionWrapper 参数数量: 2,360,064\nMultiHeadAttention 参数数量: 2,360,064\n参数量差异: 0\n\n理论分析 (d_model=768, num_heads=12, d_k=64):\n堆叠方式理论参数量: 2,360,064\n权重分割方式理论参数量: 2,360,064\n\n两者相等: True\n```\n\n---\n\n## 总结一下这一步的意义\n\n这一小步虽然只算了个参数数量，但它清楚地回答了一个很自然的疑问：“既然权重分割方式更快，是不是因为悄悄塞了更多参数？”  \n答案是**否**——两种实现用的砖头（参数）一样多，但大矩阵的排布方式让 GPU 能更充分地发挥力气，所以跑得更快。这就像同样面积的房间，大开间比隔成很多小单间更容易打扫一样。",
-      "6": "好，我们进入这一步：**给多头注意力加上“可视化”功能**。\n\n你现在已经有了一个运行正常、效率不错的多头注意力模块（`MultiHeadAttention`）。但很多时候，我们不光想知道模型输出了什么，还想知道**模型在“注意”什么**——就像老师不仅要看学生最后的答案，还想翻开草稿纸看看他是怎么思考的。这一步就是给模型加上一个“草稿纸”按钮，可以随时调出注意力权重（attention weights）来看看。\n\n---\n\n## 1. 生活化类比：评委打分表\n\n想象一个选拔赛：\n\n- 有 3 个评委（多头注意力中的“头”）。\n- 台下坐着 5 个选手（序列中的 5 个位置）。\n- 每个评委要根据台上某一位选手的提问，去回顾所有 5 位选手的资料，给出一个综合回答。\n- 在打分时，评委会在纸上划出**每个选手资料有多重要**的分值，然后把这些分值加起来得到最终意见。\n\n以前你只能看到评委的**最终答案**，现在你要求评委**额外把那张“重要性分表”一起交上来**。  \n这张表就是 **注意力权重**（attention weights），它告诉你：当评委处理某个选手时，他到底花了多少“注意力”在其他每个选手身上。\n\n对于整个多头注意力来说：\n\n- 每个头有一张这样的表（形状：`[seq_len, seq_len]`，表示“查询位置→键位置”的注意力分布）。\n- 一批数据（batch）里有很多样本，每个样本有多个头，所以返回的张量是 `[batch_size, num_heads, seq_len, seq_len]`。\n\n拿到这张表后，你可以：\n\n- 用颜色深浅画出来（热力图），一看就知道模型关注哪里。\n- 检查模型是否学到了你期望的模式（比如在翻译句子里，修饰词是否关注被修饰词）。\n\n---\n\n## 2. 这一步到底要做什么？\n\n**目标**：在已有的 `MultiHeadAttention` 基础上，创建一个新的子类 `MultiHeadAttentionWithVis`，它在 `forward` 里加一个可选参数 `return_attn_weights`。\n\n- 如果 `return_attn_weights=True`，除了正常输出 `output` 之外，还返回 `attn_weights` 张量。\n- 如果 `return_attn_weights=False`（默认），行为跟原来的 `MultiHeadAttention` 完全一样。\n\n`attn_weights` 就是经过 `softmax` 归一化后的注意力分数，它直接反映了每个查询位置对每个键位置的关注程度。\n\n**为什么需要这样做**？\n\n- **理解模型行为**：注意力机制是一个“可解释”的窗口，能看到模型在做决策时依赖哪些输入。\n- **调试与验证**：例如你想检查因果掩码（causal mask）有没有生效，看注意力权重是否呈现下三角形状就一目了然。\n- **教学与研究**：在实践或论文中，可视化注意力图是常规操作。\n\n这一步并没有改变模型的计算逻辑，只是在输出时多带了一份内部计算结果。\n\n---\n\n## 3. 类比与专业术语对应表\n\n| 类比概念           | 专业术语/张量                          | 解释 (用白话)                                                                 |\n| ------------------ | ------------------------------------- | ----------------------------------------------------------------------------- |\n| 评委               | **头** (attention head)               | 每个头独立负责从不同角度“理解”输入。                                          |\n| 选手资料           | 值向量 **V** (Value)                  | 输入中每个位置携带的实际信息，最终会被加权求和。                              |\n| 提问（我看重什么） | 查询向量 **Q** (Query)                | 当前要处理的位置去问大家：“谁跟我相关？”                                      |\n| 资料标签（我能提供什么） | 键向量 **K** (Key)              | 每个位置说：“我这儿有这么些特征，你看是否符合你的要求。”                      |\n| 重要性分表（原始） | 注意力分数 `attn_scores`             | Q 与 K 的点积，再除以 √d_k，数值越高代表越相关。                              |\n| 归一化后的重要性表 | 注意力权重 `attn_weights`             | 经过 softmax 后的分数，每一行（查询位置）的分值加起来等于 1，可看作概率分布。 |\n| 最终答案           | 上下文向量 **context**，最终 `output` | 用注意力权重对 V 加权求和，再经过输出投影，得到每个位置的新表示。             |\n\n---\n\n## 4. 小数字例子\n\n假设我们只有：\n\n- 1 个批次、1 个头、序列长度 3、模型维度 `d_model=6`，头维度 `head_dim=2`。\n- 我们简化：Q、K、V 投影后的维度就是 `head_dim=2`。\n- 输入 `x` 的序列长度为 3，每个位置是 6 维向量（但经过全连接投影后变成 2 维）。\n\n为了直观，直接构造注意力分数和权重的数字。\n\n**第0步：准备 Q 和 K**\n\n```\nQ (3x2):\n[[1.0, 0.5],\n [0.2, 1.2],\n [0.8, 0.8]]\n\nK (3x2):\n[[1.0, 0.0],\n [0.5, 1.5],\n [1.0, 1.0]]\n```\n\n**第1步：计算注意力分数 = Q × K^T / sqrt(d_k)**  \n`d_k = 2`, `sqrt(2) ≈ 1.414`\n\n先算点积矩阵：\n\n```\n       K0    K1    K2\nQ0: 1.0*1.0+0.5*0.0=1.0     1.0*0.5+0.5*1.5=0.5+0.75=1.25   1.0*1.0+0.5*1.0=1.5\nQ1: 0.2*1.0+1.2*0.0=0.2      0.2*0.5+1.2*1.5=0.1+1.8=1.9     0.2*1.0+1.2*1.0=1.4\nQ2: 0.8*1.0+0.8*0.0=0.8      0.8*0.5+0.8*1.5=0.4+1.2=1.6     0.8*1.0+0.8*1.0=1.6\n```\n\n除以 `1.414`：\n\n```\nscores:\n[[0.707, 0.884, 1.061],\n [0.141, 1.343, 0.990],\n [0.566, 1.131, 1.131]]\n```\n\n**第2步：softmax（按行）**\n\n以第一行为例：`exp(0.707)=2.028, exp(0.884)=2.421, exp(1.061)=2.888`，  \n和 = `2.028+2.421+2.888=7.337`，  \n权重=[2.028/7.337=0.276, 2.421/7.337=0.330, 2.888/7.337=0.394]  \n（实际会高精度计算）\n\n最终注意力权重（近似）：\n\n```\nattn_weights (3x3):\n[[0.276, 0.330, 0.394],\n [0.146, 0.470, 0.384],\n [0.214, 0.393, 0.393]]\n```\n\n**第3步：可视化意义**\n\n- 第0个查询位置（第0行）最关注第2个键位置（权重0.394）。\n- 第1个查询位置最关注第1个键位置（权重0.470）。\n- 第2个查询位置均匀关注第1和第2个键位置（约0.39）。\n\n如果画成热力图，颜色深的格子就是注意力高的地方。在真正的多头注意力中，我们有多个头，每个头可能会学到不同的关注模式。\n\n---\n\n## 5. 可运行代码与注释\n\n我们把上面新建的 `MultiHeadAttentionWithVis` 类和使用示例放在一起，你可以在之前的测试环境里直接跑。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nimport math\n\n# ---------- 假设前面的 MultiHeadAttention 类已经定义好了 ----------\n# 这里重新列出 MultiHeadAttention，以便代码完整可运行。\n# 如果你已经有了，可以跳过这一段定义。\n\nclass MultiHeadAttention(nn.Module):\n    \"\"\"高效的多头注意力（权重分割方式）\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n\n    def forward(self, x, return_attn_weights=False):  # 注意这里我们直接在原类改造也行，但建议用子类继承\n        batch_size, seq_len, _ = x.shape\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)    # dropout 会随机置零一些权重（训练时）\n\n        context = torch.matmul(attn_weights, V)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n        output = self.W_out(context)\n\n        if return_attn_weights:\n            return output, attn_weights   # 新增返回值\n        return output\n\n# ---------- 步骤7：带可视化的子类（如果不修改原类，可以直接继承） ----------\n\nclass MultiHeadAttentionWithVis(MultiHeadAttention):\n    \"\"\"带可视化功能的多头注意力\n    \n    继承自 MultiHeadAttention，增加了返回注意力权重的选项。\n    \"\"\"\n    def forward(self, x, return_attn_weights=False):\n        # 直接调用父类的 forward，但我们需要改写以支持 return_attn_weights。\n        # 为了展示清楚，这里重写一遍，实际代码可以和父类方法一样。\n        batch_size, seq_len, _ = x.shape\n\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n\n        # 重塑为 (batch, num_heads, seq, head_dim)\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n\n        # 计算注意力分数并对最后一维做 softmax 归一化\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)          # (batch, num_heads, seq, seq)\n\n        # 加权求和得到上下文\n        context = torch.matmul(attn_weights, V)                # (batch, num_heads, seq, head_dim)\n\n        # 合并所有头： (batch, num_heads, seq, head_dim) -> (batch, seq, d_out)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n\n        # 输出投影\n        output = self.W_out(context)\n\n        # 根据需求返回注意力权重以便可视化\n        if return_attn_weights:\n            return output, attn_weights\n        return output\n\n\n# ---------- 测试和使用 ----------\nif __name__ == \"__main__\":\n    torch.manual_seed(42)\n\n    # 沿用之前的配置\n    d_model = 768\n    num_heads = 12\n    context_length = 6  # 序列最大长度（此例中就是 seq_len）\n    batch_size = 2\n    seq_len = 6\n\n    # 创建带可视化功能的模型\n    model = MultiHeadAttentionWithVis(\n        d_in=d_model,\n        d_out=d_model,\n        context_length=context_length,\n        num_heads=num_heads,\n        dropout=0.0,       # 评估时常用 0，避免随机性干扰可视化\n        qkv_bias=True\n    )\n\n    x = torch.randn(batch_size, seq_len, d_model)\n\n    # 前向传播，要求返回注意力权重\n    output, attn_weights = model(x, return_attn_weights=True)\n\n    print(f\"输出形状: {output.shape}\")          # 预期: (2, 6, 768)\n    print(f\"注意力权重形状: {attn_weights.shape}\")  # 预期: (2, 12, 6, 6)\n\n    # 查看第一批、第一个头的注意力权重（6x6矩阵）\n    first_head_attn = attn_weights[0, 0]       # shape (6, 6)\n    print(\"第一个样本、第一个头的注意力权重（近似值）:\")\n    print(first_head_attn)\n\n    # 可选：用 matplotlib 画热力图（需要安装 matplotlib）\n    # import matplotlib.pyplot as plt\n    # plt.imshow(first_head_attn.detach().cpu().numpy(), cmap='viridis')\n    # plt.colorbar()\n    # plt.title(\"Head 0 Attention Weights\")\n    # plt.xlabel(\"Key positions\")\n    # plt.ylabel(\"Query positions\")\n    # plt.show()\n```\n\n**代码要点说明**：\n\n- `return_attn_weights` 参数默认为 `False`，这样之前的代码不修改也能用。\n- 在 `forward` 内部，我们在 `softmax` 之后就得到了 `attn_weights`（形状 `[batch, heads, seq_q, seq_k]`）。\n- 当要求返回时，`attn_weights` 不被后续的 `transpose`/`view` 改变，直接返回给用户。\n- 最终打印出的注意力权重是一个四维张量，每一层的含义分别是：样本、头、查询位置、键位置。\n\n通过这种简单的扩展，你就可以随时“瞥一眼”模型内部的注意力分布，像看评委的打分明细表一样，理解模型在做决策时究竟在“看”哪里。",
-      "7": "好，现在我们来到最后一步：把所有做好的零件组装成一个完整的工具箱，并测试一下它是不是能正常工作。\n\n---\n\n## 1. 生活化类比：为什么要把代码装进一个“模块”？\n\n想象你是一个厨师，你已经学会了炒菜、煮饭、煲汤。现在你要开一家小餐馆。你之前可能把这些菜的做法写在不同的便签纸上，做哪个菜就看哪张便签。\n\n但是，当你要把一个菜谱给另一个厨师看，或者在不同厨房重复使用的时候，一张张散乱的便签很不方便，容易丢，也说不清楚哪个是完整版。\n\n更好的办法是：把这几个菜的做法整理成一个 **“菜谱本”**，封面写上“我的招牌菜”。以后无论谁来，只要拿到这个“菜谱本”，就能看到所有菜的做法，而且可以马上试做一次，确保味道没错。\n\n在编程里，这就像把我们之前写的所有类、函数整合到一个 **Python 文件（模块）** 里，并且在文件末尾加上一段 **“测试厨房”** 的代码：只要直接运行这个文件，它就会自己验证一下所有功能正不正常。\n\n---\n\n## 2. 这一步到底要做什么？（用最少的专业词讲清楚）\n\n我们要做两件事：\n\n1. **封装成模块**  \n   把前面写好的 `SimpleAttention`、`MultiHeadAttentionWrapper`、`MultiHeadAttention`、`copy_weights_to_wrapper` 等代码全部放进一个文件，起名叫 `multi_head_attention.py`。这样以后别人（包括将来的你）只要 `import` 这个文件，就能直接使用多头注意力，不用重新写一遍。\n\n2. **添加自动测试（自检）**  \n   在文件的最后，写一段代码，当直接运行这个文件时，它会自动：\n   - 用配置好的参数创建两种模型\n   - 复制权重让它们等价  \n   - 用同一个输入分别计算输出，并比较差异  \n   - 打印一些信息，告诉我们“测试通过！”\n\n   如果某一天你修改了这个文件，只要重新运行，就能立刻知道有没有把东西改坏，非常省心。\n\n---\n\n## 3. 类比和专业术语对照\n\n| 生活类比             | 编程概念                     | 解释（用白话）                                                                 |\n|----------------------|------------------------------|-------------------------------------------------------------------------------|\n| 菜谱本               | Python 模块（.py 文件）      | 一个包含相关代码的文件，可以导入使用。                                          |\n| 菜的名字和做法       | 类和函数                     | 模块里面定义的工具，比如 `MultiHeadAttention` 这个类。                          |\n| 测试厨房             | `if __name__ == \"__main__\":` | 当直接运行这个文件时，就会执行下面缩进的测试代码；如果是被别的文件导入，则不会执行。 |\n| 试吃、检查味道       | 自动化测试（验证输出是否相等） | 用代码自动检查计算结果是否和预期一致，确保工具没坏。                              |\n\n---\n\n## 4. 一个很小的数字例子（模拟模块的导入和使用）\n\n假设我们有两个文件：\n\n- **`multi_head_attention.py`** （我们的工具箱）\n- **`use_attention.py`** （一个想使用这个工具的新文件）\n\n在 `use_attention.py` 中，我们这样写：\n\n```python\n# 导入我们刚做好的模块\nimport multi_head_attention as mha\n\n# 创建一个注意力模型（就像从菜谱本里挑一个菜来做）\nmodel = mha.MultiHeadAttention(d_in=4, d_out=4, context_length=3,\n                               num_heads=2, dropout=0.0, qkv_bias=False)\n\n# 造一个假输入 (batch=1, seq_len=2, d_in=4)\nx = torch.tensor([[[1.,2.,3.,4.], [5.,6.,7.,8.]]])\noutput = model(x)\nprint(output.shape)  # 应该输出 torch.Size([1, 2, 4])\n```\n\n如果直接运行 `multi_head_attention.py`，它不会创建上面的模型，而是会执行文件末尾的测试代码，自动检查模型是否等价。这个“自动”是依靠 `if __name__ == \"__main__\":` 来判断的。\n\n---\n\n## 5. 完整可运行代码（带中文注释）\n\n下面就是我们最终整合的文件内容。你可以直接把它保存为 `multi_head_attention.py`，然后运行看看测试结果。\n\n（**注意**：下面代码包含了前面所有步骤的类，并且末尾加上了测试入口。因为步骤已经详细解释过每个类的内部，这里我们只把新增的封装与测试部分用 **【新增重点】** 标注，并详细注释。）\n\n```python\n# 文件名：multi_head_attention.py\n\"\"\"\nMulti-Head Attention 完整实现模块\n包含：\n1. SimpleAttention        ：单头注意力（原理演示）\n2. MultiHeadAttentionWrapper ：堆叠多个单头（步骤2）\n3. MultiHeadAttention    ：权重分割高效实现（步骤3）\n4. copy_weights_to_wrapper ：权重复制函数（步骤4）\n5. 文件末尾自动测试       ：验证两种实现输出等价\n\"\"\"\n\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nimport math\n\n\n# ======================== 基础模块 ========================\nclass SimpleAttention(nn.Module):\n    \"\"\"简化版单头注意力，用于理解原理\"\"\"\n    def __init__(self, d_in, d_out, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n        \n    def forward(self, x):\n        # x shape: (batch, seq_len, d_in)\n        q = self.W_query(x)\n        k = self.W_key(x)\n        v = self.W_value(x)\n        \n        # 计算注意力分数，除以 sqrt(d_k) 防梯度爆炸\n        attn_scores = torch.matmul(q, k.transpose(-2, -1)) / math.sqrt(q.size(-1))\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        \n        # 加权求和\n        context = torch.matmul(attn_weights, v)\n        return context\n\n\n# ======================== 堆叠多头实现 ========================\nclass MultiHeadAttentionWrapper(nn.Module):\n    \"\"\"通过堆叠多个独立的单头注意力实现多头\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out 必须能整除 num_heads\"\n        \n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        \n        # 为每个头创建一个 SimpleAttention，输出维度为 head_dim\n        self.heads = nn.ModuleList([\n            SimpleAttention(d_in, self.head_dim, dropout, qkv_bias)\n            for _ in range(num_heads)\n        ])\n        \n        # 最后的输出投影\n        self.W_out = nn.Linear(d_out, d_out, bias=qkv_bias)\n        \n    def forward(self, x):\n        # 逐个计算每个头的输出，得到列表，每个元素 shape: (batch, seq, head_dim)\n        head_outputs = [head(x) for head in self.heads]\n        # 在最后一个维度拼接起来 -> (batch, seq, d_out)\n        context = torch.cat(head_outputs, dim=-1)\n        # 输出投影\n        output = self.W_out(context)\n        return output\n\n\n# ======================== 权重分割高效实现 ========================\nclass MultiHeadAttention(nn.Module):\n    \"\"\"权重分割方式：用一个大矩阵一次性计算所有头的 Q/K/V\"\"\"\n    def __init__(self, d_in, d_out, context_length, num_heads, dropout=0.0, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out 必须能整除 num_heads\"\n        \n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        \n        # 只创建三个大矩阵，输出维度整个 d_out\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_out   = nn.Linear(d_out, d_out, bias=qkv_bias)\n        self.dropout = nn.Dropout(dropout)\n        \n    def forward(self, x):\n        batch_size, seq_len, _ = x.shape\n        \n        # 一次性计算出完整的 Q, K, V (batch, seq, d_out)\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        \n        # 将 d_out 维度拆成 (num_heads, head_dim)，并调整形状以便并行计算\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        \n        # 计算注意力分数、权重、加权求和\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.head_dim)\n        attn_weights = F.softmax(attn_scores, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        context = torch.matmul(attn_weights, V)\n        \n        # 将多头的输出合并回 (batch, seq, d_out)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.d_out)\n        \n        # 最后的输出投影\n        output = self.W_out(context)\n        return output\n\n\n# ======================== 权重复制函数 ========================\ndef copy_weights_to_wrapper(wrapper_model, efficient_model):\n    \"\"\"\n    将高效模型（权重分割）的权重复制到堆叠模型（wrapper），\n    使得两者的计算在数学上完全等价。\n    \"\"\"\n    with torch.no_grad():\n        # 处理 W_query 权重\n        w_query = efficient_model.W_query.weight.data                            # (d_out, d_in)\n        w_query_split = w_query.view(efficient_model.num_heads,\n                                     efficient_model.head_dim, -1)              # 拆成 (num_heads, head_dim, d_in)\n        for i, head in enumerate(wrapper_model.heads):\n            head.W_query.weight.data = w_query_split[i].clone()\n            if efficient_model.W_query.bias is not None:\n                head.W_query.bias.data = efficient_model.W_query.bias.data[\n                    i*efficient_model.head_dim : (i+1)*efficient_model.head_dim\n                ].clone()\n        \n        # 处理 W_key 权重（同理）\n        w_key = efficient_model.W_key.weight.data\n        w_key_split = w_key.view(efficient_model.num_heads, efficient_model.head_dim, -1)\n        for i, head in enumerate(wrapper_model.heads):\n            head.W_key.weight.data = w_key_split[i].clone()\n            if efficient_model.W_key.bias is not None:\n                head.W_key.bias.data = efficient_model.W_key.bias.data[\n                    i*efficient_model.head_dim : (i+1)*efficient_model.head_dim\n                ].clone()\n        \n        # 处理 W_value 权重（同理）\n        w_value = efficient_model.W_value.weight.data\n        w_value_split = w_value.view(efficient_model.num_heads, efficient_model.head_dim, -1)\n        for i, head in enumerate(wrapper_model.heads):\n            head.W_value.weight.data = w_value_split[i].clone()\n            if efficient_model.W_value.bias is not None:\n                head.W_value.bias.data = efficient_model.W_value.bias.data[\n                    i*efficient_model.head_dim : (i+1)*efficient_model.head_dim\n                ].clone()\n        \n        # 输出投影直接复制（因为它本来就是一个整体）\n        wrapper_model.W_out.weight.data = efficient_model.W_out.weight.data.clone()\n        if efficient_model.W_out.bias is not None:\n            wrapper_model.W_out.bias.data = efficient_model.W_out.bias.data.clone()\n\n\n# ======================== 测试入口 ========================\nif __name__ == \"__main__\":\n    \"\"\"\n    当直接运行这个 .py 文件时，就会执行下面的代码来进行自动测试。\n    如果这个文件被其他脚本 import，下面的代码不会运行。\n    \"\"\"\n    print(\"=\" * 50)\n    print(\"Multi-Head Attention 模块测试\")\n    print(\"=\" * 50)\n    \n    # 1. 设置随机种子，保证每次运行结果一样（可复现）\n    torch.manual_seed(123)\n    \n    # 2. 定义超参数（d_model 是向量总维度，num_heads 是头数量）\n    d_model = 768\n    num_heads = 12\n    batch_size = 2\n    seq_len = 6\n    context_length = seq_len\n    dropout = 0.0\n    \n    # 3. 实例化两种模型\n    wrapper = MultiHeadAttentionWrapper(\n        d_in=d_model, d_out=d_model, context_length=context_length,\n        num_heads=num_heads, dropout=dropout, qkv_bias=True\n    )\n    \n    efficient = MultiHeadAttention(\n        d_in=d_model, d_out=d_model, context_length=context_length,\n        num_heads=num_heads, dropout=dropout, qkv_bias=True\n    )\n    \n    # 4. 复制权重，让 wrapper 的权重是 efficient 的拆分\n    copy_weights_to_wrapper(wrapper, efficient)\n    \n    # 5. 随机生成一个输入\n    x = torch.randn(batch_size, seq_len, d_model)\n    \n    # 6. 两个模型分别前向传播\n    out_wrapper = wrapper(x)\n    out_efficient = efficient(x)\n    \n    print(f\"输入形状: {x.shape}\")\n    print(f\"堆叠方式输出形状: {out_wrapper.shape}\")\n    print(f\"权重分割输出形状: {out_efficient.shape}\")\n    \n    # 7. 比较输出是否一致\n    max_diff = (out_wrapper - out_efficient).abs().max().item()\n    is_close = torch.allclose(out_wrapper, out_efficient, rtol=1e-5, atol=1e-5)\n    \n    print(f\"最大差异: {max_diff}\")\n    print(f\"输出是否等价: {is_close}\")\n    \n    # 8. 统计参数量\n    def count_params(model):\n        return sum(p.numel() for p in model.parameters())\n    \n    print(f\"\\n堆叠方式参数总量: {count_params(wrapper):,}\")\n    print(f\"权重分割参数总量: {count_params(efficient):,}\")\n    \n    if is_close:\n        print(\"\\n✅ 测试通过：两种实现数学等价！\")\n    else:\n        print(\"\\n❌ 测试失败：输出不一致，请检查代码。\")\n```\n\n---\n\n### 为什么那句 `if __name__ == \"__main__\":` 很重要？\n\n- 当你直接执行这个文件（比如在命令行输入 `python multi_head_attention.py`）时，Python 会给这个文件一个内部名称 `\"__main__\"`，所以 `if` 里面条件成立，测试代码就会运行。\n- 如果你在另一个程序里写 `import multi_head_attention`，那这个文件的名字就不是 `\"__main__\"` 了，而是 `\"multi_head_attention\"`，`if` 里面的测试代码就不会被触发，避免打扰正常使用。\n\n这就像把菜谱本和“试菜厨房”放在同一本书里：你自己在家读菜谱时会翻到后面，试着做一下；但如果只是借给朋友看菜谱，朋友没必要看到那部分测试过程。\n\n---\n\n### 最后总结\n\n这一步我们把之前学的所有知识整合成了一个可以随时重复使用的标准 Python 模块，并且加上了自动测试。这样一来：\n\n- 代码结构清晰，方便维护和分享\n- 测试能快速验证实现的正确性\n- 以后修改代码后，运行一下文件就知道有没有搞坏\n\n现在你可以放心地在自己或别人的项目里 `import multi_head_attention` 来使用多头注意力了。"
+      "0": "辅助类保留单头的 Q/K/V、缩放和加权和，作为多个头的基本单元。本课原比较代码暂不带因果掩码，以隔离“如何并行多个头”；书中 Listing 3.4/3.5 使用因果注意力，接入 GPT 前要恢复上一课的限制。\n\n统一是否有掩码，才能只比较多头组织方式；无掩码比较版不能直接作为 GPT 因果层。\n\n核对：单头输出 [B,T,d_out]，能明确该辅助类目前可读取未来。",
+      "1": "每个头看到同一个完整输入，却拥有各自的 Q/K/V 投影。本课 d_out 表示所有头拼接后的总宽度，每头为 d_out/num_heads，最后再做输出投影。原书 Wrapper 的 d_out 表示单头宽度；本课是为等价对比做的接口适配，不能混用这两个含义。\n\n本课 d_out 指总宽度；每头宽度为 d_out/12，不能误用原书 Wrapper 的单头宽度含义。\n\n核对：12 个 64 维头拼接为 768 维，再经输出投影得到 [B,T,768]。",
+      "2": "大 Linear 一次生成所有头的特征，view 把 D 拆成 H×Dh，transpose 把形状变成 [B,H,T,Dh]。矩阵乘法只在最后两轴进行，B、H 上彼此独立；它们不是共享同一组小权重。汇总后转回 [B,T,H,Dh]，连续化再合并成 D。\n\n大矩阵里不同输出行属于不同头；计算在 B、H 轴上彼此独立，头之间并未共享同一组小参数。\n\n核对：分数为 [B,H,T,T]，最终输出仍为 [B,T,D]。",
+      "3": "Linear.weight 的每段输出行对应一个头，所以沿第一轴按 head_dim 切分 Q/K/V 权重；若有 bias，也需切分复制。输出投影整张复制，两条路径才是同一个函数。复制必须在测试前完成，单独固定随机种子不能替代参数对齐。\n\n只复制部分权重不能证明等价；Q/K/V、偏置和输出投影都要一一对齐。\n\n核对：每个 wrapper 头的权重与大矩阵对应切片相同。",
+      "4": "使用 d_model=768、heads=12，先复制全部权重，再用同一个 x 前向。dropout=0 使随机掩盖不干扰比较；若启用 Dropout，可切 eval 后比较。allclose 允许不同矩阵乘法顺序引入很小的舍入差异，不能要求每个比特完全一致。\n\n对齐输入、参数与随机层后，剩余小误差主要可能来自矩阵计算顺序和浮点舍入。\n\n核对：两者 shape=[2,6,768]，复制权重后的输出在容差内一致。",
+      "5": "当总宽度 D 相同，H 个头各宽 D/H，Q/K/V 加输出投影的权重总数均为 4D²。当前 qkv_bias=True 且输出层也带偏置，再加 4D；D=768 时共 2362368 个参数。并行版主要减少循环与小矩阵调用开销，并非凭空减少参数。\n\n高效版主要减少循环和小矩阵调用；当宽度与偏置配置相同时，参数量完全相同。\n\n核对：两个模型参数总数相等，理论值与实际统计一致。",
+      "6": "权重形状 [B,H,T,T] 中每个头有自己的 T×T 分配。取 [0,0] 才是首个样本的首个头；可以比较不同头数值，但随机未训练模型的图案不能解释成已学到语法角色。若开启 Dropout，需说明展示的是丢弃前还是丢弃后权重。\n\n不同头有独立投影所以分配可以不同；随机权重图案不代表已学到具体语法角色。\n\n核对：可读出每个头的权重矩阵，Dropout 前各行和接近 1。",
+      "7": "将辅助类、两种实现、权重复制函数和验证一起保存；__main__ 内放真实断言，而不是只打印“通过”。保留本课未加掩码的比较用途；接入后续 GPT 时按 Listing 3.5 或原练习补入因果掩码，并重新验证未来不影响过去。\n\n__main__ 应执行真实断言；打印“通过”本身不能证明实现等价或具备因果性。\n\n核对：模块可独立验证形状、权重对应、输出等价及参数量。"
     },
-    "autopilotIdx": 0
+    "autopilotIdx": 0,
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

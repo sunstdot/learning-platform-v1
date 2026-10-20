@@ -1,0 +1,122 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "基本训练已经成立后，怎样控制更新幅度随时间的变化？",
+    "previous": "复用第17课的优化器与梯度；本课不作为完成第26课的前提。",
+    "outcome": "能读取预热和余弦调度的学习率，并区分学习率调度与梯度裁剪。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_235",
+        "title": "D.1 学习率预热",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95D.%E7%BB%99%E8%AE%AD%E7%BB%83%E5%BE%AA%E7%8E%AF%E6%B7%BB%E5%8A%A0%E9%AB%98%E7%BA%A7%E6%8A%80%E5%B7%A7.md"
+      },
+      {
+        "chunk_id": "chunk_236",
+        "title": "D.2 余弦衰减",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95D.%E7%BB%99%E8%AE%AD%E7%BB%83%E5%BE%AA%E7%8E%AF%E6%B7%BB%E5%8A%A0%E9%AB%98%E7%BA%A7%E6%8A%80%E5%B7%A7.md"
+      },
+      {
+        "chunk_id": "chunk_237",
+        "title": "D.3 梯度裁剪",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95D.%E7%BB%99%E8%AE%AD%E7%BB%83%E5%BE%AA%E7%8E%AF%E6%B7%BB%E5%8A%A0%E9%AB%98%E7%BA%A7%E6%8A%80%E5%B7%A7.md"
+      },
+      {
+        "chunk_id": "chunk_238",
+        "title": "D.4 修改后的训练函数",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95D.%E7%BB%99%E8%AE%AD%E7%BB%83%E5%BE%AA%E7%8E%AF%E6%B7%BB%E5%8A%A0%E9%AB%98%E7%BA%A7%E6%8A%80%E5%B7%A7.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "学习率预热",
+        "explanation": "训练开始时把学习率从较低值逐步增加到计划峰值。",
+        "analogy": "",
+        "first_step": "step_24"
+      },
+      {
+        "name": "余弦衰减",
+        "explanation": "在预热之后按余弦形状逐步降低学习率的调度策略。",
+        "analogy": "",
+        "first_step": "step_24"
+      },
+      {
+        "name": "梯度裁剪",
+        "explanation": "在更新前按阈值缩放过大的梯度范数，限制其整体幅度。",
+        "analogy": "",
+        "first_step": "step_24"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "学习率",
+        "from_step": "step_17",
+        "reminder": "控制优化器每次参数更新尺度的设置。"
+      },
+      {
+        "name": "梯度",
+        "from_step": "step_4",
+        "reminder": "输出对参数的局部变化率，用于判断小幅调整的影响。"
+      },
+      {
+        "name": "优化器",
+        "from_step": "step_17",
+        "reminder": "根据梯度及其维护的状态更新模型参数的组件。"
+      },
+      {
+        "name": "训练循环",
+        "from_step": "step_17",
+        "reminder": "反复读取批次、计算损失、求梯度并更新参数的流程。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 24",
+      "file": "run.py",
+      "focus": "观察学习率随步数变化，以及梯度裁剪前后范数"
+    },
+    "sessions": [
+      {
+        "title": "先看调度数值，再接训练",
+        "minutes": 15,
+        "explanation": "第17课固定学习率足以解释基本循环。本选修课在循环外增加一个随步数变化的计划：先预热到峰值，再逐渐衰减。调度改变优化器使用的学习率，并不替代前向、反向或参数更新。下面是简化的余弦下降阶段，起点接近峰值、终点达到设定下限；完整入口还展示预热部分。选择这些技巧应基于训练现象和对照实验，而不是认为名称越多训练就越好。对于默认短小的 CPU 演示，先理解曲线含义即可，无须为了完成核心课程反复调参。",
+        "code": "import math\npeak, minimum = 0.01, 0.001\nfor progress in [0.0, 0.5, 1.0]:\n    lr = minimum + (peak - minimum) * 0.5 * (1 + math.cos(math.pi * progress))\n    print(progress, lr)",
+        "expected": "学习率依次约为0.01、0.0055、0.001；这些是指定计划的数值，并非模型质量结果。",
+        "check": {
+          "question": "余弦调度直接改变的是哪一项？",
+          "options": [
+            "本步优化器使用的学习率",
+            "词汇表内容",
+            "正确目标的文本"
+          ],
+          "answer": 0,
+          "explanation": "调度计算随步数变化的学习率；模型与数据仍沿用原训练流程。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "裁剪控制梯度的整体幅度",
+        "minutes": 15,
+        "explanation": "梯度裁剪与学习率调度作用位置不同：调度设置步长，裁剪先查看梯度范数，超过阈值时按比例缩小，再交给优化器。它应放在 backward 之后、step 之前，否则还没有本次梯度或更新已经发生。下面梯度为 `[3,4]`，整体二范数为5；裁剪到1后，两个分量近似变成 `[0.6,0.8]`，方向保持而长度变小。裁剪不是把每个分量各自截到1，也不能修复错误目标、未来泄漏或不兼容的数据。先保留第20课的正确性检查，再判断是否需要这个优化。",
+        "code": "import torch\np = torch.nn.Parameter(torch.zeros(2))\np.grad = torch.tensor([3., 4.])\nbefore = torch.nn.utils.clip_grad_norm_([p], max_norm=1.0)\nprint('before:', before.item())\nprint('after:', p.grad, p.grad.norm().item())",
+        "expected": "原范数为5，裁剪后梯度约 [0.6,0.8]、范数约1。",
+        "check": {
+          "question": "本例裁剪后为何不是 [1,1]？",
+          "options": [
+            "因为裁剪会把梯度完全清空",
+            "因为按整体范数同比缩放，而不是逐元素截断",
+            "因为参数会自动改成 [1,1]"
+          ],
+          "answer": 1,
+          "explanation": "clip_grad_norm_ 控制整体范数，超过阈值时保持各分量比例。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "training",
+      "title": "观察学习率随步数变化，以及梯度裁剪前后范数"
+    },
+    "reflection": "记录你想解决的具体训练现象，再判断是否需要本课技巧。",
+    "next_preview": "下一选修课只训练少量附加参数；也可直接进入第26课完成整合。"
+  },
+  "aiCache": {}
+}

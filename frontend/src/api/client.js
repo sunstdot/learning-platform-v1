@@ -1,9 +1,14 @@
-const API_BASE = "http://localhost:8002";
+import { consumeSSE } from "../utils/sse";
+import { mergeLearningCache, localLearningSnapshot } from "../utils/learningCache";
+
+const API_BASE = import.meta.env.VITE_API_BASE || "http://localhost:8002";
 
 // Offline static build (`npm run build:offline`): read bundled JSON instead of
 // hitting the backend. Generation/mutation endpoints have no backend to talk
 // to, so they reject with a clear message.
 const OFFLINE = import.meta.env.VITE_OFFLINE === "true";
+const LOCAL_CACHE_KEY = "topdown-learning-cache-v2";
+
 const OFFLINE_DATA = `${import.meta.env.BASE_URL}offline-data`;
 
 async function fetchOfflineJSON(name) {
@@ -42,35 +47,7 @@ export async function postSSE(path, body, onEvent) {
     throw new Error(`API error ${res.status}: ${text}`);
   }
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-
-    let currentEvent = "message";
-    for (const line of lines) {
-      if (line.startsWith("event:")) {
-        currentEvent = line.slice(6).trim();
-      } else if (line.startsWith("data:")) {
-        const dataStr = line.slice(5).trim();
-        if (!dataStr) continue;
-        try {
-          const data = JSON.parse(dataStr);
-          onEvent(currentEvent, data);
-        } catch {
-          onEvent(currentEvent, dataStr);
-        }
-        currentEvent = "message";
-      }
-    }
-  }
+  return consumeSSE(res.body, onEvent);
 }
 
 export async function fetchBooks() {
@@ -105,13 +82,14 @@ export async function parseGitHubFiles(repoName, files) {
   return postJSON("/api/github-parse", { repo_name: repoName, files });
 }
 
-export async function chatWithModel(question, stepTitle = "", stepObjective = "", history = []) {
+export async function chatWithModel(question, stepTitle = "", stepObjective = "", history = [], context = {}) {
   if (OFFLINE) return offlineUnavailable("AI 对话/讲解");
   return postJSON("/api/chat", {
     question,
     step_title: stepTitle,
     step_objective: stepObjective,
     history,
+    ...context,
   });
 }
 
@@ -125,16 +103,36 @@ export async function regenerateRadar(step, knowledgeMap = []) {
   return postJSON("/api/regenerate-radar", { step, knowledge_map: knowledgeMap });
 }
 
+export function persistCacheLocally(plans, activePlanKey) {
+  try {
+    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(localLearningSnapshot(plans, activePlanKey)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function saveCacheToFile(plans, activePlanKey) {
-  if (OFFLINE) return { ok: true }; // no backend to persist to in static mode
+  const savedLocally = persistCacheLocally(plans, activePlanKey);
+  if (OFFLINE) {
+    if (!savedLocally) throw new Error("浏览器无法保存记录，请检查存储空间或浏览器隐私设置。");
+    return { ok: true };
+  }
   return postJSON("/api/cache/save", { plans, activePlanKey });
 }
 
 export async function loadCacheFromFile() {
-  if (OFFLINE) return fetchOfflineJSON("cache.json");
-  const res = await fetch(`${API_BASE}/api/cache/load`);
-  if (!res.ok) throw new Error(`Failed to load cache: ${res.status}`);
-  return res.json();
+  let local = null;
+  try { local = JSON.parse(localStorage.getItem(LOCAL_CACHE_KEY)); } catch { /* No usable local snapshot. */ }
+  if (OFFLINE) return mergeLearningCache(await fetchOfflineJSON("cache.json"), local);
+  try {
+    const res = await fetch(`${API_BASE}/api/cache/load`);
+    if (!res.ok) throw new Error(`Failed to load cache: ${res.status}`);
+    return mergeLearningCache(await res.json(), local);
+  } catch (error) {
+    if (local?.plans) return local;
+    throw error;
+  }
 }
 
 export async function getKnowledgeMapStatus(bookId) {
@@ -161,4 +159,20 @@ export async function getKnowledgeGraph(bookId) {
   const res = await fetch(`${API_BASE}/api/knowledge-map/${bookId}/graph`);
   if (!res.ok) throw new Error(`Graph fetch failed: ${res.status}`);
   return res.json();
+}
+
+export async function getCurriculumSource(bookId, chunkId) {
+  if (OFFLINE) {
+    const sources = await fetchOfflineJSON("sources.json");
+    const source = sources[bookId]?.[chunkId];
+    if (!source) throw new Error("离线包中缺少本段原书内容，请更新离线课程包。");
+    return source;
+  }
+  const res = await fetch(`${API_BASE}/api/curriculum/source/${encodeURIComponent(bookId)}/${encodeURIComponent(chunkId)}`);
+  if (!res.ok) throw new Error(`原书内容加载失败（${res.status}），请重试。`);
+  return res.json();
+}
+
+export function getWorkbenchURL() {
+  return OFFLINE ? `${OFFLINE_DATA}/learning-workbench.zip` : `${API_BASE}/api/curriculum/workbench`;
 }

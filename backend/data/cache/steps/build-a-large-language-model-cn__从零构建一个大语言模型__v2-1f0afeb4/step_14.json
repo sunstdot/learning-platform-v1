@@ -1,0 +1,122 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "怎样让新计算保留输入信息，并连接成可重复使用的模块？",
+    "previous": "把第12课的多头注意力与第13课的归一化、前馈网络接在一起。",
+    "outcome": "能沿两条残差支路读懂一个 block，核对相加时形状匹配。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_059",
+        "title": "4.4 添加快捷连接",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_060",
+        "title": "Listing 4.5 A neural network to illustrate shortcut connections",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_061",
+        "title": "4.5 在 Transformer 模块中连接注意力层与线性层",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_062",
+        "title": "Listing 4.6 The transformer block component of GPT",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "残差连接",
+        "explanation": "把一个变换的输出与该变换之前保留的输入逐元素相加。",
+        "analogy": "",
+        "first_step": "step_14"
+      },
+      {
+        "name": "Transformer block",
+        "explanation": "由因果多头注意力、前馈网络、归一化和残差连接组成的可重复模块。",
+        "analogy": "",
+        "first_step": "step_14"
+      },
+      {
+        "name": "Dropout",
+        "explanation": "训练时随机置零部分激活并按比例缩放，其评估模式通常关闭该随机行为。",
+        "analogy": "",
+        "first_step": "step_14"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "层归一化",
+        "from_step": "step_13",
+        "reminder": "对每个位置的特征维计算均值和方差并标准化，再应用可学习缩放与偏移。"
+      },
+      {
+        "name": "前馈网络",
+        "from_step": "step_13",
+        "reminder": "对每个位置分别应用相同的线性变换、非线性激活和线性变换。"
+      },
+      {
+        "name": "多头注意力",
+        "from_step": "step_12",
+        "reminder": "将投影特征拆为多个头，各自计算注意力后拼接并投影回统一维度。"
+      },
+      {
+        "name": "梯度",
+        "from_step": "step_4",
+        "reminder": "输出对参数的局部变化率，用于判断小幅调整的影响。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 14",
+      "file": "run.py",
+      "focus": "沿两次残差相加追踪同一个张量"
+    },
+    "sessions": [
+      {
+        "title": "残差相加保留原输入",
+        "minutes": 15,
+        "explanation": "第13课的变换能够改变特征，但我们还可以把变换前的输入直接加回来，形成 `x + F(x)`，这就是残差连接。它提供一条直接传递信息和梯度的路径，不等于强制新分支必须学得很小。如果 F(x) 恰好全为零，输出就等于 x；这个极端情况适合检查你是否理解“相加”。真正的 block 中先保存输入，计算归一化后的注意力结果，再与保存值相加。然后在新的结果上重复一次“归一化、前馈、残差相加”，两次保存的是不同阶段的输入。",
+        "code": "import torch\nx = torch.tensor([[1., 2., 3.]])\nbranch = torch.zeros_like(x)\nprint(x + branch)\nprint(torch.equal(x + branch, x))",
+        "expected": "零分支下输出等于原输入；残差连接没有增加特征维度。",
+        "check": {
+          "question": "如果残差分支输出全为零，x + F(x) 等于什么？",
+          "options": [
+            "全零张量",
+            "原来的 x",
+            "x 的梯度"
+          ],
+          "answer": 1,
+          "explanation": "残差是逐元素相加，零分支不改变直达路径中的原输入。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "把组件接成一个可重复模块",
+        "minutes": 15,
+        "explanation": "共同工程现在把已学组件连接成 **Transformer block**。先归一化，再因果多头注意力，再残差相加；随后归一化、前馈网络和第二次残差相加，整体形状保持 `[B,T,D]`。原书还使用 Dropout 在训练时随机丢弃部分激活，本课只需知道它会令训练模式的重复输出不同。比较因果性或保存恢复时要使用一致的评估模式。`model.eval()` 切换模块行为，`no_grad()` 禁止梯度记录，二者解决不同问题，不能互相替代。运行入口时先跟踪形状，再观察模块顺序。",
+        "code": "from run import run_lesson\nprint(run_lesson(14))",
+        "expected": "block 输入与输出形状一致；能定位两次注意力/前馈后的残差相加。",
+        "check": {
+          "question": "需要关闭 Dropout 的随机行为，应使用什么？",
+          "options": [
+            "仅打印参数",
+            "仅创建更长输入",
+            "将模型切到 eval 模式"
+          ],
+          "answer": 2,
+          "explanation": "eval 会切换 Dropout 等模块的行为；no_grad 只控制自动微分是否记录。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "pipeline",
+      "title": "沿两次残差相加追踪同一个张量"
+    },
+    "reflection": "选一条残差支路，写清保存的输入是哪一个、相加发生在哪里。",
+    "next_preview": "下一课堆叠 block，再接回词汇表输出，得到完整 GPT。"
+  },
+  "aiCache": {}
+}

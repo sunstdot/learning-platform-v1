@@ -1,0 +1,127 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "保留原参数时，怎样仍让模型适应新任务？",
+    "previous": "接续第21课的冻结参数，复用第3课矩阵乘法与第17课优化器。",
+    "outcome": "能解释低秩增量、比较可训练参数量，并验证冻结主体与适配器更新。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_241",
+        "title": "E.1 LoRA 简介",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_249",
+        "title": "Listing E.5 Implementing a LoRA layer",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_250",
+        "title": "Listing E.6 A LinearWithLora layer to replace Linear layers",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_251",
+        "title": "Listing E.7 Finetuning a model with LoRA layers",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "LoRA",
+        "explanation": "在冻结的线性变换旁加入可训练的低秩增量，用少量参数表示任务适配。",
+        "analogy": "",
+        "first_step": "step_25"
+      },
+      {
+        "name": "低秩增量",
+        "explanation": "用两个较小矩阵的乘积构成权重增量，中间维度 r 控制其秩上限。",
+        "analogy": "",
+        "first_step": "step_25"
+      },
+      {
+        "name": "适配器",
+        "explanation": "随任务训练的附加参数，需要与相容的基础模型和配置配合使用。",
+        "analogy": "",
+        "first_step": "step_25"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "冻结参数",
+        "from_step": "step_21",
+        "reminder": "使指定参数不参与梯度更新，保留其当前数值。"
+      },
+      {
+        "name": "矩阵乘法",
+        "from_step": "step_3",
+        "reminder": "将形状 (...,m,k) 与 (...,k,n) 的矩阵组合为 (...,m,n) 的运算。"
+      },
+      {
+        "name": "参数",
+        "from_step": "step_1",
+        "reminder": "模型中会通过训练调整的数值。"
+      },
+      {
+        "name": "优化器",
+        "from_step": "step_17",
+        "reminder": "根据梯度及其维护的状态更新模型参数的组件。"
+      },
+      {
+        "name": "预训练权重",
+        "from_step": "step_19",
+        "reminder": "经过大规模预训练获得的一组参数，需要与对应架构和分词器兼容。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 25",
+      "file": "run.py",
+      "focus": "固定原矩阵，观察低秩分支与可训练参数数量"
+    },
+    "sessions": [
+      {
+        "title": "用两个小矩阵表达增量",
+        "minutes": 15,
+        "explanation": "第21课已经区分冻结主体与训练新参数。LoRA 进一步在已有线性变换旁加入低秩分支：原权重保持不动，只训练两个较小矩阵，让它们的乘积提供输出增量。若原矩阵大小为 m×n，附加参数约为 r(m+n)，其中 r 是中间维度；只有相对足够小时，才明显少于 mn。下面比较一个确定尺寸，不据此声称所有 rank 都省参数。初始化时常让其中一个矩阵为零，使附加分支初始不改变输出；另一个矩阵保持非零初始化，方便随后梯度开始学习。",
+        "code": "m, n = 32, 32\nfor rank in [2, 8, 32]:\n    full = m * n\n    added = rank * (m + n)\n    print('rank:', rank, 'full:', full, 'adapter:', added)",
+        "expected": "完整矩阵1024个参数；rank为2、8、32时附加参数分别128、512、2048。",
+        "check": {
+          "question": "rank=32 在本例是否仍比训练完整32×32矩阵参数少？",
+          "options": [
+            "是，LoRA 永远更少",
+            "无法计算",
+            "不是，附加参数反而更多"
+          ],
+          "answer": 2,
+          "explanation": "参数优势取决于低秩维度相对于原矩阵大小；方法名称本身不保证节省。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "检查到底谁在更新",
+        "minutes": 20,
+        "explanation": "工作台会冻结小模型的原参数，增加 LoRA 分支并执行真实的小步训练。核对两项结果：基础参数保持不变，至少一些可训练适配器参数发生变化。由于一个矩阵初始为零，第一次反传时另一个矩阵的梯度可能为零，不应要求每个适配器数值第一步都改变。原书附录E在有预训练基础的模型上做任务微调，而本课仍是 CPU 微型演示；LoRA 无法凭几条样本为随机模型补上大规模语言知识。保存适配器时还必须记录它对应的基础模型及注入位置，单独文件并不构成完整可用模型。",
+        "code": "from run import run_lesson\nprint(run_lesson(25))",
+        "expected": "真实训练显示冻结主体没有变化，适配器存在非零变化；报告可训练参数量。",
+        "check": {
+          "question": "适配器训练成功后，能随意配任意基础模型吗？",
+          "options": [
+            "不能，需匹配基础权重、结构和注入位置",
+            "能，因为只有少量参数",
+            "能，只要文件名相同"
+          ],
+          "answer": 0,
+          "explanation": "适配器学习的是相对特定基础模型的增量，兼容性和来源必须一起保存。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "lora",
+      "title": "固定原矩阵，观察低秩分支与可训练参数数量"
+    },
+    "reflection": "记录 rank、可训练参数数及主体/适配器各自是否变化。",
+    "next_preview": "最后一课回到核心流程，把数据、模型、训练与恢复串成一次可复现运行。"
+  },
+  "aiCache": {}
+}

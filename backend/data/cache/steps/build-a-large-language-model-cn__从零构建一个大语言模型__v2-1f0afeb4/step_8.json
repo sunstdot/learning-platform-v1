@@ -1,0 +1,111 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "模型怎样同时表示“是什么”和“在哪里”？",
+    "previous": "延续第7课的 [B,T] 编号批次，使用第3课的浮点张量。",
+    "outcome": "能追踪编号查表到 [B,T,D] 特征的变化，并解释位置嵌入的作用。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_013",
+        "title": "2.1 理解词嵌入",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      },
+      {
+        "chunk_id": "chunk_024",
+        "title": "2.7 构建词嵌入层",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      },
+      {
+        "chunk_id": "chunk_025",
+        "title": "2.8 位置编码",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "词元嵌入",
+        "explanation": "按词元编号查询一个可训练向量，形成连续特征表示。",
+        "analogy": "像按编号取出一张特征卡，卡上的数值随后会在训练中改变。",
+        "first_step": "step_8"
+      },
+      {
+        "name": "位置嵌入",
+        "explanation": "为不同位置提供可训练向量，与词元嵌入相加以加入位置信息。",
+        "analogy": "",
+        "first_step": "step_8"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "词元编号",
+        "from_step": "step_5",
+        "reminder": "词汇表中标识一个词元的整数索引，本身不表示语义大小。"
+      },
+      {
+        "name": "形状",
+        "from_step": "step_3",
+        "reminder": "张量各个维度的长度；课程常用 B、T、D 表示批次、位置、特征数。"
+      },
+      {
+        "name": "参数",
+        "from_step": "step_1",
+        "reminder": "模型中会通过训练调整的数值。"
+      },
+      {
+        "name": "矩阵乘法",
+        "from_step": "step_3",
+        "reminder": "将形状 (...,m,k) 与 (...,k,n) 的矩阵组合为 (...,m,n) 的运算。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 8",
+      "file": "run.py",
+      "focus": "同一个词元出现在不同位置时的向量变化"
+    },
+    "sessions": [
+      {
+        "title": "整数先查表成为向量",
+        "minutes": 15,
+        "explanation": "词元编号只是索引，不能直接当作语义分数相乘。**词元嵌入**是一张可训练的浮点表：每行对应一个编号，每行有 D 个数。可以把首次查表理解为按号取特征卡，但表中初始数值通常随机，并不天然标注“颜色”“情绪”等人类可读属性。输入有 B 条、每条 T 个编号，查表后形状是 `[B,T,D]`。相同编号在不同位置查到相同一行。下面故意让编号1重复出现，先比较这两个结果；以后训练会修改嵌入表，而不是修改输入的整数编号。",
+        "code": "import torch\ntorch.manual_seed(3)\nlookup = torch.nn.Embedding(6, 4)\nids = torch.tensor([[1, 2, 1]])\nx = lookup(ids)\nprint(x.shape)\nprint(torch.equal(x[0, 0], x[0, 2]))",
+        "expected": "输出形状 [1,3,4]，重复编号的词元向量相等。",
+        "check": {
+          "question": "嵌入层的6和4分别表示什么？",
+          "options": [
+            "6层网络和4个训练轮次",
+            "6个位置和4条文本",
+            "6个词元条目和每个词元4个特征"
+          ],
+          "answer": 2,
+          "explanation": "Embedding 的两项大小是词汇表行数和每行特征维度；它们不是批次数或层数。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "给同一个词元加入位置",
+        "minutes": 15,
+        "explanation": "上一段的查表并不区分编号1出现在开头还是结尾。我们再建立一张按位置索引的嵌入表，把位置向量加到对应的词元向量上，仍然保持 `[B,T,D]` 形状。这样相同词元在不同位置可以得到不同表示。这里使用的是可学习的绝对位置嵌入，和原书的 GPT 实现一致；它的表长也限制了能够索引的位置范围。不要把“加了位置”理解为模型已经掌握句法，模型仍需通过训练学习怎样使用这些数值。运行共同入口，沿着同一个窗口核对相加前后的形状和重复词元。",
+        "code": "from run import run_lesson\nprint(run_lesson(8))",
+        "expected": "词元嵌入与位置嵌入相加后，特征维度保持不变；不同位置可产生不同表示。",
+        "check": {
+          "question": "将两个 [B,T,D] 张量逐元素相加，结果形状是什么？",
+          "options": [
+            "[B,T,2D]",
+            "[B,T,D]",
+            "[2B,T,D]"
+          ],
+          "answer": 1,
+          "explanation": "相加保持各维长度；只有沿某个维度拼接才会增加那一维长度。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "embedding",
+      "title": "同一个词元出现在不同位置时的向量变化"
+    },
+    "reflection": "记录从 [B,T] 到 [B,T,D] 新增的维度是什么，而不是只抄形状。",
+    "next_preview": "下一课让一个位置的表示参考其他位置，开始计算注意力。"
+  },
+  "aiCache": {}
+}

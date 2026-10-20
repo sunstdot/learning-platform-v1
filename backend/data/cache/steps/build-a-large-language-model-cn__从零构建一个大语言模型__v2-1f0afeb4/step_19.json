@@ -1,0 +1,116 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "关闭程序后怎样恢复模型，又与下载 GPT-2 有何区别？",
+    "previous": "复用第17课的参数和第18课的生成，检查恢复前后的同一个输入。",
+    "outcome": "能验证保存/恢复的一致性，并解释微型检查点与 GPT-2 预训练权重的边界。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_085",
+        "title": "5.4 在 PyTorch 中加载和保存模型权重",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_086",
+        "title": "5.5 从 OpenAI 加载预训练权重",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_090",
+        "title": "Listing 5.5 Loading OpenAI weights into our GPT model code",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "检查点",
+        "explanation": "保存模型参数及必要配置的文件；若要继续训练，还通常保存优化器与训练进度等状态。",
+        "analogy": "",
+        "first_step": "step_19"
+      },
+      {
+        "name": "预训练权重",
+        "explanation": "经过大规模预训练获得的一组参数，需要与对应架构和分词器兼容。",
+        "analogy": "",
+        "first_step": "step_19"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "参数",
+        "from_step": "step_1",
+        "reminder": "模型中会通过训练调整的数值。"
+      },
+      {
+        "name": "GPT 前向计算",
+        "from_step": "step_15",
+        "reminder": "将编号经词元/位置嵌入、多个因果 Transformer block、最终归一化和输出投影得到分数。"
+      },
+      {
+        "name": "分词器",
+        "from_step": "step_5",
+        "reminder": "按固定规则在文本与词元编号之间转换的组件。"
+      },
+      {
+        "name": "预训练",
+        "from_step": "step_1",
+        "reminder": "在大量文本的下一词元预测任务上学习参数。"
+      },
+      {
+        "name": "Dropout",
+        "from_step": "step_14",
+        "reminder": "训练时随机置零部分激活并按比例缩放，其评估模式通常关闭该随机行为。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 19",
+      "file": "run.py",
+      "focus": "保存 → 新建兼容模型 → 恢复 → 比较 logits"
+    },
+    "sessions": [
+      {
+        "title": "先证明恢复了同一组参数",
+        "minutes": 15,
+        "explanation": "保存模型主要保存各层参数；重新运行时，需要用兼容配置建立模型，再把参数装回对应位置。工作台将保存当前微型模型并重新加载，用相同输入比较 logits，差异应为零或处于浮点容差内。比较前要切到一致的评估模式，避免第14课的 Dropout 随机性影响结论。模型文件并不天然包含分词规则，所以工程也要保留词汇表和配置。如果要精确继续训练，通常还需要优化器、步数以及随机状态等信息；仅验证推理输出一致，不等于已经验证完整训练断点恢复。",
+        "code": "from run import run_lesson\nprint(run_lesson(19))",
+        "expected": "生成本地检查点，加载后的同输入 logits 与保存前一致；输出明确标记这是教学模型。",
+        "check": {
+          "question": "只保存参数而丢失词汇表，可能出现什么问题？",
+          "options": [
+            "文件会自动补出原词表",
+            "相同 ID 被解释成不同词元",
+            "模型自动学成 GPT-2"
+          ],
+          "answer": 1,
+          "explanation": "参数中的嵌入行与固定编号语义绑定，错误词汇表即使尺寸匹配也会破坏文本解释。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "原书权重不是玩具模型的别名",
+        "minutes": 15,
+        "explanation": "原书第5.5节另行加载公开的 GPT-2 预训练权重，这是从大规模训练获得的参数；我们刚保存的是本地少量数据训练的教学模型。两者即使都采用 GPT 风格模块，层数、维度、词汇表和参数来源也不同，不能互相改名后直接加载。下面用两个同类线性层演示尺寸不兼容时会报错，帮助理解检查的必要性。实际走原书路线还需要对应的 GPT-2 分词器、配置、权重下载与足够资源。本课默认不下载这些文件，也不把一次保存成功称为获得了原书模型的能力。",
+        "code": "import torch\nsource = torch.nn.Linear(3, 4)\ntarget = torch.nn.Linear(3, 5)\ntry:\n    target.load_state_dict(source.state_dict())\nexcept RuntimeError as error:\n    print('shape mismatch:', 'size mismatch' in str(error))",
+        "expected": "打印 shape mismatch: True，输出维度不同使权重无法直接装入。",
+        "check": {
+          "question": "从本地微型模型切换到 GPT-2 预训练权重时，应先核对什么？",
+          "options": [
+            "文件名是否足够长",
+            "训练日志是否打印了完成",
+            "架构配置、词汇表和参数映射是否兼容"
+          ],
+          "answer": 2,
+          "explanation": "权重的形状和含义都依赖模型配置与分词器；文件名不构成兼容性证据。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "pipeline",
+      "title": "保存 → 新建兼容模型 → 恢复 → 比较 logits"
+    },
+    "reflection": "写清你保存的是哪种模型、哪个词表和配置，而不只记文件名。",
+    "next_preview": "下一课保留这套模型，学习从形状、目标和因果性定位问题。"
+  },
+  "aiCache": {}
+}

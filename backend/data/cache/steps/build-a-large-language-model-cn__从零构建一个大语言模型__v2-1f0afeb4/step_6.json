@@ -1,0 +1,96 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "没见过的词怎样仍然被编码？",
+    "previous": "沿用第1课的词元与第5课的词汇表、编码/解码关系。",
+    "outcome": "能解释 BPE 的合并思想，以及更换分词器为何影响后续模型。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_020",
+        "title": "2.5 字节对编码（Byte pair encoding）",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "字节对编码",
+        "explanation": "BPE：从细粒度单位出发，按学习到的相邻组合规则合并词元的分词方法。",
+        "analogy": "",
+        "first_step": "step_6"
+      },
+      {
+        "name": "字节级编码",
+        "explanation": "将文本的 UTF-8 字节作为可表示的基础单位，再还原为文本。",
+        "analogy": "",
+        "first_step": "step_6"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "分词器",
+        "from_step": "step_5",
+        "reminder": "按固定规则在文本与词元编号之间转换的组件。"
+      },
+      {
+        "name": "词汇表",
+        "from_step": "step_5",
+        "reminder": "词元与编号的对应集合。"
+      },
+      {
+        "name": "词元编号",
+        "from_step": "step_5",
+        "reminder": "词汇表中标识一个词元的整数索引，本身不表示语义大小。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 6",
+      "file": "run.py",
+      "focus": "字符、字节与合并后的词元数量"
+    },
+    "sessions": [
+      {
+        "title": "从细单位组合到常见片段",
+        "minutes": 15,
+        "explanation": "第5课的固定整词表遇到新词会丢失拼写。BPE 采用另一条路线：先允许较细的单位，再按训练得到的合并规则把常见相邻组合并起来。字节级 BPE 能退回字节表示，所以陌生词通常会拆成多个词元，而不是一个未知标记。词元数因此既不等于字数，也不等于按空格数出的词数。本课入口演示真实的字符级合并规则，书中则使用 GPT-2 的字节级 BPE；二者不能宣称产生相同 ID。共同模型仍沿用固定字符词表，避免实验中途改变编号含义。先观察合并前后的单位，再检查解码是否还原文本。",
+        "code": "from run import run_lesson\nprint(run_lesson(6))",
+        "expected": "工作台展示字符级 BPE 合并前后的序列及解码往返；它不是原书 GPT-2 的分词器。",
+        "check": {
+          "question": "一个新造词被拆成几个小词元，说明了什么？",
+          "options": [
+            "分词失败，必须删掉该词",
+            "分词器可用已有细粒度单位表示它",
+            "模型已经理解这个词的意思"
+          ],
+          "answer": 1,
+          "explanation": "能够编码只说明文本有数值表示；它并不证明模型已经理解新词。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "验证可逆性，不混用编号",
+        "minutes": 15,
+        "explanation": "下面用 UTF-8 字节做一个可以独立运行的最小对照。“猫”是一个汉字，却占多个字节；把完整字节序列按原编码解码，仍能还原文本。这里没有学习 BPE 合并规则，所以它是字节编码实验，不是完整 BPE 实现。之后词元编号用于查嵌入表，编号范围和表的行数必须匹配；如果直接换成 GPT-2 分词器，却继续用旧模型的小词汇表，就可能越界。即使没有越界，ID 的含义变化也会使模型输入错位，因此分词器应和模型配置一起保存。",
+        "code": "text = '猫 reads'\nencoded = list(text.encode('utf-8'))\nprint('characters:', len(text), 'bytes:', len(encoded))\nprint(encoded)\nprint(bytes(encoded).decode('utf-8') == text)",
+        "expected": "字符数7、字节数9，完整往返检查为 True。",
+        "check": {
+          "question": "换分词器后，即使所有 ID 没有越界，也一定能直接用原模型吗？",
+          "options": [
+            "可以，整数都一样",
+            "可以，只要文本够短",
+            "不一定，相同编号可能已代表不同词元"
+          ],
+          "answer": 2,
+          "explanation": "模型嵌入依赖 ID 的固定含义；词汇表大小相同也不能保证编码语义兼容。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "tokens",
+      "title": "字符、字节与合并后的词元数量"
+    },
+    "reflection": "记录同一句文本的字符数和字节数；解释它们为什么可能不同。",
+    "next_preview": "下一课回到共同模型的固定字符词表，只把连续编号切成输入和正确后续。"
+  },
+  "aiCache": {}
+}

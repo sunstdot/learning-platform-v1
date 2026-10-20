@@ -15,6 +15,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BACKEND_DATA = path.resolve(__dirname, "../../backend/data");
@@ -99,6 +100,11 @@ function main() {
 
   fs.writeFileSync(path.join(OUT_DIR, "cache.json"), JSON.stringify(cache));
   fs.writeFileSync(path.join(OUT_DIR, "books.json"), JSON.stringify(books));
+  if (Object.values(cache.plans).some((plan) => plan?.contentVersion === 3)) {
+    execFileSync(process.env.PYTHON || "python3", [
+      path.resolve(__dirname, "../../backend/scripts/export_learning_assets.py"), OUT_DIR,
+    ], { stdio: "inherit" });
+  }
 
   const planCount = Object.keys(cache.plans).length;
   const stepCount = Object.values(cache.plans).reduce(

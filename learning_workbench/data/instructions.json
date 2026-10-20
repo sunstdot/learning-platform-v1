@@ -1,0 +1,6 @@
+[
+  {"instruction":"你好。","response":"你好！"},
+  {"instruction":"1+1等于几？","response":"2。"},
+  {"instruction":"天空是什么颜色？","response":"蓝色。"},
+  {"instruction":"我们学什么？","response":"语言模型。"}
+]

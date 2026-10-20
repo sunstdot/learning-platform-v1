@@ -1,0 +1,134 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "损失怎样驱动刚刚组装的模型学习？",
+    "previous": "直接调用第15课的 GPT 和第16课的损失，复用第4课的反向传播。",
+    "outcome": "能按清梯度、前向、损失、反向、更新的顺序解释训练，并观察真实参数变化。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_078",
+        "title": "5.2 训练 LLM",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_079",
+        "title": "Listing 5.3 The main function for pretraining LLMs",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_182",
+        "title": "Listing A.9 Neural network training in PyTorch",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "优化器",
+        "explanation": "根据梯度及其维护的状态更新模型参数的组件。",
+        "analogy": "",
+        "first_step": "step_17"
+      },
+      {
+        "name": "学习率",
+        "explanation": "控制优化器每次参数更新尺度的设置。",
+        "analogy": "",
+        "first_step": "step_17"
+      },
+      {
+        "name": "训练循环",
+        "explanation": "反复读取批次、计算损失、求梯度并更新参数的流程。",
+        "analogy": "",
+        "first_step": "step_17"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "GPT 前向计算",
+        "from_step": "step_15",
+        "reminder": "将编号经词元/位置嵌入、多个因果 Transformer block、最终归一化和输出投影得到分数。"
+      },
+      {
+        "name": "交叉熵损失",
+        "from_step": "step_16",
+        "reminder": "以正确目标的负对数概率衡量预测误差，再对有效位置求平均。"
+      },
+      {
+        "name": "反向传播",
+        "from_step": "step_4",
+        "reminder": "从结果向依赖它的参数逐层传递梯度的计算过程。"
+      },
+      {
+        "name": "训练批次",
+        "from_step": "step_7",
+        "reminder": "一次前向与更新中一起处理的若干训练样本。"
+      },
+      {
+        "name": "验证集",
+        "from_step": "step_16",
+        "reminder": "不参与参数更新、用于观察模型对未用于训练的数据表现的数据集合。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 17",
+      "file": "run.py",
+      "focus": "比较更新前后参数与训练/验证损失"
+    },
+    "sessions": [
+      {
+        "title": "把已经学会的五步接起来",
+        "minutes": 20,
+        "explanation": "本课不再构建新模型，而直接使用第15课的实现和第16课的交叉熵。每个批次先清掉上次梯度，再做前向计算、求损失、调用 backward，最后由优化器更新参数。PyTorch 默认累加梯度，所以缺少清理会改变更新依据。下面用一个标量把相同顺序缩小到容易观察的范围；共同模型的训练也遵循这个顺序，只是参数更多、损失来自文本目标。学习率控制更新尺度，先使用工程默认值完成可解释的一次运行，不需要同时加入附录中的其他训练技巧。",
+        "code": "import torch\nw = torch.nn.Parameter(torch.tensor(1.0))\noptimizer = torch.optim.SGD([w], lr=0.1)\noptimizer.zero_grad()\nloss = (w - 3) ** 2\nloss.backward()\noptimizer.step()\nprint(w.item())",
+        "expected": "一次更新后 w 约为1.4；更新发生在 optimizer.step()。",
+        "check": {
+          "question": "如果每批次都 backward，却从不 optimizer.step，会怎样？",
+          "options": [
+            "参数根据梯度自动更新",
+            "只能得到或累加梯度，参数不会因此更新",
+            "词汇表会自动扩大"
+          ],
+          "answer": 1,
+          "explanation": "backward 负责梯度；优化器 step 才执行这里的参数更新。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "在共同模型上找学习证据",
+        "minutes": 20,
+        "explanation": "运行本课入口会让同一个小型 GPT 在本地原创文本上执行少量 CPU 训练步。先比较更新前后的参数，确认有实际变化，再查看训练与验证损失是否为有限值。小数据、短训练的曲线可能波动，单个批次也不保证每一步都下降；本课不规定必须达到某个 loss，更不要求生成流畅语言。把训练日志与第16课的数据角色对应起来：验证阶段观察表现，不做参数更新。只有当输入、目标、梯度和参数变化都能解释时，训练结果才为后续判断提供可信基础。",
+        "code": "from run import run_lesson\nprint(run_lesson(17))",
+        "expected": "输出来自本次实际运行的训练/验证损失与参数变化；应能确认参数确实更新。",
+        "check": {
+          "question": "哪项证据最直接说明这次运行执行了参数更新？",
+          "options": [
+            "更新前后某个可训练参数数值不同",
+            "终端打印了“开始训练”",
+            "模型仍能输出形状正确的 logits"
+          ],
+          "answer": 0,
+          "explanation": "参数数值的非零差异直接检查了更新行为；日志文字和输出形状不能代替这个证据。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "training",
+      "title": "比较更新前后参数与训练/验证损失"
+    },
+    "reflection": "记下本次训练步数、训练/验证损失及一个参数变化证据。",
+    "next_preview": "下一课保持参数不变，只调整从预测分数选择词元的方法。"
+  },
+  "aiCache": {
+    "learning": {
+      "sessionIndex": 1,
+      "completedSessions": [
+        "s1"
+      ],
+      "answers": {
+        "s1": 0
+      },
+      "note": "",
+      "updatedAt": "2026-10-08T06:51:20.552Z"
+    }
+  }
+}

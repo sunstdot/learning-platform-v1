@@ -1,0 +1,113 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "怎样知道一个参数应该朝哪个方向调整？",
+    "previous": "复用第3课的浮点张量和第1课的参数，不训练完整模型。",
+    "outcome": "能读取简单函数的梯度，并区分求梯度与更新参数。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_169",
+        "title": "A.3 将模型视为计算图",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      },
+      {
+        "chunk_id": "chunk_171",
+        "title": "A.4 轻松实现自动微分",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      },
+      {
+        "chunk_id": "chunk_173",
+        "title": "Listing A.3 Computing gradients via autograd",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "计算图",
+        "explanation": "记录输入经过哪些运算得到输出的依赖关系。",
+        "analogy": "",
+        "first_step": "step_4"
+      },
+      {
+        "name": "梯度",
+        "explanation": "输出对参数的局部变化率，用于判断小幅调整的影响。",
+        "analogy": "像当前位置的坡度，描述附近变化，不保证一步到达最低处。",
+        "first_step": "step_4"
+      },
+      {
+        "name": "自动微分",
+        "explanation": "PyTorch 沿计算图自动计算梯度的机制。",
+        "analogy": "",
+        "first_step": "step_4"
+      },
+      {
+        "name": "反向传播",
+        "explanation": "从结果向依赖它的参数逐层传递梯度的计算过程。",
+        "analogy": "",
+        "first_step": "step_4"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "张量",
+        "from_step": "step_3",
+        "reminder": "带有形状和数据类型的多维数值数组。"
+      },
+      {
+        "name": "参数",
+        "from_step": "step_1",
+        "reminder": "模型中会通过训练调整的数值。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 4",
+      "file": "run.py",
+      "focus": "数值 → 误差 → 梯度；区分计算和更新"
+    },
+    "sessions": [
+      {
+        "title": "用一个数字观察梯度",
+        "minutes": 15,
+        "explanation": "设参数 w 当前为1，我们希望它接近3，用 `(w-3)²` 衡量偏差。这个式子的**梯度**在 w=1 时是-4，表示在当前位置把 w 稍微增大，偏差会变小。可以短暂借用坡度理解方向，但接下来直接使用“梯度”这个术语。`requires_grad=True` 告诉 PyTorch 记录计算依赖，`backward()` 沿计算图求出梯度，结果存在 `w.grad`。运行后分别看 w 和它的梯度：前者仍然是1。求出调整依据和真正调整参数，是接连发生的两个动作。这里的参数必须使用浮点类型，先从单个数看清依赖关系，再推广到向量。",
+        "code": "import torch\nw = torch.tensor(1.0, requires_grad=True)\nerror = (w - 3) ** 2\nerror.backward()\nprint('parameter:', w.item())\nprint('gradient:', w.grad.item())",
+        "expected": "参数仍是1，梯度是-4，偏差是4。",
+        "check": {
+          "question": "只执行 backward() 后，w 会变成多少？",
+          "options": [
+            "3",
+            "-4",
+            "1"
+          ],
+          "answer": 2,
+          "explanation": "backward 计算并保存梯度；参数更新要由后续代码或优化器完成。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "按梯度做一次小调整",
+        "minutes": 15,
+        "explanation": "延续上一段的同一个式子，试着把参数减去“0.1乘梯度”。梯度为负数，所以这一步会把 w 从1增大到1.4，偏差随之从4变为2.56。这是一次明确的参数更新，暂时不需要完整训练循环。我们在 `no_grad()` 中修改参数，表示这次修改本身不建立求导图。步长过大可能越过合适位置，因此一次下降不能证明任何步长都有效。第17课会把这个过程放入共同模型；到那时我们复用这里的计算顺序，不再换一个比喻重新解释。",
+        "code": "import torch\nw = torch.tensor(1.0, requires_grad=True)\n((w - 3) ** 2).backward()\nwith torch.no_grad():\n    w -= 0.1 * w.grad\nprint(w.item(), ((w - 3) ** 2).item())",
+        "expected": "w 约为1.4，新偏差约为2.56，小于更新前的4。",
+        "check": {
+          "question": "当梯度为 -4 时，执行 w -= 0.1 * w.grad 会怎样？",
+          "options": [
+            "把 w 增大0.4",
+            "把 w 减小0.4",
+            "把梯度永久清零"
+          ],
+          "answer": 0,
+          "explanation": "减去负数会增大参数；这段代码更新了 w，但没有清除已存储的梯度。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "training",
+      "title": "数值 → 误差 → 梯度；区分计算和更新"
+    },
+    "reflection": "记录“求梯度”和“更新参数”分别在哪一行发生。",
+    "next_preview": "下一课回到文本，把文字变成模型能接收的整数。"
+  },
+  "aiCache": {}
+}

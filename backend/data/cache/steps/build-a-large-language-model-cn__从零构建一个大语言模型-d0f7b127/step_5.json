@@ -122,7 +122,7 @@
       {
         "order": 7,
         "action": "实现 SimpleTokenizerV1 类",
-        "detail": "按照 Listing 2.3 编写类：`__init__` 接收 vocab 并存储 `self.str_to_int` 和 `self.int_to_str`；`encode` 使用 re.split 分词，再映射为 ID 列表；`decode` 将 ID 列表映射为 token 并用空格连接。注意 `re.split` 模式与前面一致。",
+        "detail": "按照 Listing 2.3 编写类：`__init__` 接收 vocab 并存储 `self.str_to_int` 和 `self.int_to_str`；`encode` 使用 re.split 分词，再映射为 ID 列表；`decode` 将 ID 列表映射为 token 并用空格连接，再按 Listing 2.3 用 `re.sub` 去掉标点前多余空格。简单规则不保留所有原始空白格式。注意 `re.split` 模式与前面一致。",
         "related_knowledge": [
           "k3"
         ]
@@ -130,7 +130,7 @@
       {
         "order": 8,
         "action": "测试 V1 编解码",
-        "detail": "实例化 `tokenizer = SimpleTokenizerV1(vocab)`。选择一句已知文本 `text = \"It's the last he painted, you know,\"`。执行 `ids = tokenizer.encode(text)`，再 `decoded = tokenizer.decode(ids)`。打印 ids 和 decoded，确认 decoded 与原文一致。",
+        "detail": "实例化 `tokenizer = SimpleTokenizerV1(vocab)`。选择一句已知文本 `text = \"It's the last he painted, you know,\"`。执行 `ids = tokenizer.encode(text)`，再 `decoded = tokenizer.decode(ids)`。打印 ids 和 decoded，检查标点空格处理，并断言 `tokenizer.encode(decoded) == ids`。该简化分词器不保证任意输入的原始空白格式逐字符一致。",
         "related_knowledge": [
           "k3"
         ]
@@ -178,7 +178,7 @@
       {
         "order": 14,
         "action": "验证 mixed 场景恒等性失败原因",
-        "detail": "用包含未知词的文本测试，如 `\"Hello, Edis Wharton's story\"`。执行 encode→decode→encode，观察 ids 与 ids2 不相等（因为 `<|unk|>` 已被固化）。理解这是正常行为。",
+        "detail": "保留原小节位置，纠正“混合未知词一定导致 ID 往返失败”的说法。运行：\n```python\ntext = \"Hello, Edis Wharton's story\"\nids = tokenizer_v2.encode(text)\ndecoded = tokenizer_v2.decode(ids)\nids2 = tokenizer_v2.encode(decoded)\nprint('原文:', text)\nprint('解码:', decoded)\nprint('原文是否还原:', decoded == text)\nprint('ID 往返是否相等:', ids == ids2)\n```\n未知词变成 <|unk|> 后，原拼写通常丢失，但本课正则不会拆开 <|unk|>，再次编码会回到同一 ID，因此 ids 与 ids2 可以相等。若 ID 不相等，应检查特殊标记切分、标点处理和两次使用的词表，而不是将失败归因于未知词“被固化”。",
         "related_knowledge": [
           "k5"
         ]
@@ -454,27 +454,857 @@
           "why_needed": "Validates reversibility of the tokenizer and explains the trade-off introduced by special tokens."
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "宏观图中的第一段是“文本→token IDs”。本课实现可检查的简单分词器，先暴露词表和未知词的问题。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_015",
+          "title": "Listing 2.1 Reading in a short story as text sample into Python",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_017",
+          "title": "Listing 2.3 Implementing a simple text tokenizer",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_019",
+          "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "token ID",
+          "first_step": "step_4",
+          "reminder": "它是词表索引，本课实现编号规则，不把编号大小当作语义。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "准备短篇文本文件",
+          "concise": "把短篇文本保存为 UTF-8 文件，并记下真实文件名。此课示例使用 the_verdict.txt，后续书中代码常写 the-verdict.txt；下划线和连字符是不同字符，读取路径必须与磁盘文件一致。用同一份文本构词表，结果才可比较。",
+          "expected": "项目中有一份可读取的文本，文件名与代码路径一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_015",
+              "title": "Listing 2.1 Reading in a short story as text sample into Python",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "文件名的连字符和下划线不同",
+            "nodes": [
+              {
+                "label": "磁盘文件",
+                "detail": "本课保存为 the_verdict.txt"
+              },
+              {
+                "label": "读取路径",
+                "detail": "open 中也写 the_verdict.txt"
+              },
+              {
+                "label": "另一种拼写",
+                "detail": "the-verdict.txt 指向另一个文件名"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "名称必须完全对应"
+              },
+              {
+                "from": 2,
+                "to": 1,
+                "label": "不可混用两种拼写"
+              }
+            ],
+            "takeaway": "先固定真实 UTF-8 文件与路径；同一份语料才能让后面的词表编号可比较。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "读取文件并检查内容",
+          "concise": "with open(...,encoding='utf-8') 负责解码文件字节并在读取后关闭文件。raw_text 是整个字符串，前 100 个字符用于检查文件内容和编码是否正确；这时的字符数不是 token 数，还没有执行分词。",
+          "expected": "能打印非空原文片段，中文或标点没有乱码。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_015",
+              "title": "Listing 2.1 Reading in a short story as text sample into Python",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "文件字节先解码成字符串",
+            "nodes": [
+              {
+                "label": "UTF-8 文件",
+                "detail": "磁盘保存的是编码后的字节"
+              },
+              {
+                "label": "读取为 raw_text",
+                "detail": "open(...,encoding=\"utf-8\") 解码"
+              },
+              {
+                "label": "检查前 100 字符",
+                "detail": "raw_text[:100] 核对正文与乱码"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "按 UTF-8 解码"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "切取字符串前缀"
+              }
+            ],
+            "takeaway": "此时 len(raw_text) 统计字符；token 数要等分词后才产生。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "实现正则分词函数",
+          "concise": "re.split 中的括号保留被匹配的标点，否则分隔符会直接丢失。\\s 匹配空白，随后 strip 和过滤去除空白项。这个规则切分器便于理解，但会丢掉原来的空格数量，不能承诺逐字符还原所有文本。",
+          "expected": "Hello, world! 得到 ['Hello', ',', 'world', '!']。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_015",
+              "title": "Listing 2.1 Reading in a short story as text sample into Python",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "正则括号让标点也进入结果",
+            "nodes": [
+              {
+                "label": "原句",
+                "detail": "示例：Hello, world!"
+              },
+              {
+                "label": "带捕获组 split",
+                "detail": "得到词、逗号、空白、感叹号等项"
+              },
+              {
+                "label": "去空白后",
+                "detail": "[\"Hello\",\",\",\"world\",\"!\"]，标点独立"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "按正则切分"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "strip 并过滤空项"
+              }
+            ],
+            "takeaway": "括号保留匹配到的标点；过滤空白后不再保存原文空格的精确数量。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "对全文进行分词并生成 token 列表",
+          "concise": "将同一个切分函数用于全文，保留重复 token 的出现顺序。len(preprocessed) 是全文 token 总数，和后面词表中不同 token 的个数不同。先看前 30 项，检查引号、破折号和标点是否按预期独立出现。",
+          "expected": "输出有序 token 列表及其总数，重复词仍保留。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_015",
+              "title": "Listing 2.1 Reading in a short story as text sample into Python",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "token 列表保留重复与先后位置",
+            "nodes": [
+              {
+                "label": "全文示例",
+                "detail": "a b a ."
+              },
+              {
+                "label": "分词列表",
+                "detail": "[a,b,a,.]，共 4 项"
+              },
+              {
+                "label": "不同 token",
+                "detail": "仅 a、b、. 三种，尚未编号"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "沿全文依次切分"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "另行统计不同项"
+              }
+            ],
+            "takeaway": "列表长度是出现次数总和；重复的 a 在全文列表里仍占两个位置。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "构建有序词汇表",
+          "concise": "set 去重后只保留有哪些 token，sorted 赋予稳定顺序。词表大小是不同 token 的数量，并不是全文长度。固定排序让同一语料每次构建出一致的编号；它没有赋予字母靠近的词任何特殊语义关系。",
+          "expected": "vocab_size 等于唯一 token 数，通常小于全文 token 总数。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_016",
+              "title": "2.3 将 tokens 转换为token IDs",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "check": {
+            "question": "全文有 1000 个 token、其中 200 个不同 token，加入特殊 token 前词表有多少项？",
+            "options": [
+              "1000",
+              "200",
+              "1200"
+            ],
+            "answer": 1,
+            "explanation": "全文长度计入重复出现，词表只为每个不同 token 保留一个条目。"
+          },
+          "illustration": {
+            "title": "去重与排序分别改变什么？",
+            "nodes": [
+              {
+                "label": "token 列表",
+                "detail": "[b,a,b,.]，保留原文次序"
+              },
+              {
+                "label": "去重集合",
+                "detail": "只留下 b、a、.，共 3 项"
+              },
+              {
+                "label": "有序词表",
+                "detail": "排序得到 [.,a,b]，顺序稳定"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "set 去掉重复"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "sorted 固定次序"
+              }
+            ],
+            "takeaway": "词表保存不同 token；排序为了稳定编号，不表示词义之间存在远近顺序。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "创建双向映射字典",
+          "concise": "enumerate 把每个 token 分配一个唯一整数，反向字典允许从整数查回 token。两张表必须来自同一份词表，满足 idx_to_token[vocab[t]]=t。不要手改其中一张；改变词表顺序后，原先保存的 IDs 也会改变含义。",
+          "expected": "随取一个词表 token，往返字典后仍是原 token。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_016",
+              "title": "2.3 将 tokens 转换为token IDs",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_017",
+              "title": "Listing 2.3 Implementing a simple text tokenizer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "visualization": {
+            "type": "tokens",
+            "title": "同一词表的 token 与 ID 双向映射"
+          },
+          "illustration": {
+            "title": "正反字典必须来自同一份排序",
+            "nodes": [
+              {
+                "label": "词表 [.,a,b]",
+                "detail": "enumerate 分配索引 0、1、2"
+              },
+              {
+                "label": "正向映射",
+                "detail": "vocab：.→0，a→1，b→2"
+              },
+              {
+                "label": "反向映射",
+                "detail": "idx_to_token：0→.，1→a，2→b"
+              },
+              {
+                "label": "往返核对",
+                "detail": "a→1→a"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "建立 token→ID"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "建立 ID→token"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "编码"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "解码"
+              }
+            ],
+            "takeaway": "两张字典互为逆映射；只改其中一张，会让已有 ID 被错误解释。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "实现 SimpleTokenizerV1 类",
+          "concise": "类的职责只有两件：encode 用相同规则切分并查 ID，decode 查回字符串并处理标点前多余空格。复用同一正则很重要，否则构词表与实际编码可能得到不同 token。V1 暂时假定输入里的每个 token 都存在于词表。",
+          "expected": "已知 token 能编码成整数，并从整数查回对应字符串。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_017",
+              "title": "Listing 2.3 Implementing a simple text tokenizer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "detail_override": "按照 Listing 2.3 编写类：`__init__` 接收 vocab 并存储 `self.str_to_int` 和 `self.int_to_str`；`encode` 使用 re.split 分词，再映射为 ID 列表；`decode` 将 ID 列表映射为 token 并用空格连接，再按 Listing 2.3 用 `re.sub` 去掉标点前多余空格。简单规则不保留所有原始空白格式。注意 `re.split` 模式与前面一致。",
+          "illustration": {
+            "title": "V1 用同一套切分规则查双向词表",
+            "nodes": [
+              {
+                "label": "输入文本",
+                "detail": "a b .，假设三项都在词表"
+              },
+              {
+                "label": "encode",
+                "detail": "同一正则切分后查表 → [1,2,0]"
+              },
+              {
+                "label": "decode",
+                "detail": "按 ID 查回 [a,b,.]，再整理标点"
+              },
+              {
+                "label": "还原文本",
+                "detail": "a b.；空白格式可能与原文不同"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "切分并查正向表"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "查反向表"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "拼接字符串"
+              }
+            ],
+            "takeaway": "V1 的前提是每个 token 已收录；编解码共用词表和切分规则。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "测试 V1 编解码",
+          "concise": "先打印切分结果、ID 列表和解码文本，再定位差异。原书 decode 会清理标点前空格；若只做 ' '.join，就会多出空格。即使加入清理，这个简化规则也不保存所有空白形式，因此本步应检查 token/ID 往返，而非任意文本逐字符相等。",
+          "expected": "已知 token 的 ID 往返一致；能解释可能存在的空格格式变化。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_017",
+              "title": "Listing 2.3 Implementing a simple text tokenizer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "detail_override": "实例化 `tokenizer = SimpleTokenizerV1(vocab)`。选择一句已知文本 `text = \"It's the last he painted, you know,\"`。执行 `ids = tokenizer.encode(text)`，再 `decoded = tokenizer.decode(ids)`。打印 ids 和 decoded，检查标点空格处理，并断言 `tokenizer.encode(decoded) == ids`。该简化分词器不保证任意输入的原始空白格式逐字符一致。",
+          "illustration": {
+            "title": "为什么解码文本的空格可能不同？",
+            "nodes": [
+              {
+                "label": "原文",
+                "detail": "a  b.，两个空格"
+              },
+              {
+                "label": "编码 IDs",
+                "detail": "分词为 [a,b,.] → [1,2,0]"
+              },
+              {
+                "label": "直接拼接",
+                "detail": "空格 join 得到 a b ."
+              },
+              {
+                "label": "标点清理后",
+                "detail": "a b.，仍无法恢复原来两个空格"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "空白数量被丢弃"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "查 token 后拼接"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "移除标点前空格"
+              }
+            ],
+            "takeaway": "核对 token 与 ID 的往返即可；简化分词器没有保留原文全部排版信息。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "观察 V1 对未知词报错",
+          "concise": "用未收录的 token 调用 V1，字典查找会抛出 KeyError。这里故意触发错误，是要确认词表覆盖范围的限制；将测试放进 try/except，记录缺失 token 后再继续 V2。新词缺失和文件读取失败是不同问题。",
+          "expected": "捕获到未知 token 的 KeyError，其余已知文本仍能编码。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_017",
+              "title": "Listing 2.3 Implementing a simple text tokenizer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_018",
+              "title": "2.4 添加特殊上下文token",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "未知词在哪里触发 KeyError？",
+            "nodes": [
+              {
+                "label": "固定词表",
+                "detail": "只含 .、a、b 等已收录 token"
+              },
+              {
+                "label": "新输入 token",
+                "detail": "例如 dragon 未收录"
+              },
+              {
+                "label": "V1 字典查找",
+                "detail": "vocab[\"dragon\"] 无对应键"
+              },
+              {
+                "label": "捕获异常",
+                "detail": "记录 KeyError 的缺失 token"
+              }
+            ],
+            "edges": [
+              {
+                "from": 1,
+                "to": 2,
+                "label": "直接查 ID"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "提供已知键"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "触发并捕获错误"
+              }
+            ],
+            "takeaway": "失败发生在词表查找阶段；文本能读到，不代表所有词都能编码。"
+          }
+        },
+        {
+          "order": 10,
+          "action": "扩展词汇表，加入特殊 token",
+          "concise": "本课把两个特殊 token 放在列表开头，因此 <|unk|> 与 <|endoftext|> 的 ID 分别为 0、1；原书追加在词表末尾，编号会不同。编号选择本身不影响含义，但必须重新实例化分词器并保持词表与已编码数据一致。",
+          "expected": "两个特殊 token 有唯一 ID，正反映射匹配新词表。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_018",
+              "title": "2.4 添加特殊上下文token",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_019",
+              "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "把特殊 token 放在开头会重排全部 ID",
+            "nodes": [
+              {
+                "label": "原词表",
+                "detail": "示意 [.,a,b] → IDs 0、1、2"
+              },
+              {
+                "label": "扩展列表",
+                "detail": "[<|unk|>,<|endoftext|>,.,a,b]"
+              },
+              {
+                "label": "新编号",
+                "detail": "unk=0，结束标记=1，a 变成 3"
+              },
+              {
+                "label": "重建分词器",
+                "detail": "正反字典与重新编码的数据一起更新"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "前置两种特殊项"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "重新 enumerate"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "统一使用新映射"
+              }
+            ],
+            "takeaway": "原来 ID=1 指 a，新词表里指结束标记；旧 IDs 不能与新词表混用。"
+          }
+        },
+        {
+          "order": 11,
+          "action": "实现 SimpleTokenizerV2 类",
+          "concise": "V2 在查 ID 前将不在词表中的 token 替换为 <|unk|>，避免 KeyError。代价是多个不同生词会变成相同 ID，原拼写无法恢复。decode 仍按相同词表工作；未知词处理不等于分词器学会了新词。",
+          "expected": "未知 token 编码为约定的 unk ID，不再导致字典查找错误。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_019",
+              "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "多个未知拼写会压成同一个 ID",
+            "nodes": [
+              {
+                "label": "不同生词",
+                "detail": "dragon、unicorn 都不在词表"
+              },
+              {
+                "label": "V2 替换",
+                "detail": "分别替换成 <|unk|>"
+              },
+              {
+                "label": "统一编号",
+                "detail": "本课 <|unk|> 的 ID=0"
+              },
+              {
+                "label": "解码结果",
+                "detail": "只能得到 <|unk|>，无法区分原词"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "先检测词表成员"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "查特殊项 ID"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "查回同一符号"
+              }
+            ],
+            "takeaway": "V2 避免查词失败，但用同一标记替代生词后，原拼写信息已经丢失。"
+          }
+        },
+        {
+          "order": 12,
+          "action": "测试 V2 未知词处理",
+          "concise": "对 Hello, world! 同时查看分词列表和编码结果。只有词表中缺失的部分变成 unk；逗号或感叹号若已收录，就应保留自己的 ID。解码出现 <|unk|> 说明信息在编码阶段已经丢失，并非 decode 出错。",
+          "expected": "输出包含实际未知词对应的 unk ID，已知标点保持独立 ID。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_019",
+              "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "visualization": {
+            "type": "tokens",
+            "title": "未知词替换为 unk 时丢失了什么"
+          },
+          "illustration": {
+            "title": "只替换缺失词，不替换整句话",
+            "nodes": [
+              {
+                "label": "分词结果",
+                "detail": "Hello、逗号、world、!"
+              },
+              {
+                "label": "固定词表条件",
+                "detail": "假设两个词缺失，逗号与 ! 已收录"
+              },
+              {
+                "label": "编码结果",
+                "detail": "[0,逗号ID,0,感叹号ID]"
+              },
+              {
+                "label": "解码可见",
+                "detail": "两个 <|unk|>，标点仍保留"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "逐项检查"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "仅缺失项替换"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "逐个 ID 查回"
+              }
+            ],
+            "takeaway": "出现 unk 要回看哪些 token 缺失；已知标点应继续保留自己的编号。"
+          }
+        },
+        {
+          "order": 13,
+          "action": "测试编解码恒等性",
+          "concise": "这里检查 ids==encode(decode(ids))，验证同一份映射与切分规则配合稳定，不要求恢复原字符串的所有空格。使用只含已知 token 的文本，排除未知词替换造成的原文信息损失，再考虑边界情况。",
+          "expected": "已知文本的 IDs 往返相等。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_017",
+              "title": "Listing 2.3 Implementing a simple text tokenizer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_019",
+              "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "ID 往返稳定不等于原文本完全一致",
+            "nodes": [
+              {
+                "label": "已知输入",
+                "detail": "a  b.，切分项都在当前词表"
+              },
+              {
+                "label": "第一次 IDs",
+                "detail": "例如 [3,4,2]"
+              },
+              {
+                "label": "解码后再编码",
+                "detail": "a b. → [3,4,2]"
+              },
+              {
+                "label": "比较两次 ID",
+                "detail": "ids==ids2 为 True"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "第一次编码"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "解码并重新编码"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "核对相同整数序列"
+              }
+            ],
+            "takeaway": "相同 ID 证明映射稳定；空格数量早已丢失，不影响这个特定检验。"
+          }
+        },
+        {
+          "order": 14,
+          "action": "验证 mixed 场景恒等性失败原因",
+          "concise": "混有未知词时，原字符串通常无法恢复，但 ID 往返仍可能完全相等：unk 解码为 <|unk|>，再次编码还是同一个 ID。不要预先断言 ids!=ids2；同时比较原文、解码文本和两次 ID，区分“丢失拼写”和“编号不稳定”。",
+          "expected": "可观察到 decoded!=text 而 ids==ids2；能解释这两个判断并不矛盾。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_019",
+              "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "check": {
+            "question": "未知词变成 unk 后，哪种结果可能成立？",
+            "options": [
+              "原文不能还原，但 IDs 往返相等",
+              "IDs 往返一定不相等",
+              "解码会自动恢复生词拼写"
+            ],
+            "answer": 0,
+            "explanation": "不同拼写可映射为同一 unk ID。之后稳定地编码这个占位符，仍可得到相同 ID。"
+          },
+          "detail_override": "保留原小节位置，纠正“混合未知词一定导致 ID 往返失败”的说法。运行：\n```python\ntext = \"Hello, Edis Wharton's story\"\nids = tokenizer_v2.encode(text)\ndecoded = tokenizer_v2.decode(ids)\nids2 = tokenizer_v2.encode(decoded)\nprint('原文:', text)\nprint('解码:', decoded)\nprint('原文是否还原:', decoded == text)\nprint('ID 往返是否相等:', ids == ids2)\n```\n未知词变成 <|unk|> 后，原拼写通常丢失，但本课正则不会拆开 <|unk|>，再次编码会回到同一 ID，因此 ids 与 ids2 可以相等。若 ID 不相等，应检查特殊标记切分、标点处理和两次使用的词表，而不是将失败归因于未知词“被固化”。",
+          "illustration": {
+            "title": "混入生词后，拼写丢失但 ID 可稳定",
+            "nodes": [
+              {
+                "label": "原文 token",
+                "detail": "a、dragon；dragon 未收录"
+              },
+              {
+                "label": "第一次编码",
+                "detail": "[a的ID,0]，生词变为 unk"
+              },
+              {
+                "label": "解码 token",
+                "detail": "a、<|unk|>，原词无法恢复"
+              },
+              {
+                "label": "再次编码",
+                "detail": "仍为 [a的ID,0]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "替换未知项"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "查回特殊标记"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "使用相同特殊项"
+              }
+            ],
+            "takeaway": "应分别比较文本与 IDs：文本往返失败，并不必然导致 ID 往返失败。"
+          }
+        },
+        {
+          "order": 15,
+          "action": "整理为 tokenizer.py 模块",
+          "concise": "将类定义放在模块顶层，示例放入 __main__ 分支，其他课程就能导入分词器而不自动执行演示。同时保留构词表的来源和正则规则；只有类文件而没有匹配词表，无法解释之前保存的 ID。",
+          "expected": "tokenizer.py 可直接测试，也可导入 SimpleTokenizerV2 而不额外打印演示。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_017",
+              "title": "Listing 2.3 Implementing a simple text tokenizer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_019",
+              "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "workbench": {
+            "command": "python original_course.py 5",
+            "file": "course.py",
+            "focus": "补充观察文本、token 与 ID 的对应。工作台使用其自身的小词表；本课 SimpleTokenizerV2 与短篇词表仍以原代码和练习为准，ID 数值不跨词表比较。"
+          },
+          "illustration": {
+            "title": "导入类时为什么不该自动执行演示？",
+            "nodes": [
+              {
+                "label": "tokenizer.py 顶层",
+                "detail": "定义 V1、V2 与所需切分逻辑"
+              },
+              {
+                "label": "其他脚本 import",
+                "detail": "取得类定义，配合匹配词表使用"
+              },
+              {
+                "label": "直接运行模块",
+                "detail": "__main__ 分支执行编码与解码示例"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "导入可复用定义"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "作为主程序运行"
+              }
+            ],
+            "takeaway": "类定义可复用，演示只在直接运行时触发；保存词表来源才能解释已有 ID。"
+          }
+        }
+      ],
+      "practice_support": {
+        "3": {
+          "solution": "使用固定小词表测试类的行为，避免依赖某个单词是否恰好出现在小说里：\n```python\nvocab_test = {'hello': 0, ',': 1, 'world': 2, '!': 3,\n              '<|unk|>': 4, '<|endoftext|>': 5}\nt = SimpleTokenizerV2(vocab_test)\nassert t.encode('') == []\nassert t.encode('ZZZZZ YYYYY') == [4, 4]\nknown_ids = t.encode('hello, world!')\nassert known_ids == [0, 1, 2, 3]\nassert t.encode(t.decode(known_ids)) == known_ids\nassert t.encode(t.decode([0, 2])) == [0, 2]\n# 未知词丢失拼写，但 ID 往返也可以保持稳定。\nunknown_ids = t.encode('ZZZZZ')\nassert t.decode(unknown_ids) != 'ZZZZZ'\nassert t.encode(t.decode(unknown_ids)) == unknown_ids\n```\n这里的“可逆”指这些可被规则稳定切分的 ID 序列。简单 decode 不保存原文本任意空格、换行的精确格式，因此不要另加对任意原字符串的恒等断言。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "autopilot": {
-      "0": "我们一步一步来，就像站在白板前聊天。\n\n---\n\n## 1. 生活化类比：整理信件再拆开读\n\n想象你收到一封朋友手写的信。信纸可能皱皱的，字迹有点潦草，甚至是用你不认识的文具店的奇怪钢笔写的。你想把信里的每个字拆出来，存进一个“单词卡片盒”，每个字编上号码，以后可以随时用号码找到这个字。\n\n但是，在拆字之前，你得先做一件事：**确保这封信是干净的、标准的纸张，字迹你认得出来，没有奇怪的涂改液痕迹**。否则，后续的拆字机器（分词器）可能会卡住，把它当成看不懂的符号。\n\n这个“整理信纸”的过程就是我们现在要做的：**把文本文件变成一种“干净的、电脑完全能读懂的格式”**。具体就是：\n- 确保文件是 **UTF-8 编码**（相当于用全世界通用的墨水写字，不会缺笔画）。\n- 并且去掉文件开头的 **BOM（字节顺序标记，就像信纸最前面粘着的一个便利贴，写着“这封信是用什么风格写的”）。** 有些机器不认识这个便利贴，会把它当成一个奇怪的字符，所以要撕掉。\n\n这样，我们才能放心地把信里的每一个字正确取出来，给它们编号。\n\n---\n\n## 2. 用最少专业词说清楚这一步到底做什么\n\n我们要做的就是 **准备一个纯文本文件，里面是一篇短篇小说（比如《判决》）。** 但你拿到或下载到的文本文件，可能不是刚好符合要求的。所以这一步具体是：\n\n- **创建或下载一个 `.txt` 文件**，内容是一篇短篇小说。\n- **编码必须保存为 UTF-8**。  \n  编码你可以理解为“字符映射表”，就是规定“电脑里这个数字代表哪个文字”的规则。UTF-8 是现在最通用的规则，几乎能表示所有语言的文字。\n- **文件不能有 BOM 头**。  \n  有些软件（比如 Windows 记事本）在保存 UTF-8 文件时，会在文件最开头偷偷加三个不可见的字节（`EF BB BF`），这叫 BOM。这个 BOM 只是一个“我是 UTF-8”的标志，但我们的分词器不认识它，会把它当成一个奇怪的文字，干扰后面的分词。所以一定要保存为“不带 BOM 的 UTF-8”（Notepad++、VS Code 等都可以做到）。\n\n最终得到的就是一个干干净净的文本文件，可以直接喂给分词器。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比 | 专业术语 | 含义 |\n|------------|----------|------|\n| 信纸上的字迹墨水 | **文本文件** | 存储纯文字内容的文件，通常扩展名为 `.txt` |\n| “全世界都认得的墨水配方” | **UTF-8 编码** | 一种文字到计算机数字的转换标准，覆盖所有语言的字符，不会乱码 |\n| 信纸最前头粘的“风格说明便利贴” | **BOM (Byte Order Mark)** | 文件开头几个特殊字节，标记文件是 UTF-8 等编码，但对程序来说像多出来的“看不见的字” |\n| 撕掉便利贴，只留信纸 | **保存为“不带 BOM 的 UTF-8”** | 确保文件开头没有任何多余字节，只有真正的文字内容 |\n\n把这几件事做完，后面的分词步骤就不会被乱码或多余字符困扰。\n\n---\n\n## 4. 一个很小的数字例子\n\n假设你有一句话要保存到文件：\n\n```\n\"Hello，世界！\"\n```\n\n如果保存为 **ANSI 编码**（Windows 旧标准），中文会变成乱码，比如可能显示成 `\"Hello,ÊÀ½ç£¡\"`，因为它的字符表里没有中文。  \n如果保存为 **UTF-8 带 BOM**，文件头部会有三个额外的字节：`0xEF 0xBB 0xBF`。当你把它读成字符时，这三字节会被显示为一个不可见字符，甚至可能影响后面的分词，比如可能把第一个字 `H` 给错位。\n\n如果保存成 **UTF-8 无 BOM**，文件内容就是纯粹的 `\"Hello，世界！\"` 对应的 UTF-8 字节序列，没有任何多余成分。这样读进来，每个字符都是正确的，可以转成对应的整数编号。\n\n所以这个步骤就是人为地确保我们拿到的是一个“UTF-8 无 BOM”的干净豆腐（文本）。\n\n---\n\n## 5. 可运行的代码（附带中文解释）\n\n下面是一段 Python 代码，演示如何准备这个文本文件。如果你没有现成的小说文件，代码会自动创建一个示例文件并验证编码。\n\n```python\n# 该步骤：准备一个干净的 UTF-8 无 BOM 文本文件\n\n# 我们使用 Python 内置的 pathlib 库处理文件路径\nfrom pathlib import Path\n\n# 定义文件名\nfilename = \"the_verdict.txt\"\n\n# 检查文件是否已经存在\nif not Path(filename).exists():\n    # 如果不存在，就创建一个简单的小说文本示例（实际学习中你可以替换成真实小说）\n    print(f\"未找到 {filename}，正在创建示例文件...\")\n    sample_text = (\n        \"The verdict was shocking to everyone in the courtroom.\\n\"\n        \"The jury found the defendant guilty on all counts.\\n\"\n        \"Justice had been served.\\n\"\n    )\n    # 关键：用 UTF-8 编码写入文件，并且不写 BOM（Python 默认就是不写 BOM）\n    with open(filename, \"w\", encoding=\"utf-8\") as f:\n        f.write(sample_text)\n    print(f\"已创建 {filename}，内容为示例文本。\")\nelse:\n    # 如果文件存在，检查它是不是真正的 UTF-8 编码，并且开头无 BOM\n    print(f\"检测到 {filename}，正在验证编码...\")\n    with open(filename, \"rb\") as f:\n        raw_bytes = f.read(3)  # 读取前 3 个字节，判断是否有 BOM\n    if raw_bytes == b\"\\xef\\xbb\\xbf\":  # 这是 UTF-8 BOM 的十六进制表示\n        print(\"警告：文件开头有 BOM！\")\n        print(\"需要重新保存为无 BOM 的 UTF-8。\"\n              \"可使用 Notepad++ 或 VS Code 另存为 UTF-8 without BOM。\")\n    else:\n        print(\"文件编码正常：UTF-8 无 BOM。\")\n\n# 测试读取文件内容\nprint(\"\\n读取文件内容预览：\")\nwith open(filename, \"r\", encoding=\"utf-8\") as f:\n    content = f.read()\nprint(content[:200])  # 只打印前 200 个字符，避免太长\n```\n\n**代码解释行行看**：\n\n- `from pathlib import Path`：引入路径工具，让检查文件是否存在更方便。\n- `if not Path(filename).exists():`：判断 `the_verdict.txt` 这个文件是否在同一个文件夹下。如果不存在，我们造一个示例。\n- `with open(filename, \"w\", encoding=\"utf-8\") as f:`：用 **UTF-8 编码**打开（创建）文件，Python 的 `open` **默认不添加 BOM**，正合要求。\n- `with open(filename, \"rb\") as f:`：使用 `\"rb\"`（读字节）打开文件，读取最前面的 3 个字节，判断是否等于 `b\"\\xef\\xbb\\xbf\"`（UTF-8 BOM 的标志）。\n- 最后用正常文本模式读回，打印一小段确认内容。\n\n运行这段代码，当前目录下就会有一个干净规范的 `the_verdict.txt` 文件，可以直接用于下一步的分词。如果是真实的《判决》小说文件，建议在 Notepad++ 或 VS Code 里手动另存为“UTF-8 without BOM”一次，再用这段代码验证。",
-      "1": "好，咱们现在来做一件既基础又重要的事：**把电脑里的一个文本文件“请”到 Python 程序里来，并且确认它确实是我们要的那本书**。\n\n---\n\n## 1. 生活化类比：从书架上取一本书\n\n想象你走进图书馆，要找一本艾迪丝·华顿的短篇小说《判决》（the_verdict.txt）。  \n你走到书架前，找到标着“the_verdict.txt”的盒子。你用眼睛扫一眼封面上的文字，确认不是拿错了别的书。然后你翻开书，把里面的文字一个字一个字地记到脑子里，准备之后慢慢品味。\n\n在这里：\n\n- **文件路径** `'the_verdict.txt'` 就是书架上的标签，告诉你书的位置。\n- **打开文件** `open(...)` 就像你找到那本书，用手翻开封面。\n- **`encoding='utf-8'`** 是规定这本书是用什么“密码本”印的（确保你能读懂里面的符号）。\n- **读取内容** `.read()` 等于你把整本书的内容一口气全读进脑子里，变成一个长句子。\n- **打印前 100 个字符** `print(raw_text[:100])` 就像你读完以后再快速扫一眼开头，确认里面写的是“艾迪丝·华顿”而不是“哈利·波特”。\n\n---\n\n## 2. 这一步到底要做什么？\n\n此步骤的目标很明确：**让 Python 代码拿到小说完整文本，并且你能肉眼确认它没有损坏、没有乱码、内容正确。**\n\n具体操作是：\n\n- 使用 Python 内置的 `open()` 函数，以只读方式 (`'r'`) 打开文件。\n- 指定编码为 `'utf-8'`，防止中/英文特殊符号变成乱码。\n- 调用 `.read()` 方法，将文件的**全部字符**读成一个**字符串**（str），存到变量 `raw_text` 里。\n- 用切片 `raw_text[:100]` 取出前 100 个字符，打印出来，让你亲眼看见开头部分是不是你期望的内容。\n\n这是后续所有处理（分词、转 token ID）的基础——如果没有文本，后面的步骤都无从谈起。\n\n---\n\n## 3. 专业术语和生活场景的对应\n\n| 专业术语 | 通俗解释 | 图书馆场景 |\n|----------|----------|------------|\n| **文件路径** | 文件在电脑上的地址 | 书在书架上的编号 / 位置 |\n| `open()` | 建立程序和文件之间的“通道” | 用手翻开书 |\n| `'r'` 模式 | 只读，不能修改文件 | 只能看，不能在上面写字 |\n| `encoding='utf-8'` | 告诉 Python 用什么编码规则读取字节 | 知道这本书是用英文/中文印的，不是盲文 |\n| `.read()` | 一口气把整个文件内容读成一个字符串 | 把书里所有文字背下来，存进脑子里 |\n| `raw_text` | 存着全文的字符串变量 | 你的记忆 |\n| `raw_text[:100]` | 字符串的“前 100 个字符” | 你回想书的第一句话，确保没记错 |\n\n---\n\n## 4. 用一个极小的数字例子走一遍\n\n假设 `the_verdict.txt` 里面其实只有这样一句话（为了短短演示）：\n\n```\nI had always thought Jack Gisburn rather a cheap genius.\n```\n\n**字符一眼看去：**\n```\nI   h a d   a l w a y s   t h o u g h t   J a c k   G i s b u r n   r a t h e r   a   c h e a p   g e n i u s .\n```\n\n每个字母、空格、标点都算作 1 个字符。我们数一下前 10 个字符：  \n`I` ` ` `h` `a` `d` ` ` `a` `l` `w` `a` → 前10个字符：`\"I had alwa\"`\n\n当然实际书很长，你只需打印前 100 个字符，比如可能看到类似：\n```\nI HAD always thought Jack Gisburn rather a cheap genius--though a good fellow enough, it was rat\n```\n\n看到这段熟悉的开头，你就知道文件没拿错，编码也没问题。\n\n---\n\n## 5. 可运行的代码及逐行讲解\n\n复制下面代码到你的 Python 环境（或 Jupyter Notebook 的一个单元格），确保 `the_verdict.txt` 文件在**同一个目录**下，然后运行。\n\n```python\n# 1. 用 with open 打开文件，这能保证读完自动关门，防止资源泄露\nwith open('the_verdict.txt', 'r', encoding='utf-8') as f:\n    # 2. 调用 .read() 读取整个文件内容，返回一个超长字符串\n    raw_text = f.read()\n\n# 3. 打印字符串的总字符数，做到心里有数\nprint(\"总字符数:\", len(raw_text))\n\n# 4. 打印前 100 个字符，检查内容是否与预期一致\n#    字符串的切片语法 [起始:结束]，起始不写默认为0，结束写100表示取到索引99（共100个字符）\nprint(raw_text[:100])\n```\n\n**逐行解释（相当于老师指着白板讲）：**\n\n- `with open(...) as f:`  \n  - `'the_verdict.txt'` → 文件名，告诉 Python 要打开哪个文件。  \n  - `'r'` → 模式为“读”（read），我们只读不改。  \n  - `encoding='utf-8'` → 这是当今最通用的编码，能处理英文、中文、各种符号，避免出现 `\\x89` 这样的乱码。  \n  - `as f` → 把打开的这个通道起个临时小名 `f`，方便后面的操作。\n\n- `raw_text = f.read()`  \n  - `.read()` 方法会把文件从头到尾的字符一次性读出来，返回一个**字符串**。  \n  - `raw_text` 就是我们大脑里记下的那本书的全文。\n\n- `with` 代码块结束后，文件**自动关闭**，你不用手动操心。\n\n- `print(\"总字符数:\", len(raw_text))`  \n  - `len()` 函数返回字符串里有多少个字符（包括空格、换行、标点）。  \n  - 如果这本书很长，字符数会是好几万甚至几十万，看到数字能让你对规模有个感觉。\n\n- `print(raw_text[:100])`  \n  - `raw_text[:100]` 是 Python 切片的用法，`:` 左边留空表示从开头开始，右边写 `100` 表示止于第 100 个字符（不包含索引 100，所以正好取了前 100 个）。  \n  - 打印出来，你能肉眼确认文件开头是不是 “I HAD always thought Jack Gisburn ...”，而不是乱码或者其他书的内容。\n\n---\n\n**常见坑提醒**：\n\n- 如果你运行时报错 `FileNotFoundError`，说明 Python 找不到 `the_verdict.txt`。检查一下文件是不是和你的 `.py` 脚本在同一个文件夹，或者把完整路径写进去。\n- 如果打印出来的字符开头有奇怪的 `ï»¿` 之类的东西，说明文件是带 BOM 的 UTF-8 编码。可以用 VS Code 或 Notepad++ 把编码重新保存为 **UTF-8 无 BOM**。代码里我们用 `encoding='utf-8'` 已经是最标准的方式，如果仍有 BOM 残留，解决方法是清理文件本身。\n\n现在，你已经成功把整本小说“装进” Python 的 `raw_text` 变量里了。下一步就可以对这个长字符串动刀，把它切成一个个 token（词或子词）。",
-      "2": "你已经完成了前两步：下载小说文件，并用 Python 读出了全部文字。接下来，我们要把一长串文字（比如一整本小说）切成一个个最小的理解单元，这一步就叫 **分词**。\n\n## 1. 生活化类比：把句子切成拼图块\n\n想象你有一大段手写的英文句子，比如：\n\n> Hello, world!\n\n你现在想把这个句子贴到一本贴纸簿里，但贴纸簿的每个格子只能放**一个完整的词**或**一个标点**。你拿起剪刀，需要准确地剪出：\n\n- \"Hello\" （一个词）\n- \",\" （逗号，单独一片）\n- \"world\" （又一个词）\n- \"!\" （感叹号，单独一片）\n\n但如果只是按空格剪，就会把 \"Hello,\" 剪成一个整体，连着逗号，那就不干净了。我们希望**逗号、句号、问号、引号等标点**也能独立出来，因为它们本身常常携带语义信息（比如问句和陈述句的结尾不同）。同时，像破折号 `--` 这种特殊符号也应该单独成片。\n\n这就是我们要写的 `preprocess_text` 函数做的事：用一把“智能剪刀”把文本切成我们需要的拼图片。\n\n## 2. 这一步到底要做什么（用最少专业词）\n\n我们写一个函数，接收一整段文本（字符串），输出一个列表，列表里装着切好的小片段。规则是：\n\n- 空格不保留（只用来帮助分割，不作为单独的 token）\n- 英文标点：逗号 `,` 句号 `.` 问号 `?` 感叹号 `!` 冒号 `:` 分号 `;` 引号 `\"` `'` 以及括号 `(` `)` 等，都单独拿出来作为一个片段\n- 连续两个短横 `--` 也单独拿出来（它是英文里一种破折号）\n- 单词按空格或标点的位置自然分开\n- 最终结果里的每个片段两端不能有多余的空格\n\n我们用的工具是 Python 的 `re.split()`，配合一个**正则表达式**（可以理解成一个超级搜索匹配规则）来告诉剪刀在哪里下刀，并且**把切割点本身也保留**下来。\n\n## 3. 类比和专业术语的对应\n\n- **文本** = 长句子的纸带\n- **token**（词元） = 剪下来的一个拼图片（单词或标点）\n- **词汇表（vocabulary）** = 贴纸簿，每个格子只能放唯一的一个 token，之后我们会给每个 token 一个整数 ID\n- **正则表达式（regex）** = 剪刀的“切割规则说明书”，用一串特殊符号精确描述“在哪些位置下刀，以及保留哪些部分”\n- `re.split(r'...', text)` = 按照规则说明书去切 text 这个字符串\n- **捕获组（capturing group）** = 正则表达式中用 `()` 包起来的部分，它告诉 `re.split`：不仅在这里切，而且**把切割点本身（匹配到的标点、空格等）也作为结果的一部分返回**。如果不加括号，切割点会被丢弃。\n\n## 4. 用一个小数字例子逐步“走一遍”剪刀\n\n我们用文本 `\"Hello, world!\"` 来模拟。\n\n**规则说明书**（正则表达式）是：\n\n```regex\n([,.?_!\"()\\']|--|\\s)\n```\n\n拆开解释（相当于剪刀能识别的切割位置）：\n\n- `[,.?_!\"()\\']` : 方括号表示“匹配其中任意一个字符”。里面列出了 `,` `.` `?` `_` `!` `\"` `(` `)` `'`（注意 `\\` 是用来转义，因为 `'` 在代码字符串里可能引起歧义）\n- `|` : 或者\n- `--` : 匹配两个连续的短横\n- 再一个 `|` : 或者\n- `\\s` : 匹配任何一个空白字符（空格、换行、制表符等）\n\n**这整个模式用括号 `()` 包裹成一个捕获组**。这样 `re.split` 就会在匹配到的这些切割点处下刀，并把切割点本身（逗号、空格、叹号等）作为列表的一元素保留。\n\n现在执行 `re.split(r'([,.?_!\"()\\']|--|\\s)', \"Hello, world!\")`。\n\n`re.split` 的切割逻辑：它在字符串里从左向右扫描，每次找到匹配模式的位置，就在那里切一刀，把**匹配之前的部分、匹配的部分**都放进结果列表。然后继续从匹配之后的部分扫描。\n\n对于 `\"Hello, world!\"`：\n\n1. 开始扫描，遇到 `H` `e` `l` `l` `o`，都不是模式指定的字符。\n2. 遇到 `,` → 匹配！此时匹配位置把字符串分成三部分：\n   - 匹配之前的 `\"Hello\"`\n   - 匹配的部分 `\",\"`\n   - 还有后面未扫描的 `\" world!\"`\n3. 于是结果列表依次加入：`\"Hello\"`, `\",\"`。\n4. 继续从 `\",\"` 之后扫描，下一个字符是空格 ` `，它匹配 `\\s`。此时匹配之前是空字符串（因为逗号和空格之间没有字符），匹配部分是空格 `\" \"`，后面是 `\"world!\"`。\n5. 所以结果继续加入：`\"\"`（空字符串）, `\" \"`。\n   - 注意：这里会产生空字符串，后面会清理掉。\n6. 继续扫描 `w` `o` `r` `l` `d`，都不匹配。\n7. 遇到 `!` → 匹配。此时前面是 `\"world\"`，匹配部分是 `\"!\"`，后面没有了。\n8. 结果再加入：`\"world\"`, `\"!\"`。\n9. 扫描结束。函数会再追加最后一个空字符串（如果末尾有匹配）？实际上 `re.split` 默认会在结果末尾可能添加空字符串，但这里字符串末尾是 `!`，匹配后已经没有内容，不会添加额外的空字符串。\n\n所以 `re.split` 的原始输出是：\n\n```python\n['Hello', ',', '', ' ', 'world', '!']\n```\n\n我们看到混入了空字符串 `\"\"`。为什么会有空串？因为当两个切割点紧挨着时（比如逗号后紧跟空格），它们之间的部分就是空。我们不希望空字符串成为 token，所以下一步要进行**清理**。\n\n清理用的是列表推导式：\n\n```python\n[item.strip() for item in result if item.strip()]\n```\n\n- `item.strip()` 会去掉每个片段首尾的空白（例如那个空格 `\" \"` 的 strip 会变成 `\"\"`）。\n- `if item.strip()` 条件会过滤掉 strip 后为空字符串的片段。\n\n一步步处理上面原始列表：\n\n1. `'Hello'` → strip 后 `'Hello'`，非空，保留 → `'Hello'`\n2. `','` → strip 后 `','`，非空，保留 → `','`\n3. `''` → strip 后 `''`，空 → **丢弃**\n4. `' '` → strip 后 `''`，空 → **丢弃**\n5. `'world'` → strip 后 `'world'`，非空，保留 → `'world'`\n6. `'!'` → strip 后 `'!'`，非空，保留 → `'!'`\n\n最终我们得到干净的 token 列表：\n\n```python\n['Hello', ',', 'world', '!']\n```\n\n完美！\n\n## 5. 可运行的代码\n\n下面是完整的函数定义和测试，每一行都有中文注释。\n\n```python\nimport re\n\ndef preprocess_text(text):\n    \"\"\"\n    将输入文本切分成 token 列表。\n    规则：\n    - 单词按空格/标点分割\n    - 标点字符 , . ? ! _ \" ( ) ' 以及 -- 都作为独立 token\n    - 去除空字符串和首尾空白\n    \"\"\"\n    # 正则模式解释：\n    # [,.?_!\"()\\']  匹配任意一个标点（注意 \\' 是为了匹配单引号）\n    # |              或者\n    # --             匹配两个连续短横（英文破折号）\n    # |              或者\n    # \\s             匹配任意空白字符（空格、制表符、换行等）\n    # 整个模式用括号括起来，作为捕获组，这样 re.split 会把匹配到的分隔符也保留在结果中\n    pattern = r'([,.?_!\"()\\']|--|\\s)'\n    \n    # 用 pattern 去切割文本\n    split_result = re.split(pattern, text)\n    \n    # 清理：对每个元素去除首尾空格，如果结果不是空字符串则保留\n    tokens = [item.strip() for item in split_result if item.strip()]\n    \n    return tokens\n\n# 测试用例\ntest_text = \"Hello, world!\"\ntokens = preprocess_text(test_text)\nprint(tokens)  # 预期输出：['Hello', ',', 'world', '!']\n```\n\n运行这段代码，你就能看到 `\"Hello, world!\"` 被准确切成四个 token。\n\n---\n\n**为什么这一步是新内容，并且很重要？**\n\n在你之前的步骤中，你只是读入了整个文本文件，拿到了一个超长的字符串。现在我们要把这个字符串转换成模型能够理解的“词 ID 序列”。而**分词**就是这之间的桥梁。只有先把文本切成一致的 token，后面才能建立词汇表，再把每个 token 映射成整数。这里使用的正则表达式方式，保证了标点符号的独立性，这对语言模型理解句子结构非常重要（模型需要知道“逗号”和“单词”是不同的东西）。你刚才实现的这个简单但实用的分词器，正是后续学习更高级分词技术（如 BPE）的基础。",
-      "3": "我们来完成第四步：**对全文进行分词，生成一个完整的 token 列表**。\n\n---\n\n## 1. 生活化类比：把整本书撕成一张张单词卡片\n\n你已经学会了怎么把一句话拆成“单词卡片”。  \n现在我们要做的，就是把一整本小说《判决》也这样拆掉。\n\n想象你手里有一本几百页的书，你像拆纸牌一样，沿着标点、空格把所有词一个一个撕下来，按顺序排成一条长长的队伍。  \n撕完之后，你自然想先确认两件事：\n\n- 总共撕了多少张卡片？（队伍有多长？）\n- 队伍最前面的几张卡片上写的是什么？是不是你预期的内容？\n\n这一步就是做这件事：把整个文件变成一串 token，并“瞄一眼”它的长度和前几个元素，确保一切正常。\n\n---\n\n## 2. 这一步究竟要做什么（用最少专业词）\n\n**目标**：  \n对 `raw_text`（整篇小说的原始文本）运行你上一步写好的 `preprocess_text` 函数，得到一个有序的 token 列表，存进变量 `preprocessed`。\n\n然后打印：\n\n- `len(preprocessed)` → 这个列表里有多少个 token（队伍总长度）\n- `preprocessed[:30]` → 列表的前 30 个 token（队伍最前面的 30 张卡片）\n\n这一步本身没有任何新算法，**它就是“调用函数 + 检查结果”**。  \n把它单独作为一步的原因是：**在大规模数据处理中，每一步都要先验证输出是否合理**，不然后面出问题，你会不知道哪一步开始错的。\n\n---\n\n## 3. 类比与专业术语对应\n\n| 生活类比 | 专业术语 |\n|---------|---------|\n| 整本小说 | `raw_text` 变量里的长字符串 |\n| 撕成单词卡片的机器 | `preprocess_text` 函数 |\n| 按顺序排好的单词卡片队伍 | `preprocessed` 列表 |\n| 数一下总共有多少张卡片 | `len(preprocessed)` |\n| 看看前几张卡片上写的字 | `preprocessed[:30]` |\n| 一张卡片上的一个词或标点 | 一个 token |\n\n> 💡 **token** 你已经知道，就是“有意义的文本最小单元”，可以是一个单词、一个标点、一个空格（但我们把空格扔掉了，只保留有效内容）。\n\n---\n\n## 4. 一个极简数字例子（逐步算出结果）\n\n假设我们的 `raw_text` 不是一整本小说，而只是这么三句话：\n\n```\n\"She said, \\\"Hello!\\\"\"\n```\n\n（为了演示效果，这里故意包含双引号转义，实际文件里就是普通的英文双引号 `\"`。）\n\n### 第①步：把字符串送进 `preprocess_text`\n\n你的函数内部会先用正则劈开，然后过滤空白项。  \n对于 `\"She said, \\\"Hello!\\\"\"`，正则匹配并切分的结果大致是：\n\n```\n['She', ' ', 'said', ',', ' ', '\"', 'Hello', '!', '\"', '']\n```\n\n过滤掉空白项（`' '`, `''`），并去掉首尾空格后：\n\n```\n['She', 'said', ',', '\"', 'Hello', '!', '\"']\n```\n\n### 第②步：存入 `preprocessed`\n\n```python\npreprocessed = preprocess_text(raw_text)\n# preprocessed 现在是：\n# ['She', 'said', ',', '\"', 'Hello', '!', '\"']\n```\n\n### 第③步：打印长度和前 30 个 token\n\n```python\nprint(len(preprocessed))   # 7\nprint(preprocessed[:30])   # ['She', 'said', ',', '\"', 'Hello', '!', '\"']\n```\n\n因为只有 7 个 token，所以取前 30 个就是全部内容。  \n对于真实的《判决》小说，这个数字会是好几万，取前 30 个则只是开头的几个词，比如：\n\n```\n['I', 'HAD', 'always', 'thought', 'Jack', 'Gisburn', 'rather', ...]\n```\n\n这样你一眼就能看出分词结果对不对。\n\n---\n\n## 5. 可运行代码（带详细中文注释）\n\n```python\n# 假设前面步骤已经运行完毕，raw_text 已经存在\n# 并且 preprocess_text 函数已经定义好\n\n# ---------- 步骤：对全文进行分词，生成 token 列表 ----------\n\n# 1. 调用上一步的分词函数，把整本小说的字符串变成 token 列表\npreprocessed = preprocess_text(raw_text)\n\n# 2. 打印这个列表的总长度（总共有多少个 token）\nprint(f\"总 token 数量: {len(preprocessed)}\")\n\n# 3. 打印前 30 个 token，用来肉眼检查切片是否正确\n#    如果文本很短，就只打印全部\nprint(\"前 30 个 token:\")\nprint(preprocessed[:30])\n```\n\n**完整运行示例（包含之前的函数定义）**：\n\n```python\nimport re\n\n# 定义分词函数（来自步骤3）\ndef preprocess_text(text):\n    # 用正则切分，保留标点和单词，同时去掉空白项\n    result = re.split(r'([,.?_!\"()\\']|--|\\s)', text)\n    tokens = [item.strip() for item in result if item.strip()]\n    return tokens\n\n# 模拟我们从文件读到的短文本（实际你用的是 raw_text）\nraw_text = 'She said, \"Hello!\"'\n\n# 分词\npreprocessed = preprocess_text(raw_text)\n\n# 检查\nprint(\"总 token 数量:\", len(preprocessed))\nprint(\"前 30 个 token:\", preprocessed[:30])\n```\n\n输出：\n\n```\n总 token 数量: 7\n前 30 个 token: ['She', 'said', ',', '\"', 'Hello', '!', '\"']\n```\n\n---\n\n**关键要点回顾**：\n\n- 这一步的本质是“把之前的函数用到整个文件上，得到完整的 token 序列”。\n- 打印长度和前几个 token 是为了**快速验证**，就像拆完卡片后数总数、瞄一眼最上面的卡片。\n- 在后面的步骤里，这个长长的 `preprocessed` 列表就是我们用来训练或者让模型读懂的“原料”。\n\n如果打印出来的前 30 个 token 看起来符合原文开头，比如书里第一句话是 “I had always thought…”，那你的分词流水线就是健康的。我们继续往下走。",
-      "4": "好，想象一下你有一大盒乐高积木块，块上印着各种词语。现在你要把它们分门别类，放进一个带编号的格子里。这盒积木是整本小说的所有“token”（单词/标点），有些重复、有些只出现一次。你的任务就是：把所有不同的积木找出来，按字符串顺序排好，然后给每个格子贴一个从0开始的编号。这个带编号的格子就是**词汇表（vocabulary）**。以后计算机就可以用这些整数编号来代替文字，就像我们给每个乐高块一个货架号，查找、统计、学习都方便多了。\n\n---\n\n### 这一步到底要做什么？\n\n你已经用 `preprocess_text` 函数把整篇小说切成了一长串 token（例如 `[\"hello\", \",\", \"world\", \"!\"]`），存进了 `preprocessed` 这个列表里。现在我们要从这一大串 token 中提取出所有**不同**的 token，按字母顺序（或字典序）排好，形成一个**有序词汇表**。然后我们要知道这个词汇表一共有多少个条目，也就是词汇表的大小（`vocab_size`）。\n\n整个过程只做两件事：\n\n1. **去重并排序**：把 `preprocessed` 变成 `sorted(set(preprocessed))`。  \n   - `set(preprocessed)` 是**集合**，它会自动去掉重复的 token，只保留独一无二的项。  \n   - `sorted(...)` 把它变成一个排好序的列表。\n\n2. **记录长度**：用 `len(all_words)` 得到词汇表的条目数，这就是 `vocab_size`。\n\n为什么要有序？因为我们要让**每个 token 对应一个固定的整数**，这个整数就是它在排序列表里的索引（位置）。如果每次运行代码词汇表顺序不一样，那同一个词可能每次被赋予不同的编号，后续训练就全乱了。固定排序保证了可复现性。\n\n---\n\n### 把类比和术语对应起来\n\n- **乐高块上的词语** = **token**（已经切好的文本单元）\n- **不同的积木种类** = **词汇表里的条目**（`all_words` 中的每个元素）\n- **带编号的格子，格子按字母顺序排列** = **有序词汇表**，用列表 `all_words` 存储，索引从 0 开始就是它的“编号”\n- **格子的总数量** = **vocab_size**（词汇表大小）\n- **去重** = 用 `set()` 把重复 token 合并成一个\n- **排序** = 用 `sorted()` 得到固定顺序\n\n---\n\n### 用一个很小的数字例子逐步走一遍\n\n假设经过预处理后，你得到了一个很短的 token 列表：\n```python\npreprocessed = [\"hello\", \",\", \"world\", \"!\", \"hello\", \"world\"]\n```\n\n1. **去重**：  \n   `set(preprocessed)` → `{\"hello\", \",\", \"world\", \"!\"}`  \n   注意集合是无序的，可能显示为 `{\"!\", \"world\", \"hello\", \",\"}`，但没关系，下一步会排序。\n\n2. **排序**：  \n   `sorted(那个集合)` → `[\"!\", \",\", \"hello\", \"world\"]`  \n   排序规则是按字符串的 Unicode 码点，通常标点符号排在字母前。\n\n3. **计算词汇表大小**：  \n   `vocab_size = len([\"!\", \",\", \"hello\", \"world\"])` → `4`\n\n4. **对应关系**（索引就是编号）：  \n   | 索引/编号 | token |\n   |--------|------|\n   | 0      | `!`  |\n   | 1      | `,`  |\n   | 2      | `hello` |\n   | 3      | `world` |\n\n之后你想把 `\"hello\"` 转成整数，就查找它的索引：`2`。反过来，看到 `0` 就知道对应的是 `\"!\"`。\n\n---\n\n### 可运行的代码（含中文注释）\n\n```python\n# 假设前面步骤已经得到了 preprocessed 列表\n# 比如: preprocessed = [\"hello\", \",\", \"world\", \"!\", \"hello\", \"world\"]\n\n# ---- 构建有序词汇表 ----\n# 1. set(preprocessed) 去重，得到所有不重复的 token\n# 2. sorted(...) 按字典序排序，得到一个列表\nall_words = sorted(set(preprocessed))\n\n# 计算词汇表大小：不同 token 的数量\nvocab_size = len(all_words)\n\n# 打印结果，便于检查\nprint(\"词汇表大小:\", vocab_size)\nprint(\"前 10 个词汇表条目:\", all_words[:10])  # 如果 vocab_size > 10 则仅看前10个\n```\n\n实际在你自己的环境里，`preprocessed` 会是你从小说中切出来的那一长串 token，执行后就能看到整本书的词汇表有多大。例如小说《the verdict》通常会有几千到一万多不同的 token。\n\n---\n\n### 为什么这一步很重要？\n\n构建词汇表是文本预处理链路的最后一环，它完成了**从原始字符串到整数编号系统**的搭建。之后的模型（比如你以后会接触的 Transformer）只会处理这些整数编号，而不是原始文字，因为计算机只能做数值计算。有序词汇表保证了转换是可逆的：你可以把任何 token 转成编号，也能从编号恢复回 token，就像电话本一样。\n\n接下来你就可以利用这个词汇表，把整个小说的 token 序列全部转成整数 ID 序列，为送入模型做准备。加油！",
-      "5": "## 1. 生活化类比：图书编号系统\n\n想象你走进一座巨大的图书馆。馆里有成千上万本书，每本书都有一个独一无二的书名（比如《红楼梦》、《1984》、《小王子》）。  \n为了方便管理和查找，图书馆给每本书都配了一个**索书号**（比如 `H319.4/123`），并且贴在了书脊上。\n\n现在，你手上有一张“书名 → 索书号”的对照表：  \n- 《红楼梦》 → `I242.4/001`  \n- 《1984》 → `I561.4/002`  \n- 《小王子》 → `I565.8/001`  \n\n同时，图书馆也有一张“索书号 → 书名”的对照表：  \n- `I242.4/001` → 《红楼梦》  \n- `I561.4/002` → 《1984》  \n- `I565.8/001` → 《小王子》  \n\n**为什么要双向？**  \n- 你要去书架上找书，知道书名，得先查索书号（书 → 编号）。  \n- 你看到一个索书号，想立刻知道这到底是什么书（编号 → 书）。\n\n在文本处理中，我们要把**人类看得懂的单词（token）**，变成**计算机能高效计算的数字（整数ID）**。  \n这就是创建这种双向对照表——**词→ID** 和 **ID→词**——的目的。\n\n---\n\n## 2. 这步到底要做什么（最少的专业词）\n\n上一步我们得到了一个叫 `all_words` 的列表，里面是所有**不重复的 token**，并且按字母顺序排好队。  \n例如：`['!', \"'\", ',', 'Hello', 'world']`（实际情况会更长，有几万个不同的 token）。\n\n这一步要做两件事：  \n1. **给每个 token 发一个“编号”**（整数 ID），从 0 开始逐个递增。  \n2. **同时记下反向的对照表**，让任何一个整数都能找回对应的 token。\n\n最终，我们得到两个 Python 字典（dict）：  \n- `vocab`：`{token: 编号}` — 输入 token，返回整数。  \n- `idx_to_token`：`{编号: token}` — 输入整数，返回 token。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比 | 程序中的名称 | 含义 |\n|------------|--------------|------|\n| 书名 | token（词元） | 经过分词得到的基本单位，如 `'the'`、`','`、`'Hello'` |\n| 索书号 | 整数 ID（索引） | 一个从 0 开始的数字，唯一标识一个 token |\n| 书名 → 索书号对照表 | `vocab` 字典 | 键是 token，值是整数 ID |\n| 索书号 → 书名对照表 | `idx_to_token` 字典 | 键是整数 ID，值是 token |\n| 图书总目录（已排序） | `all_words` | 所有不重复 token 的有序列表，编号顺序就按这个来 |\n\n**为什么编号要从 0 开始，并且要用 `all_words` 的顺序？**  \n因为 `all_words` 已经排序好了，这个顺序是固定的、可重复的。只要所有人都用同样的文本和同样的排序方法，得到的编号就完全一致。从 0 开始递增是因为计算机世界里**数组的索引**就是从 0 开始的，这样后面把 token ID 送入神经网络时，可以直接当作查找表的行号。\n\n---\n\n## 4. 用小数字例子逐步算出结果\n\n假设上一步得到的 `all_words` 是：\n\n```python\nall_words = ['!', \"'\", ',', 'Hello', 'world']   # 已去重、已排序\n```\n\n**第一步：用 `enumerate` 为每个 token 配上一个递增的编号**  \n`enumerate(all_words)` 会依次产生：\n```\n(0, '!')\n(1, \"'\")\n(2, ',')\n(3, 'Hello')\n(4, 'world')\n```\n\n**第二步：生成 `vocab`（词→ID）**  \n理解方法：`{token: idx for idx, token in enumerate(all_words)}`  \n我们来手动生成：\n```\nvocab = {\n    '!': 0,\n    \"'\": 1,\n    ',': 2,\n    'Hello': 3,\n    'world': 4\n}\n```\n验证：`vocab['Hello']` 会得到 `3`。\n\n**第三步：生成 `idx_to_token`（ID→词）**  \n理解方法：`{idx: token for token, idx in vocab.items()}`  \n`vocab.items()` 会产生：\n```\n('!', 0), (\"'\", 1), (',', 2), ('Hello', 3), ('world', 4)\n```\n交换位置后变成：\n```\nidx_to_token = {\n    0: '!',\n    1: \"'\",\n    2: ',',\n    3: 'Hello',\n    4: 'world'\n}\n```\n验证：`idx_to_token[0]` 会得到 `'!'`。\n\n这样，双向映射就建好了。  \n你甚至可以试着把一句话转成数字，再还原回来：  \n- \"Hello, world!\" → `['Hello', ',', 'world', '!']` → `[3, 2, 4, 0]` → `['Hello', ',', 'world', '!']` → 拼回 \"Hello, world!\"（注意标点空格，还原时一般还是要做后处理）。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n```python\n# 假设前面的步骤已经执行，变量 all_words 已经存在\n# all_words = sorted(set(preprocessed))\n\n# 1. 创建 token → ID 的映射字典\n# enumerate(all_words) 产生 (索引, token) 的配对\n# 然后用字典推导式，将每个 token 作为键，索引作为值\nvocab = {token: idx for idx, token in enumerate(all_words)}\n\n# 2. 创建 ID → token 的映射字典\n# vocab.items() 返回 (token, idx) 的配对\n# 交换位置：让 idx 成为键，token 成为值\nidx_to_token = {idx: token for token, idx in vocab.items()}\n\n# 3. 验证双向映射是否成立\nprint(vocab['the'])          # 输出某个具体 token 的整数 ID，比如 1156\nprint(idx_to_token[0])       # 输出 ID 为 0 的 token 是什么，比如 '!'（取决于你的文本）\n```\n\n**代码逐行解释：**  \n- `vocab = {token: idx for idx, token in enumerate(all_words)}`  \n  这是一个**字典推导式**。`enumerate(all_words)` 每次循环给出一个整数 `idx`（从 0 开始）和一个 `token`。  \n  然后我们建立一个键值对：`token`（单词）→ `idx`（整数）。  \n  最终 `vocab` 里存着所有 “单词 → 数字” 的关系。\n\n- `idx_to_token = {idx: token for token, idx in vocab.items()}`  \n  这也是字典推导式。`vocab.items()` 会依次给出 `(token, idx)` 的元组。  \n  我们把它反过来：让 `idx` 变成键，`token` 变成值。  \n  这样我们就有了反向查找表。\n\n- 验证行是让你确认：输入一个见过的 token，能拿到正确的整数；输入一个见过的整数，能拿到正确的 token。如果任一项出错，通常说明前面的 `all_words` 没弄对（比如没去重、没排序，或者 token 在文本里根本不存在）。\n\n---\n\n**总结这一步的意义：**  \n有了 `vocab` 和 `idx_to_token`，我们就拥有了“翻译官”的双向能力——既能将人类语言翻译成机器认识的数字，也能把机器的数字还原成人类可读的单词。后续所有将文本送入神经网络前的“数字化”步骤，都依赖这个双向映射。",
-      "6": "好的，现在我们来到了一个关键节点：**把之前分散的操作封装成一个“翻译机器人”**。你已经有了词汇表和双向映射词典，现在要让这个翻译机器人活起来：给它一段文本，它能吐出一串数字；给它一串数字，它能还原成文本。\n\n---\n\n## 1. 生活化类比：餐厅里的“数字点餐系统”\n\n想象你走进一家餐厅，菜单上每一道菜都有一个编号：\n\n| 菜名 | 编号 |\n|------|------|\n| 汉堡 | 0    |\n| 薯条 | 1    |\n| 可乐 | 2    |\n| 鸡翅 | 3    |\n\n你想吃“汉堡、薯条、可乐”，但服务员只认数字。你对着点餐机说：“汉堡，薯条，可乐”，机器内部经过两步：\n\n1. **把菜名切成一个一个的词** —— “汉堡”“薯条”“可乐”  \n2. **拿着菜单，把每个菜名翻译成编号** —— 得到 `[0, 1, 2]`\n\n厨房做完菜后，给你一张纸条上写着 `[0, 1, 2]`，你想核对是不是你想要的东西，于是：\n\n1. **拿着菜单，把每个编号翻译回菜名** —— 得到 `[\"汉堡\", \"薯条\", \"可乐\"]`  \n2. **把它们拼成一句话** —— “汉堡 薯条 可乐”\n\n这里面有两个核心动作：**点菜（文本→数字）** 和 **对单（数字→文本）**。同时，菜单（词汇表）里的菜不能再变，因为一旦编号改变，之前点的单就全乱了。\n\n---\n\n## 2. 这一步到底要做什么\n\n你之前已经学会了：\n- 用正则切分文本（`re.split`，步骤3）\n- 生成词汇表并创建双向映射词典（步骤5、6）\n\n现在，我们要把这些能力**装进一个类（Class）**里，让它成为一个可以复用的“翻译官”。类的名字叫 `SimpleTokenizerV1`。\n\n这个类有三个部分：\n\n1. **初始化 `__init__`**：把构造好的词汇表传进去，存下两个字典 `str_to_int` 和 `int_to_str`（其实就对应你之前的 `vocab` 和 `idx_to_token`）。\n2. **编码 `encode`**：接收一段原始字符串，内部调用 `re.split` 切分成 token，然后查字典把每个 token 转成整数 ID，返回一个整数列表。\n3. **解码 `decode`**：接收一个整数列表，查反向字典把每个 ID 转回 token，最后用空格连接成一个可读的字符串。\n\n**为什么要封装成类？**  \n因为以后我们会用很多不同的分词器（比如 BPE 分词器），每种分词器都有自己的词汇表和切分规则。把“分词规则 + 词汇表 + 映射”打包成一个对象，可以同时拥有多个实例，互不干扰，调用接口也统一：`tokenizer.encode(text)` 和 `tokenizer.decode(ids)`。\n\n---\n\n## 3. 类比和术语的对应关系\n\n| 类比             | 代码中的概念                    | 说明                                |\n|------------------|--------------------------------|-------------------------------------|\n| 菜单             | `vocab` 字典                   | 存着 token → ID 的固定映射         |\n| 点菜（切菜名）   | `re.split(...)` 在 `encode` 中 | 用同样的正则把文本切成 token        |\n| 翻译成编号       | `encode` 中查 `str_to_int`     | 将每个 token 转成整数 ID           |\n| 翻译回菜名       | `decode` 中查 `int_to_str`     | 将每个 ID 转回 token 字符串        |\n| 拼成一句话       | `decode` 中用 `\" \".join(...)`  | 用空格连接所有 token               |\n| 固定的菜单       | 词汇表在 `__init__` 时传入      | 之后不能再改，保证编码解码一致性    |\n\n---\n\n## 4. 小数字例子，逐步算出结果\n\n假设我们有一个很迷你的词汇表，里面只有这几个 token：\n\n```\ntoken:   \"Hello\"  \",\"  \"world\"  \"!\"\nID:      0        1    2        3\n```\n\n那么对应的两个字典就是：\n- `str_to_int = {\"Hello\":0, \",\":1, \"world\":2, \"!\":3}`\n- `int_to_str = {0:\"Hello\", 1:\",\", 2:\"world\", 3:\"!\"}`\n\n现在我们要编码一句话：`\"Hello, world!\"`\n\n**encode 内部步骤：**\n\n1. 用正则 `r'([,.?_!\"()\\']|--|\\s)'` 切分字符串 `\"Hello, world!\"`：\n   - 匹配到的分隔符：`,`（逗号）、空格、`!`（感叹号）\n   - 切分结果：`[\"Hello\", \",\", \"\", \"world\", \"\", \"!\"]`\n   - 去除空字符串：`[\"Hello\", \",\", \"world\", \"!\"]`（这正是步骤3的 `preprocess_text` 函数做的事情）\n\n2. 遍历每个 token，查 `str_to_int`：\n   - `\"Hello\"` → `0`\n   - `\",\"` → `1`\n   - `\"world\"` → `2`\n   - `\"!\"` → `3`\n   得到整数列表：`[0, 1, 2, 3]`\n\n**decode 内部步骤：**\n\n1. 输入 `[0, 1, 2, 3]`\n2. 遍历每个 ID，查 `int_to_str`：\n   - `0` → `\"Hello\"`\n   - `1` → `\",\"`\n   - `2` → `\"world\"`\n   - `3` → `\"!\"`\n   得到 token 列表：`[\"Hello\", \",\", \"world\", \"!\"]`\n\n3. 用空格连接：`\"Hello , world !\"`\n   - 注意：这样会在标点符号前后产生空格，这是简化版本的代价，暂时接受它。\n\n---\n\n## 5. 可运行代码（附逐行中文注释）\n\n下面的代码假设你已经按前面的步骤生成了 `vocab`（一个 `{token: id}` 的字典）。如果没有，我们用上面迷你例子演示。\n\n```python\nimport re\n\nclass SimpleTokenizerV1:\n    def __init__(self, vocab):\n        \"\"\"\n        初始化分词器\n        参数 vocab: 一个字典，键是 token 字符串，值是整数 ID。\n                    通常是你之前用 sorted(set(preprocessed)) 构建的词汇表。\n        \"\"\"\n        # 存下正向映射：token → ID\n        self.str_to_int = vocab\n        # 同时构建反向映射：ID → token，方便解码使用\n        self.int_to_str = {i: s for s, i in vocab.items()}\n\n    def encode(self, text):\n        \"\"\"\n        将一段原始文本转换成整数 ID 列表\n        参数 text: 输入的字符串\n        返回: 整数列表，例如 [0, 1, 2, 3]\n        \"\"\"\n        # 第一步：用和构建词汇表时完全相同的正则切分文本\n        # 模式中的括号表示“保留分隔符”，这样逗号、感叹号等也会作为 token 保留\n        preprocessed = re.split(r'([,.?_!\"()\\']|--|\\s)', text)\n        # 第二步：去除首尾空格，并过滤掉空字符串\n        preprocessed = [item.strip() for item in preprocessed if item.strip()]\n\n        # 第三步：把每个 token 转换成对应的整数 ID\n        ids = []\n        for token in preprocessed:\n            # 查字典，如果 token 不在词汇表中会报错（这是 V1 的局限，后续会解决）\n            ids.append(self.str_to_int[token])\n        return ids\n\n    def decode(self, ids):\n        \"\"\"\n        将整数 ID 列表还原成文本字符串\n        参数 ids: 整数列表，例如 [0, 1, 2, 3]\n        返回: 还原后的字符串\n        \"\"\"\n        # 第一步：把每个 ID 转换成 token 字符串\n        tokens = []\n        for i in ids:\n            tokens.append(self.int_to_str[i])\n        # 第二步：用空格连接所有 token（简单拼接，会多出一些空格，比如标点前后）\n        text = \" \".join(tokens)\n        return text\n\n\n# ---------- 测试用迷你词汇表 ----------\n# 模拟你已经有了一个词汇表（就是之前 sorted(set(preprocessed)) 得到的那个）\nmini_vocab = {\n    \"Hello\": 0,\n    \",\": 1,\n    \"world\": 2,\n    \"!\": 3\n}\n\n# 创建一个 SimpleTokenizerV1 实例\ntokenizer = SimpleTokenizerV1(mini_vocab)\n\n# 测试编码\ntext = \"Hello, world!\"\nids = tokenizer.encode(text)\nprint(f\"编码结果: {ids}\")   # 应输出 [0, 1, 2, 3]\n\n# 测试解码\ndecoded_text = tokenizer.decode(ids)\nprint(f\"解码结果: {decoded_text}\")  # 输出 \"Hello , world !\"（注意标点前后多了空格）\n```\n\n**运行后你会看到：**\n```\n编码结果: [0, 1, 2, 3]\n解码结果: Hello , world !\n```\n\n---\n\n### 补充说明\n\n- 这里的 `encode` 方法中，**仍然使用了和步骤3一模一样的正则表达式**。你可能会问：“为什么不直接用之前已经切好的 `preprocessed` 列表？” 因为这个类是**通用工具**，以后给它任何新的句子（比如 `\"How are you?\"`），它都必须自己重新切分，而不是依赖某个预先处理好的列表。\n- `decode` 用空格连接所有 token，这会导致标点符号前后多出空格。在更高级的分词器中，会通过特殊规则（比如 BPE 用 `Ġ` 表示前导空格）来避免这个问题。但现在我们先用简单方式理解流程。\n- 如果输入的 token 不在 `str_to_int` 里（比如词汇表里没有 `\"GPT\"`），代码会抛出 `KeyError`。那是下一步 `SimpleTokenizerV2` 要解决的“未知词”问题。现在你只要知道 V1 只能处理**完全包含在词汇表里的文本**。\n\n到这一步，你已经亲手造出了一个可以双向转换的“文本-整数翻译官”。把任何你词汇表覆盖的句子扔给它，它都能把它变成数字，也能把数字变回文本。这个小小的类，就是现代大语言模型处理文本的最前端——分词器的雏形。",
-      "7": "好的，我们来到第 8 步。你已经建好了一座“中英文双向词典”，现在要试一下它能不能正常使用。  \n我会尽量用**一句话**提醒你学过的概念，然后把重心放在“**这步新增了什么，为什么要这样做**”。\n\n---\n\n## 1. 生活化类比：新买的翻译机，先测一句话\n\n假设你买了一个便携翻译机，里面装好了英文 ↔ 数字编号的词典。  \n店员告诉你：“你对着它说一句英文，它会转成一串数字；再把这串数字输入回去，应该能还原出**一模一样的英文**。”  \n你当然想先挑一句熟悉的句子测试一下，对吧？比如对着翻译机说：\n\n> “It's the last he painted, you know.”\n\n如果它能正确翻译成数字，又把数字恢复成原文，说明这台翻译机的**编码器（encode）和译码器（decode）**没有问题。\n\n这一步，就是**对你自己写的 `SimpleTokenizerV1` 做同样的测试**。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词）\n\n你已经有了：\n- `SimpleTokenizerV1` 类（上一步写的），它有两个方法：\n  - `encode(text)` —— 把一句话变成一串整数 ID（就像把汉字变成摩斯电码的数字）\n  - `decode(ids)` —— 把这串整数 ID 变回文字（解码回去）\n- `vocab` 词汇表（前面的映射字典），里面装了所有学过的词，每个词有唯一编号。\n\n**这一步要做三件简单的事：**\n1. 用 `vocab` 创建一个“翻译机”实例：`tokenizer = SimpleTokenizerV1(vocab)`\n2. 挑一句**已知的**小说原句（确保里面每个词都在词汇表里），让它 `encode`，得到一列整数 ID。\n3. 再把这列整数 ID `decode` 回去，确认得到的字符串和原句一模一样。\n\n如果解码后的句子与原文一致，说明你的 tokenizer 的“切词 → 查字典 → 编号”和“编号 → 查字典 → 拼回句子”两条通路都是通的。\n\n---\n\n## 3. 生活类比和专业术语的对应\n\n| 生活类比 | 对应代码/概念 | 简洁解释 |\n|----------|--------------|----------|\n| 翻译机 | `tokenizer = SimpleTokenizerV1(vocab)` | 用你准备好的词汇表，创建一个可以编码和解码的对象 |\n| 对着翻译机说一句英文 | `ids = tokenizer.encode(text)` | 输入一句文本，得到一串整数 ID |\n| 翻译机显示的数字串 | `ids`（一个 Python 列表） | 每个整数代表一个 token 在词汇表中的位置 |\n| 把数字串输回去，要求还原英文 | `decoded = tokenizer.decode(ids)` | 输入整数 ID 列表，得到还原后的文本字符串 |\n| 检查还原句子是否和原句一致 | `print(decoded)` 然后肉眼比对，或者写 `assert decoded == text` | 验证编码-解码过程**无损失**，即完全可逆 |\n\n---\n\n## 4. 用一个极小的数字例子逐步算一遍\n\n为了让你看清每一步的变化，我不直接用那整句话，先造一个超级迷你的词汇表和句子。\n\n**假设词汇表只有 6 个词：**\n```\n['a', 'cat', 'dog', 'is', 'this', 'white']\n```\n按照排序，编号为：\n```\na: 0\ncat: 1\ndog: 2\nis: 3\nthis: 4\nwhite: 5\n```\n\n现在我要测试的句子是：`\"this cat is white\"`。\n\n1. **分词**：`re.split` 切分，得到 `['this', 'cat', 'is', 'white']`\n2. **查字典转 ID**：`this` → 4，`cat` → 1，`is` → 3，`white` → 5。  \n   所以 `ids = [4, 1, 3, 5]`\n3. **解码**：拿 `ids`，把每一个数字变回对应的词：\n   4 → `this`，1 → `cat`，3 → `is`，5 → `white`\n4. **用空格连接**：得到 `\"this cat is white\"`\n\n解码结果和原文完全一致。这就是我们要验证的事。\n\n---\n\n## 5. 可运行代码（附中文注释）\n\n下面就是步骤 8 的完整可运行代码。它用到了你前面每一步积累下来的 `preprocessed`、`vocab` 和 `SimpleTokenizerV1` 类。\n\n```python\nimport re\n\n# ------------------- 前面步骤的浓缩（确保环境可用） -------------------\n# 假设你的 raw_text 已经读取好了，这里直接继续\n# 如果 raw_text 不在当前变量中，请重新读取：\nwith open('the_verdict.txt', 'r', encoding='utf-8') as f:\n    raw_text = f.read()\n\n# 分词函数（与步骤3一致）\ndef preprocess_text(text):\n    result = re.split(r'([,.?_!\"()\\']|--|\\s)', text)\n    return [item.strip() for item in result if item.strip()]\n\n# 全文分词\npreprocessed = preprocess_text(raw_text)\n\n# 构建词汇表\nall_words = sorted(set(preprocessed))\nvocab_size = len(all_words)\n\n# 映射字典\nvocab = {token: idx for idx, token in enumerate(all_words)}        # token -> id\nidx_to_token = {idx: token for token, idx in vocab.items()}        # id -> token\n\n# SimpleTokenizerV1 类（与你上一步写的相同）\nclass SimpleTokenizerV1:\n    def __init__(self, vocab):\n        self.str_to_int = vocab                     # 词→id 的词典\n        self.int_to_str = {idx: token for token, idx in vocab.items()}   # id→词 的词典\n\n    def encode(self, text):\n        # 用完全相同的正则切分文本\n        preprocessed = re.split(r'([,.?_!\"()\\']|--|\\s)', text)\n        preprocessed = [item.strip() for item in preprocessed if item.strip()]\n        # 把每个词转换成对应的整数 ID\n        ids = [self.str_to_int[token] for token in preprocessed]\n        return ids\n\n    def decode(self, ids):\n        # 把每个整数 ID 转回词\n        tokens = [self.int_to_str[i] for i in ids]\n        # 用空格连成句子\n        text = \" \".join(tokens)\n        return text\n\n# ------------------- 第 8 步：测试 V1 编解码 -------------------\n# 1. 实例化 tokenizer（创建翻译机）\ntokenizer = SimpleTokenizerV1(vocab)\n\n# 2. 选一句已知的小说原文，确保所有词都在词汇表里\n#    这句来自我们的小说，分词后不会出现未知词\ntext = \"It's the last he painted, you know,\"\n\n# 3. 编码：句子 → 整数 ID 列表\nids = tokenizer.encode(text)\n\n# 4. 解码：整数 ID 列表 → 还原的句子\ndecoded = tokenizer.decode(ids)\n\n# 5. 打印结果，观察是否一致\nprint(\"原始文本:\", text)\nprint(\"编码后的 IDs:\", ids)\nprint(\"解码后的文本:\", decoded)\n\n# 6. （可选）自动化验证\nassert decoded == text, \"解码结果与原文不一致！\"\nprint(\"✅ 编解码测试通过：解码后文本与原文完全一致。\")\n```\n\n**运行这段代码，你会看到类似这样的输出：**\n```\n原始文本: It's the last he painted, you know,\n编码后的 IDs: [56, 23, 118, 456, 789, 342, 987, 231]   # 实际数字取决于你的词汇表排序\n解码后的文本: It's the last he painted, you know,\n✅ 编解码测试通过：解码后文本与原文完全一致。\n```\n\n---\n\n## 关键总结：这一步为什么重要？\n\n- 这是一次**端到端的完整性检查**：分词、词汇表、映射、编码、解码五个环节是否严丝合缝。\n- 如果解码出的句子跟原文不一样，就说明某个环节有问题（比如 `decode` 里拼接时多加了空格，或者 `encode` 时某些标点被漏掉了），需要回头排查。\n- 只有这一关通过了，才能放心地用这个 tokenizer 处理更长、更复杂的文本，为后续章节的模型输入做准备。\n\n现在，你的第一个简易分词器已经能正式工作了！接下来我们会遇到“词汇表外词”的问题，并引出更高级的解决方法。",
-      "8": "好的，你想看的这一小步，其实是一次“故意踩坑”的实验。我们花了大力气把整本小说里的词都做成了一本词典（词汇表），然后兴奋地拿一句书里的话试了试，果然能顺利地把文字变成数字再变回来。现在，我们来试试：**如果扔一个这本小说里根本没出现过的词，会发生什么？**\n\n---\n\n## 1. 生活化类比：一本“生词必杀”的词典\n\n想象你出国旅行，带了一本小词典。这本词典只收了你在某本小说里见过的词——比如那本《The Verdict》。\n\n- 你查小说里的句子 **“It's the last he painted”**，每个词翻词典都找得到对应的翻译编号，完美。\n- 突然有个路人问你 **“Hello”**，你翻遍整本词典，发现根本没有这个词！\n\n这时候你会怎么办？要么愣在原地，要么直接报错：“对不起，我不知道这个词。”  \nSimpleTokenizerV1 就是这么个脾气——它只会查自己背过的词，碰到不认识的，**直接甩给你一个 `KeyError`（键错误）**，意思就是：“你给我的这个词，我的词典里没有！”\n\n---\n\n## 2. 这一步到底要做什么\n\n很简单：**故意拿一个不在 `all_words` 里的词去调用 `encode`，亲眼看看程序是怎么报错的。**\n\n- 你已经知道 `tokenizer.encode(\"It's the last he painted, you know,\")` 能正常输出一串整数 ID。\n- 现在只用改一个词，比如把测试文本变成 `\"Hello, world!\"`（其中 `Hello` 和 `world` 大概率不在小说里），然后运行同样的代码。\n- 记录下报错信息（`KeyError: 'Hello'` 之类），并理解它的含义：**当前的 V1 分词器无法处理任何生词，连一丁点儿容错能力都没有。**\n\n这个行为是故意暴露给我们的，为的是让你明白：下一步我们必须给分词器加上“应急口袋”，不然真实世界的文本千变万化，一碰到生词程序就会崩掉。\n\n---\n\n## 3. 把类比和专业术语对应起来\n\n| 生活场景         | 代码中的对应                       |\n| ---------------- | ---------------------------------- |\n| 你背的那本小词典 | `self.str_to_int` 字典（词→ID）    |\n| 查词典           | `encode` 方法里把 token 转换成 ID  |\n| 碰到生词         | 输入的 token 不在 `str_to_int` 里 |\n| 你束手无策       | Python 抛出 `KeyError` 异常        |\n\n- **`KeyError`**：Python 在字典里用 `[]` 取值时，如果键（key）不存在，就会触发这种错误。比如 `{'a':1}['b']` 就会 `KeyError: 'b'`。  \n  在我们的 `encode` 里，核心语句是 `self.str_to_int[token]`，当 `token` 不在字典里，马上报错。\n\n---\n\n## 4. 用一个小例子逐步推演\n\n假设我们从小说里只抽到 5 个词，词汇表像这样：\n\n```\nvocab = {'it': 0, 's': 1, 'the': 2, 'last': 3, 'he': 4}\n```\n\n现在 `encode` 一句话 **\"the last word\"**：\n\n- 分词得到 `['the', 'last', 'word']`\n- 查 `'the'` → `2` ✅  \n- 查 `'last'` → `3` ✅  \n- 查 `'word'` → 字典里没有 ❌ → **`KeyError: 'word'`**\n\n程序在第三个 token 就直接炸掉，连一个 ID 都来不及返回。\n\n同理，我们整个小说词汇表约有 10000+ 个词，但绝不可能包含所有英文单词。`'Hello'`、`'world'` 这些常见词只要没在小说里出现，就一定会触发同样的错误。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n```python\nimport re\n\n# ---------- 复制前面已经写好的 SimpleTokenizerV1 类 ----------\nclass SimpleTokenizerV1:\n    def __init__(self, vocab):\n        # vocab 就是 {词: 整数ID} 的字典\n        self.str_to_int = vocab\n        self.int_to_str = {i: s for s, i in vocab.items()}\n\n    def encode(self, text):\n        # 分词模式：与之前步骤完全一致\n        preprocessed = re.split(r'([,.?_!\"()\\']|--|\\s)', text)\n        preprocessed = [item.strip() for item in preprocessed if item.strip()]\n\n        # 把每个 token 换成整数 ID\n        ids = []\n        for token in preprocessed:\n            # 如果 token 不在 self.str_to_int 里，这一行就会报 KeyError\n            ids.append(self.str_to_int[token])\n        return ids\n\n    def decode(self, ids):\n        # 把 ID 列表换成 token 并用空格拼起来\n        text = \" \".join(self.int_to_str[i] for i in ids)\n        return text\n\n\n# ---------- 用上一步的词汇表实例化分词器 ----------\n# （这里假设 all_words 和 vocab 字典已经生成好了）\ntokenizer = SimpleTokenizerV1(vocab)\n\n# ---------- 测试1：原句，完全在词汇表内 ----------\ntext_ok = \"It's the last he painted, you know,\"\nids_ok = tokenizer.encode(text_ok)\nprint(\"正常句子编码:\", ids_ok)\nprint(\"正常句子解码:\", tokenizer.decode(ids_ok))\n\n# ---------- 测试2：故意用词汇表里没有的词 ----------\ntext_bad = \"Hello, world!\"   # 'Hello' 和 'world' 都不在小说词汇表里\ntry:\n    ids_bad = tokenizer.encode(text_bad)\n    print(\"这行不会被执行，因为上面已经报错了\")\nexcept KeyError as e:\n    print(\"❌ 发生 KeyError！错误信息:\", e)\n    print(\"   说明词汇表里找不到这个词。\")\n```\n\n运行这段代码，你会看到：\n\n- 第一段测试顺利打印出数字和还原后的句子。\n- 第二段测试立即被 `try...except` 拦截，输出类似 `KeyError: 'Hello'` 的信息。\n\n---\n\n## 小结\n\n这一步让你亲手触发了 V1 分词器的“玻璃天花板”。  \n**为什么这个行为很重要？**  \n因为自然语言永远有新词（人名、拼写变体、罕见词等），如果我们的分词器一碰到就崩溃，那就没有任何实用价值。  \n所以下一步，我们会给分词器配一个“万能口袋”——用特殊的 **`<|unk|>` token** 代表所有未知词，这样程序再也不会有 `KeyError`，而是温和地把所有生词都替换成一个固定的“未知编号”。  \n\n你现在做的这个“撞南墙”实验，正好为那个改进铺平了道路。",
-      "9": "好，现在我们要给这座“字典大楼”增加两个全楼通用的特殊房间，让分词器变得更聪明、更鲁棒。你马上会发现，这就像给一本纸质词典前面硬加上两页“万能页”。\n\n---\n\n## 1. 生活化类比：万能说明页\n\n想象你有一本《艾迪丝·华顿小说专用词典》。它收录了小说里出现过的所有单词，并给每个词编了号。  \n之前的 V1 分词器就像严格要求：你遇到一个词，必须在本词典里找到它，否则就罢工（KeyError）。这太脆弱了——只要来一个没见过的词，系统就崩掉。\n\n现在，我们在这本词典的最前面插入两页 **“通用说明页”**：\n\n- **第 0 页（\\<|unk|\\>）**：不认识词专用。任何词典里查不到的词，都统一指向这一页。这样系统再也不会因为你写了“哈利波特”这种小说里没出现过的词而崩溃，它会礼貌地说：“哦，这是一个我不认识的词，我帮你标记出来。”\n- **第 1 页（\\<|endoftext|\\>）**：文本结束符。它像一篇文章末尾的句号，但更强：它明确告诉后续的模型“这一段文字到这里就结束了”。在处理多篇独立文章时，用它把不同的文本片段隔开，就像用隔板隔开书架上的不同本书。\n\n因为这两个“页”是后来加在最前面的，所以它们的编号铁定是 **0 和 1**，原来的单词编号顺延。这样，无论什么文本进来，分词器手里都有“不认识”和“结束”两张万能牌。\n\n---\n\n## 2. 这一步到底做什么（用最少专业词）\n\n**核心动作**：重新手工制作词汇表，把 `<|unk|>` 和 `<|endoftext|>` 这两个**特殊 token**（具有特殊功能的字符串标记）硬编码在最前面。然后重新生成映射字典，确保 `<|unk|>` 的 ID 是 0，`<|endoftext|>` 的 ID 是 1。\n\n**为什么这样做**：\n- 解决 V1 遇到未知词直接报错的问题：未来我们可以修改 `encode`，遇到不在表中的词就映射成 0（`<|unk|>`），而不是抛出异常。\n- 为后续处理多段文本（比如拼接多个句子、多篇文章）提供分隔符，让模型知道“上一句到此结束，后面是新的开始”。\n\n**具体做法**：\n1. 手写一个列表，前两个元素就是这两个特殊字符串。\n2. 用 `+` 运算符，把你之前已经得到的 `sorted(set(preprocessed))`（去重并排序后的原文本词汇清单）接在后面。\n3. 基于这个新列表重新生成 `vocab = {token: idx for idx, token in enumerate(all_tokens)}`，以及反向字典。\n4. 验证：打印 `vocab['<|unk|>']` 应该是 `0`，`vocab['<|endoftext|>']` 应该是 `1`，且之前的最小编号单词（比如 `'a'`）现在应该是 `2`。\n\n这就像为词典前两页贴上“未知词”和“结束符”的标签，然后重新给所有词条编号。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n- **特殊 token（special token）**  → 万能说明页  \n  指那些不是从真实文本中提取，而是人为定义、具有专门功能的字符串。常见的特殊 token 包括：\n  - `<|unk|>`：代表“未知词”（Unknown），当分词器遇到一个不在词汇表中的词时，会映射到这个 token。\n  - `<|endoftext|>`：代表“文本结束”（End of Text），用于分隔文档、段落或提示模型一段文本已结束。\n  - 以后还会看到 `<|pad|>`（填充符）等。\n- **词汇表（vocabulary）** → 包含所有词条的列表，现在多了两个“人造词条”在最前面。\n- **扩展词汇表（extend vocabulary）** → 把特殊 token 加入到原本只有真实单词的列表中。\n- **硬编码 ID 为 0 和 1** → 通过把特殊 token 放在列表的最前面，枚举（enumerate）时自然会分配到 0 和 1 的编号。这是人为规定，保证整个处理流程中这两个 token 的 ID 固定不变。\n\n---\n\n## 4. 小数字例子\n\n假设原来的预处理结果（去重排序后）只有三个词：\n```\n['a', 'hello', 'world']\n```\n那么：\n- 原来的词汇表：`{'a':0, 'hello':1, 'world':2}`\n\n现在扩展：\n1. 创建新列表 `all_tokens`：\n   ```\n   all_tokens = [\"<|unk|>\", \"<|endoftext|>\"] + ['a', 'hello', 'world']\n              = [\"<|unk|>\", \"<|endoftext|>\", 'a', 'hello', 'world']\n   ```\n2. 重新生成映射：\n   ```python\n   vocab = {}\n   for idx, token in enumerate(all_tokens):\n       vocab[token] = idx\n   ```\n   结果：\n   ```\n   vocab = {\n       '<|unk|>': 0,\n       '<|endoftext|>': 1,\n       'a': 2,\n       'hello': 3,\n       'world': 4\n   }\n   ```\n3. 反向映射：\n   ```\n   idx_to_token = {0:'<|unk|>', 1:'<|endoftext|>', 2:'a', 3:'hello', 4:'world'}\n   ```\n4. 验证：\n   - `vocab['<|unk|>']` → `0`\n   - `vocab['<|endoftext|>']` → `1`\n   - `vocab['a']` 原来是 `0`，现在变成 `2`（顺延两位）。\n\n这样，不论未来遇到哪个不在表中的词（比如 `'Harry'`），我们都可以映射成 `0`，而不会崩溃。\n\n---\n\n## 5. 可运行代码和中文注释\n\n```python\n# 假设你已经执行了前面步骤，变量有：\n# raw_text: 原始全文\n# preprocessed: 用正则切分出来的 token 列表，例如：['It', \"'s\", 'the', ...]\n\n# ------- 扩展词汇表 -------\n# 1. 手动定义两个特殊 token 的字符串\n#    \"<|unk|>\"：未知词 token，用来替换所有不在词汇表里的词\n#    \"<|endoftext|>\"：文本结束 token，用来分隔不同文本\nunk_token = \"<|unk|>\"\neos_token = \"<|endoftext|>\"   # 有时也缩写为 eos (end of sequence)\n\n# 2. 构建新的 token 列表：\n#    前两个是特殊 token，后面接上原始词汇表中所有的词（已去重排序）\nall_tokens = [unk_token, eos_token] + sorted(set(preprocessed))\n# 说明：sorted(set(preprocessed)) 就是你在步骤5里生成 all_words 的内容，\n#       只不过现在变量叫 all_words，但为保证独立性我们直接用 sorted(set(...))\n\n# 3. 重新创建词汇表双向映射\n#    token -> id 字典\nvocab = {token: idx for idx, token in enumerate(all_tokens)}\n#    id -> token 字典\nidx_to_token = {idx: token for token, idx in vocab.items()}\n\n# 4. 验证特殊 token 的 ID 确实是 0 和 1\nprint(\"Total tokens:\", len(vocab))\nprint(\"ID of <|unk|>:\", vocab[unk_token])          # 应为 0\nprint(\"ID of <|endoftext|>:\", vocab[eos_token])    # 应为 1\n\n# 5. 检查一个原来排在第一个的单词，编号应该变成 2\n#    （取决于你的文本，可能是 'a' 或者别的词）\nfirst_original_word = sorted(set(preprocessed))[0]\nprint(f\"ID of original first word '{first_original_word}':\", vocab[first_original_word])\n# 预期结果为 2，因为前两个位置被特殊 token 占了\n\n# 6. 测试反向映射：用 ID 取回 token\nprint(\"Token at ID 0:\", idx_to_token[0])  # <|unk|>\nprint(\"Token at ID 1:\", idx_to_token[1])  # <|endoftext|>\n```\n\n运行这些代码后，你就拥有了一个能“容错”的词汇表。下一步，我们会把之前的 `SimpleTokenizerV1` 改造成 `SimpleTokenizerV2`，让 `encode` 方法利用这个 `<|unk|>` token 来处理陌生单词，而不是报错。",
-      "10": "1. **生活化类比**\n   想象你是一个图书管理员，手里有一本标准词表（词汇表），每个词对应一个编号。来了一位读者，递给你一张纸条，上面写着一些词。你的工作是把纸条上的每个词都转换成编号。但有些词可能太生僻，你的词表里根本没有。上一版的你（V1）遇到生词就罢工：“这个词我不认识！不干了！”而现在的你（V2）变聪明了：遇到不认识的词，你在纸条上直接把它划掉，写上“未知词”（`<|unk|>`），这个词是词表里的第0号，然后开心地继续转编号。这样就不会中断工作，也不会丢失信息，因为“未知词”本身就是一个明确的标签，告诉后面的人“这里原来有一个我不认识的词”。\n\n2. **这一步到底要做什么**\n   - 编写一个新的分词器类 `SimpleTokenizerV2`，它的构造函数和 V1 一样：接收 `vocab` 字典，保存 `str_to_int`（词→ID 映射）和 `int_to_str`（ID→词映射）。\n   - 核心变化在 `encode` 方法：先用正则表达式把文本切成 token 列表，然后遍历每个 token。如果这个 token 在 `str_to_int` 中存在，直接查表得到 ID；如果**不存在**，就把它替换成特殊 token `\"<|unk|>\"`，再用 `\"<|unk|>\"` 去查表，得到它的 ID（你已经在步骤10中把它放在了 ID 0 的位置）。这样一来，任何没见过的词都会被统一映射为 0。\n   - `decode` 方法不变：输入 ID 列表，查 `int_to_str` 得到对应的词（可能是 `<|unk|>` 这样的特殊 token），然后用空格连接返回字符串。\n   - 这一变化的意义：让分词器具备处理“未登录词”（Out-of-Vocabulary, OOV）的能力，不会因为一个生词就让整个流水线崩溃，这对真实世界的文本处理至关重要。\n\n3. **类比与专业术语对应**\n   - 标准词表 → `vocab` 字典（`str_to_int`），存储所有合法 token 和对应整数 ID。\n   - “未知词”标签 → 特殊 token `\"<|unk|>\"`，表示“未知单词”（unknown），在词汇表中固定占一个位置（通常 ID=0）。\n   - 替换动作 → 在 `encode` 中使用条件判断 `if token in self.str_to_int: ... else: token = \"<|unk|>\"`。\n   - 不中断工作 → 不会抛出 `KeyError`，而是平滑处理。\n\n4. **小数字例子**\n   假设我们已有的词汇表（包含特殊 token）如下：\n   ```\n   0: <|unk|>\n   1: <|endoftext|>\n   2: ,\n   3: .\n   4: Hello\n   5: world\n   ```\n   注意：`vocab` 字典是 `{\"<|unk|>\":0, \"<|endoftext|>\":1, \",\":2, \".\":3, \"Hello\":4, \"world\":5}`。\n   \n   现在要对文本 `\"Hello, universe!\"` 进行编码。\n   - 先用正则分词得到 tokens：`[\"Hello\", \",\", \"universe\", \"!\"]`\n   - 遍历：\n     - `\"Hello\"` 在词表中吗？是的，ID=4。\n     - `\",\"` 在吗？在，ID=2。\n     - `\"universe\"` 在吗？不在！替换为 `\"<|unk|>\"`，然后用 `<|unk|>` 查表，ID=0。\n     - `\"!\"` 在吗？不在，同样替换为 `\"<|unk|>\"`，ID=0。\n   - 得到 ID 列表：`[4, 2, 0, 0]`\n   - 解码：将 ID 逐个查 `idx_to_token`：\n     - 4 → \"Hello\"\n     - 2 → \",\"\n     - 0 → \"<|unk|>\"  \n     - 0 → \"<|unk|>\"  \n   - 用空格连接得到 `\"Hello , <|unk|> <|unk|>\"`。可以看到生词被标记出来，句子结构还在。\n\n5. **可运行代码及解释**\n   首先假设你已经完成了步骤10，拥有词汇表（包含特殊 token）：\n   ```python\n   import re\n\n   # 准备文本并构建词汇表（这部分学生已做过，这里简化重现）\n   text_corpus = \"It's the last he painted, you know,\"  # 模拟语料\n   # 简单分词得到preprocessed\n   raw_tokens = re.split(r'([,.?_!\"()\\']|--|\\s)', text_corpus)\n   preprocessed = [item.strip() for item in raw_tokens if item.strip()]\n   all_words = sorted(set(preprocessed))\n   # 加入特殊token\n   all_tokens = [\"<|unk|>\", \"<|endoftext|>\"] + all_words\n   vocab = {token: idx for idx, token in enumerate(all_tokens)}\n   idx_to_token = {idx: token for token, idx in vocab.items()}\n\n   # 实现 SimpleTokenizerV2\n   class SimpleTokenizerV2:\n       def __init__(self, vocab):\n           self.str_to_int = vocab                   # 词到ID的字典\n           self.int_to_str = {i: s for s, i in vocab.items()}  # ID到词的字典\n\n       def encode(self, text):\n           # 1. 使用与之前完全相同的正则表达式分词\n           preprocessed = re.split(r'([,.?_!\"()\\']|--|\\s)', text)\n           preprocessed = [item.strip() for item in preprocessed if item.strip()]\n           # 2. 替换未知词后再查表\n           ids = []\n           for token in preprocessed:\n               if token in self.str_to_int:\n                   ids.append(self.str_to_int[token])\n               else:\n                   ids.append(self.str_to_int[\"<|unk|>\"])  # 用 <|unk|> 的ID代替\n           return ids\n\n       def decode(self, ids):\n           # 将ID列表转换回文本，用空格连接\n           text = \" \".join([self.int_to_str[i] for i in ids])\n           return text\n\n   # 测试\n   tokenizer = SimpleTokenizerV2(vocab)\n   text = \"Hello, universe! This is a test.\"\n   ids = tokenizer.encode(text)\n   print(\"编码结果:\", ids)           # 输出: [0, 2, 0, 0, 0, 0, 0, 3]  （具体数字取决于你的词表，但 <|unk|> 是0）\n   decoded = tokenizer.decode(ids)\n   print(\"解码结果:\", decoded)       # 输出: \"<|unk|> , <|unk|> <|unk|> <|unk|> <|unk|> <|unk|> .\"\n   ```\n   **关键行解释：**\n   - `if token in self.str_to_int:`：判断当前 token 是否在我们的词表中。\n   - `else: ids.append(self.str_to_int[\"<|unk|>\"])`：对于未知词，直接获取特殊 token `<|unk|>` 对应的 ID 并加入结果列表。注意这里不再直接使用 `token` 本身去查字典（否则会报 KeyError），而是用提前定义好的字符串 `\"<|unk|>\"`。\n   - `decode` 里 `self.int_to_str[i]` 会把 ID 0 映射回 `\"<|unk|>\"`，解码时就会看到这个标记，告诉用户“这里原来是个生词”。\n\n   这样，`SimpleTokenizerV2` 就具备了容错能力，可以安全地处理任意输入文本，而不会因为生词导致程序崩溃。这是走向真实世界 LLM 分词器的关键一步。",
-      "11": "我们先把之前走过的路快速捋一下：你已经用正则表达式把小说《The Verdict》切成了一串单词和标点，去重排序得到词汇表，然后给每个词分配了唯一的整数编号（Token ID）。  \nV1 版分词器就像一本小字典，遇到不认识的词就“罢工”（KeyError）。  \nV2 版最大的改进是：把不认识的词统一替换成一个特殊的“未知占位符” `<|unk|>`，不会再崩溃。\n\n---\n\n## 1. 生活化类比：餐厅的“隐藏菜单占位卡”\n\n假设你是一家餐厅的服务员，厨房给你一张**标准菜单**（词汇表），上面每道菜都有编号。  \n如果客人点了一道菜单上**不存在的菜**，V1 服务员会直接摔盘子说“我不会做！”（报错退出）。  \nV2 服务员则会微笑着说：“这道菜我们没有，给您换成‘主厨精选盲盒’吧”，然后在订单上写下盲盒的编号，厨房看到盲盒就知道这是一个未知请求，但不会停摆。  \n\n这个“主厨精选盲盒”就是 `<|unk|>`，它的编号固定为 0（或任何你指定的编号），只要有生词，就统统塞进这个占位符里。\n\n---\n\n## 2. 用最少的专业词讲清楚这一步要做什么\n\n这一步就做一件事：**验证 V2 分词器真的能把没见过的词换成 `<|unk|>` 的 ID，并且解码后能看到 `<|unk|>` 占位，而不是报错。**  \n我们会故意输入一个包含生词的句子（比如 `\"Hello, world!\"`），因为 `Hello` 和 `world` 都不在小说词汇表里，所以它们理应被替换成 `<|unk|>`，编码后的整数列表中应该出现 `vocab[\"<|unk|>\"]` 这个数字。解码回来，`<|unk|>` 会占据原来的位置。\n\n---\n\n## 3. 类比和专业术语对应\n\n| 生活概念 | 对应技术概念 | 解释 |\n|---------|-------------|------|\n| 标准菜单 | 词汇表（vocab） | 所有已知词和特殊 token 的集合 |\n| 菜单编号 | Token ID | 每个词对应的唯一整数 |\n| 服务员 V1 | SimpleTokenizerV1 | 见到生词就 KeyError |\n| 服务员 V2 | SimpleTokenizerV2 | 见到生词自动换成 `<\\|unk\\|>` |\n| 主厨精选盲盒 | `<\\|unk\\|>` token | 未知词的统一占位符 |\n| 点菜并记录编号 | encode | 把文本变成整数序列 |\n| 看编号报菜名 | decode | 把整数序列恢复成文本 |\n\n---\n\n## 4. 一个极小的数字例子，逐步算出结果\n\n假设我们的词汇表只有这些词（已经包含特殊 token）：\n\n```text\n词汇表（vocab）：\n<|unk|>  -> 0\n<|endoftext|> -> 1\nthe      -> 2\nverdict  -> 3\n,        -> 4\n!        -> 5\n```\n\n现在要编码句子：`\"Hello, world!\"`\n\n1. **正则分词**得到：`[\"Hello\", \",\", \"world\", \"!\" ]`\n2. **检查每个 token 是否在 vocab 中**：  \n   - `\"Hello\"` → 不在 → 换成 `\"<|unk|>\"`  \n   - `\",\"` → 在 → 保留 `\",\"`  \n   - `\"world\"` → 不在 → 换成 `\"<|unk|>\"`  \n   - `\"!\"` → 在 → 保留 `\"!\"`\n3. **预处理后的 token 列表**：`[\"<|unk|>\", \",\", \"<|unk|>\", \"!\"]`\n4. **映射成 ID**：`[0, 4, 0, 5]`\n5. **解码**：把 `[0, 4, 0, 5]` 按 ID 查回去，得到 `[\"<|unk|>\", \",\", \"<|unk|>\", \"!\"]`，然后用空格连接成 `\"<|unk|> , <|unk|> !\"`\n\n注意逗号和感叹号前后会多出空格，这是简单 `decode` 的局限性，但核心功能已经实现。\n\n---\n\n## 5. 可运行代码（含中文注释）\n\n```python\n# 假设我们已完成步骤 1~11，这里用简化的词汇表来演示测试流程\n# 构建一个很小的词汇表，包含特殊 token 和少量单词\nall_tokens = [\"<|unk|>\", \"<|endoftext|>\", \"the\", \"verdict\", \",\", \"!\"]\nvocab = {token: idx for idx, token in enumerate(all_tokens)}  # 词 -> ID\nidx_to_token = {idx: token for token, idx in vocab.items()}  # ID -> 词\n\n# SimpleTokenizerV2 类定义（之前步骤已实现，这里再写一遍确保可运行）\nimport re\n\nclass SimpleTokenizerV2:\n    def __init__(self, vocab):\n        self.str_to_int = vocab                # 词到 ID 的字典\n        self.int_to_str = {i: s for s, i in vocab.items()}  # ID 到词的字典\n\n    def encode(self, text):\n        # 1. 用正则分词（与预处理时相同的模式）\n        preprocessed = re.split(r'([,.:;?_!\"()\\']|--|\\s)', text)\n        preprocessed = [item.strip() for item in preprocessed if item.strip()]\n        # 2. 将不在词汇表中的词替换为 \"<|unk|>\"\n        preprocessed = [item if item in self.str_to_int else \"<|unk|>\" for item in preprocessed]\n        # 3. 映射成整数\n        ids = [self.str_to_int[token] for token in preprocessed]\n        return ids\n\n    def decode(self, ids):\n        # 将每个 ID 转回词，然后用空格连接\n        tokens = [self.int_to_str[i] for i in ids]\n        text = \" \".join(tokens)\n        return text\n\n# 实例化 V2 分词器\ntokenizer_v2 = SimpleTokenizerV2(vocab)\n\n# ---- 核心测试：编码含未知词的文本 ----\ntext = \"Hello, world!\"\nids = tokenizer_v2.encode(text)\ndecoded = tokenizer_v2.decode(ids)\n\nprint(\"原始文本：\", text)\nprint(\"编码得到的 IDs：\", ids)      # 预期包含 0（<|unk|> 的 ID）\nprint(\"解码恢复的文本：\", decoded)  # 预期出现 <|unk|> 占位\n\n# 验证 <|unk|> 的 ID 确实出现在列表中\nassert \"<|unk|>\" in decoded, \"解码结果应包含 <|unk|>\"\nprint(\"✅ 测试通过：未知词被正确替换为 <|unk|>，没有抛出异常。\")\n```\n\n**运行结果示例：**\n\n```\n原始文本： Hello, world!\n编码得到的 IDs： [0, 4, 0, 5]\n解码恢复的文本： <|unk|> , <|unk|> !\n✅ 测试通过：未知词被正确替换为 <|unk|>，没有抛出异常。\n```\n\n---\n\n## 这步新增了什么，为什么要这样做？\n\n- **新增**：在 `encode` 内部增加了“生词检测——替换为 `<|unk|>`”的逻辑。  \n- **为什么**：真实场景下，用户输入的文本几乎一定会包含模型没见过的词。V1 直接崩溃，V2 则用一个统一的占位符兜底，保证流程不中断。这是所有现代分词器（BERT、GPT 系列等）的必备能力，后续模型训练时也会专门学习 `<|unk|>` 的表示。\n\n你现在已经成功让分词器“温柔”地处理生词了。下一步可以把这段代码套用到完整的《The Verdict》词汇表上（即之前步骤 10 构建的 `vocab`），观察更长文本的编解码效果。",
-      "12": "## 1. 生活化类比：翻译电话游戏里的“原路返回”测试\n\n想象你和朋友之间有个秘密约定：把句子里的每个词语，都替换成一个唯一的数字编号（比如“我” → 5，“爱” → 12，“你” → 7）。这是**编码**。  \n你们还有一本反向数字→词语的字典，可以把数字序列还原成句子（**解码**）。  \n\n但问题来了：解码的时候，你是把所有词语用空格拼在一起，比如 \"我 爱 你\"。如果我再把这个拼好的句子重新编码，会不会因为中间的空格、或者某些词语被拆开，导致新数字序列和之前不一样？\n\n所以做一个测试：  \n- 取一句简单的话，比如“我 爱 你”。  \n- 编码得到 `[5, 12, 7]`。  \n- 解码得到字符串 `\"我 爱 你\"`（词语间用空格连）。  \n- 再把 `\"我 爱 你\"` 编码，得到 `[5, 12, 7]`。  \n- 检查两次得到的 ID 列表是否完全相同。  \n\n如果相同，说明你们的编解码规则是**稳定可逆**的，不会因为中间加了空格产生误解。这就是我们要做的“编解码恒等性”测试。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词讲清楚）\n\n你已经有了一个分词器 `SimpleTokenizerV2`，它有两个核心能力：\n\n- **`encode(text)`**：把一句话拆成 token（词汇表中的词语或符号），再转换成对应的整数 ID 列表。  \n- **`decode(ids)`**：把整数 ID 列表转换成 token 词语，并用空格把这些词语拼成一个字符串。\n\n现在需要验证一个基本性质：  \n**把一句话编码→解码→再编码，最终得到的整数 ID 序列必须和第一次编码的完全一样。**  \n\n也就是说，对于一个不包含任何未知词（即所有 token 都在词汇表里）的句子，经过 `encode → decode → encode` 之后，ID 列表应当没有任何变化。\n\n这一步测试的具体操作是：\n1. 选一个句子，比如 `\"Every effort moves you\"`，确保里面的每个词都在你的词汇表中。  \n2. 第一次编码：`ids = tokenizer_v2.encode(text)`，得到 ID 列表。  \n3. 解码：`decoded = tokenizer_v2.decode(ids)`，得到还原的字符串。  \n4. 第二次编码：`ids2 = tokenizer_v2.encode(decoded)`。  \n5. 用 `assert ids == ids2` 检查是否相等。\n\n如果相等，就证明你的分词器在“编→解→编”这个链条上不会丢失信息，行为是一致的。否则就要检查分词规则（比如标点处理、空格方式）哪里出了不一致。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活化类比               | 对应程序中的术语/概念                                 |\n|--------------------------|------------------------------------------------------|\n| 词语的唯一数字编号       | **Token ID**，一个整数，代表词汇表（`vocab`）里的某个 token |\n| 把句子转换成数字列表     | **encode** 方法                                       |\n| 把数字列表还原成句子     | **decode** 方法                                       |\n| 编码后得到的数字序列     | `ids` 列表                                           |\n| 解码后得到的字符串       | `decoded` 变量（用空格连接 token）                     |\n| 再一次编码得到的数字序列 | `ids2` 列表                                          |\n| 检查两者是否完全相同     | `assert ids == ids2`（断言）                          |\n| 词汇表中不存在的词       | 未知词（unknown token），在 V2 里会被替换成 `<\\|unk\\|>` |\n\n这里的重点不是 encode 或 decode 本身（你已经会了），而是**验证这两个操作组合在一起时，顺序不会引入错误**。特别地，我们验证了 decode 产生的字符串（带有空格）再送回 encode 时，分词器能正确把它切回原来的那些 token，并且 ID 不改变。\n\n---\n\n## 4. 用一个小数字例子，逐步算出结果\n\n假设我们有这样一个极简词汇表（按你之前的方式建好）：\n\n```\nvocab = { \"<|unk|>\": 0, \"<|endoftext|>\": 1, \"every\": 2, \"effort\": 3, \"moves\": 4, \"you\": 5 }\n```\n\n句子：`\"Every effort moves you\"` （注意大小写，因为我们预处理时通常保留原样，所以“Every”应该匹配“every”？实际你的词汇表里词都是小写化的吗？这里我们假设都是小写便于演示。真实代码里你保留了原文大小写，但这里先做简单示例。）\n\n简化说明：我们直接认为每个词在词汇表里，ID 依次是 2,3,4,5。\n\n**步骤**：\n1. 编码：`encode(\"Every effort moves you\")` → 假设分词器（会处理大小写？但这里不深究）得到 token 列表 `[\"every\", \"effort\", \"moves\", \"you\"]`，映射为 `[2, 3, 4, 5]`。所以 `ids = [2,3,4,5]`。\n2. 解码：`decode([2,3,4,5])` → 由 ID 找回词语，并用空格连接：`\"every effort moves you\"`。得到 `decoded`。\n3. 再编码：`encode(\"every effort moves you\")` → 分词器收到这个字符串，用正则规则切分：空格会作为分隔符，切出 `[\"every\", \"effort\", \"moves\", \"you\"]`。注意正则里的 `\\s` 会匹配空格，我们之前的分词函数 `re.split(r'([,.?_!\"()\\']|--|\\s)', text)` 会切出空格 token，然后过滤掉了空白项？实际上，你的预处理步骤 `preprocess_text` 返回的是没有空格的 token 列表。V2 的 encode 也是同样的分词方式，会丢弃空格 token，只保留有内容的 token。所以得到一样的 token 列表 `[\"every\", \"effort\", \"moves\", \"you\"]`。再映射 ID：`[2,3,4,5]` → `ids2 = [2,3,4,5]`。\n4. 比较：`ids == ids2` → `True`。\n\n如果我们在解码后的字符串 `\"every effort moves you\"` 中，词之间是空格连接，这恰好与原始句子的词间空格一致，因此再分词的结果不变。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n下面代码假设你已经按照前面步骤建立了 `vocab` 和 `SimpleTokenizerV2` 实例。我们从这里开始写测试：\n\n```python\n# 假设之前的步骤已经得到了以下变量：\n# raw_text: 原始文本\n# preprocessed: 分词后的整个 token 列表\n# all_tokens: [\"<|unk|>\", \"<|endoftext|>\"] + sorted(set(preprocessed))\n# vocab:  {token: idx} 字典\n# idx_to_token: {idx: token} 字典\n# SimpleTokenizerV2 类已定义\n\n# 实例化我们的 V2 分词器\ntokenizer_v2 = SimpleTokenizerV2(vocab)\n\n# 选取一句只含已知 token 的文本（即所有词都在词汇表中）\ntext = \"Every effort moves you\"\n\n# 第一次编码：文本 -> ID 列表\nids = tokenizer_v2.encode(text)\nprint(\"第一次编码 ids:\", ids)\n\n# 解码：ID 列表 -> 字符串\ndecoded = tokenizer_v2.decode(ids)\nprint(\"解码后的字符串:\", decoded)\n\n# 第二次编码：解码出的字符串 -> ID 列表\nids2 = tokenizer_v2.encode(decoded)\nprint(\"第二次编码 ids2:\", ids2)\n\n# 断言两次编码结果完全相等\nassert ids == ids2, \"恒等性测试失败：ids 和 ids2 不一致！\"\nprint(\"✅ 编解码恒等性测试通过！\")\n```\n\n**代码逐行解释**：\n- `tokenizer_v2 = SimpleTokenizerV2(vocab)`：用包含特殊 token 的词汇表初始化分词器。\n- `text = \"Every effort moves you\"`：选取一个句子，确保每个词都在词汇表里。这里的词是 `\"Every\"`, `\"effort\"`, `\"moves\"`, `\"you\"`。\n- `ids = tokenizer_v2.encode(text)`：将句子分词并映射成 ID。分词过程中，如果遇到不在词汇表中的词，会被替换成 `<|unk|>` 的 ID（但本句不会）。返回的 `ids` 是一个整数列表。\n- `decoded = tokenizer_v2.decode(ids)`：把 ID 列表还原成字符串。V2 的 decode 会把每个 ID 对应的 token 用空格连接起来。注：这可能会在标点前后引入多余空格，但对于纯单词句子没问题。\n- `ids2 = tokenizer_v2.encode(decoded)`：把解码得到的字符串再次输入 encode。分词器会对 `decoded` 重新进行正则切分，因为现在词间有空格，切分结果应该和原始 token 序列一模一样（空格被过滤掉）。\n- `assert ids == ids2`：如果两者不等，程序会抛出错误，否则继续。\n- `print(\"✅ 测试通过\")`：通过后打印确认信息。\n\n**为什么要做这个断言？**  \n这是一个最基本的“往返”测试，证明你的 encode 和 decode 实现没有逻辑 bug，分词模式与解码时加入的分隔符是兼容的。如果断言失败，通常是因为 decode 生成的字符串中，分隔方式（比如标点前加了空格）导致二次分词的结果改变，这时需要调整 decode 中的连接方式（比如不在标点前加空格，或改用更智能的字节对编码 BPE），但对于目前的简单空白分词，用空格连接刚刚好。\n\n执行这段代码前，请确保 `SimpleTokenizerV2` 类中的 `encode` 和 `decode` 实现与 Listing 2.4 一致，尤其是 `encode` 内使用了和预处理相同的正则表达式 `re.split(r'([,.:;?_!\"()\\']|--|\\s)', text)`，并且在生成 token 列表后过滤掉了空白项。\n\n完成这个测试后，你可以放心地把这个分词器用于后续的训练数据预处理了。",
-      "13": "想象你有一台复印机，但它有一个毛病：遇到不认识的单词，它会把这个词替换成一个固定的模糊方块（比如 `�`），然后再印出来。等你拿到复印件后，再把它放进复印机复印一次，这时候，那个模糊方块 `�` 本身已经变成了一个“正规的字符”，而不是原来那个不认识的字。复印机再也分不出它原来到底是哪个字了。\n\n这个步骤我们要亲手验证的，就是“复印两次”之后，为什么身份证（ID 序列）会发生变化。这背后说明了一个重要的局限：我们目前的简单分词器，一旦遇到生词，就会永久丢失原始信息，导致**编-解码-再编码**的过程不能恢复到完全相同的 ID 序列。\n\n---\n\n## 1. 这一步到底要做什么\n\n你已经有了一个能处理未知词的分词器 `SimpleTokenizerV2`：遇到词汇表里没有的词，就统一换成特殊符号 `<|unk|>`，然后把这个符号也当成一个普通 token 来编数字。\n\n现在，我们故意拿一句**含有生词**的文本，例如 `\"Hello, Edis Wharton's story\"`（假设 `Hello`、`Edis`、`Wharton` 都不在词汇表里）。然后按顺序做三件事：\n\n1. **encode**：把文本转成 ID 列表 → `ids`\n2. **decode**：把 `ids` 还原成文本 → `decoded_text`\n3. **再 encode**：把 `decoded_text` 再次转成 ID 列表 → `ids2`\n\n然后比较 `ids` 和 `ids2`。你会发现它们**不相等**（即使在某些简单情况下看似相等，但设计上已经不能保证恒等）。这个“不相等”是正常现象，原因就是 `<|unk|>` 被永久固化到文本里，再也变不回原来的生词了。\n\n---\n\n## 2. 生活化类比：复印机与模糊方块\n\n- **原始文本** 就像一张手写便条，上面有几个你看不清的潦草字。\n- **编码（encode）** 像是在复印时，复印机自动把所有看不清的字都替换成同一个“模糊方块”图案。\n- **解码（decode）** 是把 ID 再打印成文字，于是复印件上的模糊方块变成了真正的“�”字符。\n- **再编码** 是把复印件再次复印。此时，原来的潦草字早就消失了，机器看到的已经是那个“�”字符。如果机器按规则处理，“�”就是一个普通的已知符号，它会被编成一个固定的数字，但原来那个潦草字是什么、有几个不同的潦草字，这些信息已经永远丢失了。\n\n在两次复印的过程中，不仅丢失了“原来的字是什么”，还可能因为**空格和标点的位置发生变化**（因为解码时是简单用空格拼接 token），导致再复印时的切分结果不一样，最终得到的 ID 序列无法和最初的 ID 序列完全相同。\n\n---\n\n## 3. 类比和专业术语的对应\n\n| 类比概念 | 对应技术内容 |\n|---------|-------------|\n| 手写便条 / 原始文本 | 输入字符串，例如 `\"Hello, Edis Wharton's story\"` |\n| 复印机 | `SimpleTokenizerV2` 的 `encode` 方法 |\n| 模糊方块（如 `�`） | 特殊 token `<\\|unk\\|>` |\n| 第一次复印 | `encode(text) → ids`，未知词被替换为 `<\\|unk\\|>` 再转 ID |\n| 打印成文字 | `decode(ids) → decoded_text`，ID 被还原为 token，用空格连接 |\n| 第二次复印 | `encode(decoded_text) → ids2` |\n| ID 序列不一致 | `ids != ids2`，说明编解码过程不可完全逆转 |\n\n---\n\n## 4. 用一个小数字例子逐步计算\n\n我们专门造一个极小的词汇表，让“不相等”看得更清楚。\n\n假设词汇表只有 5 个 token（包含两个特殊 token）：\n\n```\n索引: token\n  0: <|unk|>\n  1: <|endoftext|>\n  2: ,\n  3: story\n  4: '       (单引号)\n```\n\n注意：这个词汇表里**没有** `Hello`、`Edis`、`Wharton`、`s` 等常见词。\n\n**原始文本**：`\"Hello, Edis Wharton's story\"`\n\n### 4.1 第一次编码\n\n1. **分词**（用你的正则规则）：得到  \n   `[\"Hello\", \",\", \"Edis\", \"Wharton\", \"'\", \"s\", \"story\"]`\n\n2. **未知词替换**：`Hello`、`Edis`、`Wharton`、`s` 都不在词汇表，换成 `\"<|unk|>\"`。  \n   结果为：`[\"<|unk|>\", \",\", \"<|unk|>\", \"<|unk|>\", \"'\", \"<|unk|>\", \"story\"]`\n\n3. **映射为 ID**：\n   - `<|unk|>` → 0\n   - `,` → 2\n   - `'` → 4\n   - `story` → 3  \n   得到 `ids = [0, 2, 0, 0, 4, 0, 3]`\n\n### 4.2 解码\n\n解码方法把 ID 变回 token，再用空格连接：  \n`\"<|unk|> , <|unk|> <|unk|> ' <|unk|> story\"`\n\n这就是解码后的字符串。\n\n### 4.3 第二次编码\n\n把上面解码得到的字符串重新用同一个分词器编码：\n\n1. **分词**：`[\"<|unk|>\", \",\", \"<|unk|>\", \"<|unk|>\", \"'\", \"<|unk|>\", \"story\"]`\n   \n2. **未知词替换**：现在 `<|unk|>`、`,`、`'`、`story` 都在词汇表里，所以没有需要替换的。  \n   序列同上。\n\n3. **映射 ID**：`[0, 2, 0, 0, 4, 0, 3]`\n\n咦？这次 `ids2` 和 `ids` 一模一样（都是 `[0,2,0,0,4,0,3]`）。这是因为我们在这个极小例子中，所有解码后出现的 token 都恰好和第一次替换后的序列相同。所以这种情况下**看似相等**。\n\n但关键问题在于：**哪怕数字相同，原始信息也已经丢失了**。`ids` 中的三个 `0` 当初对应的是三个不同的词（`Hello`、`Edis`、`Wharton`），而 `ids2` 中的三个 `0` 全部对应的是同一个字面字符串 `\"<|unk|>\"`。从**信息还原**的角度看，恒等性已经失败。\n\n为了让你看到明显的 **数字不等**，可以变换一下词汇表：假设词汇表里连逗号 `,` 都没有。那么第一次编码时逗号也会被替换成 `<|unk|>`。解码后逗号却作为字面字符 `,` 留在了字符串里。第二次编码时，由于分词器会把 `,` 当作标点单独切分，而词汇表里没有 `,`，于是它又被替换为 `<|unk|>`，虽然最终可能仍是 `0`，但切分过程可能因为空格位置而变得不同。更典型的情况会在更复杂的分词系统（例如 BPE）中出现。\n\n因此，这个步骤的核心洞察是：\n\n> **`<|unk|>` 是一个“有去无回”的替换，它把不同生词压缩成了同一个符号，解码后这个符号变成了明文，再次编码时已经无法区分原始细节，甚至可能导致 ID 序列长度或值发生变化。**\n\n---\n\n## 5. 可运行代码\n\n下面代码完全按照你已建立的 `SimpleTokenizerV2` 操作，并添加了对比输出的注释。\n\n```python\n# 假设你已经运行了之前的所有步骤，得到了 raw_text、preprocessed、以及扩展后的词汇表映射\n# 这里直接使用现有的 vocab 和 idx_to_token\n\nimport re\n\n# ============================================================\n# 1. 复用 SimpleTokenizerV2 类（同 Listing 2.4）\n# ============================================================\nclass SimpleTokenizerV2:\n    def __init__(self, vocab):\n        self.str_to_int = vocab                    # token -> id\n        self.int_to_str = {i: s for s, i in vocab.items()}  # id -> token\n\n    def encode(self, text):\n        # 分词（和 preprocess_text 完全一致）\n        preprocessed = re.split(r'([,.?_!\"()\\']|--|\\s)', text)\n        preprocessed = [item.strip() for item in preprocessed if item.strip()]\n        # 将未知词替换为 <|unk|>\n        preprocessed = [\n            item if item in self.str_to_int else \"<|unk|>\"\n            for item in preprocessed\n        ]\n        # 映射为 ID\n        ids = [self.str_to_int[token] for token in preprocessed]\n        return ids\n\n    def decode(self, ids):\n        # 将 ID 转为 token，然后用空格连接\n        tokens = [self.int_to_str[i] for i in ids]\n        return \" \".join(tokens)\n\n# ============================================================\n# 2. 使用已构建的词汇表实例化 tokenizer_v2\n# (假设 all_tokens 已经由特殊token + sorted(set(preprocessed)) 组成)\n# ============================================================\n# 注：这里用你的实际变量名，示例假设已经存在 tokenizer_v2\n\n# ============================================================\n# 3. 测试含生词的文本\n# ============================================================\nmixed_text = \"Hello, Edis Wharton's story\"\n\nprint(\"原始文本:\")\nprint(mixed_text)\nprint()\n\n# 编码\nids = tokenizer_v2.encode(mixed_text)\nprint(\"第一次编码得到的 ids:\")\nprint(ids)\nprint()\n\n# 解码\ndecoded = tokenizer_v2.decode(ids)\nprint(\"解码得到的文本:\")\nprint(decoded)\nprint()\n\n# 再编码\nids2 = tokenizer_v2.encode(decoded)\nprint(\"第二次编码得到的 ids2:\")\nprint(ids2)\nprint()\n\n# 比较\nprint(\"ids  == ids2 ?\", ids == ids2)\nprint(\"注意: 即使相等, 原始信息(哪个单词是哪个)已经永久丢失。\")\nprint(\"任何生词都变成了同一个 <|unk|> 符号, 无法再区分。\")\n```\n\n运行后，注意观察以下几点：\n\n- 解码出的字符串中，生词位置全部被 `\"<|unk|>\"` 占据。\n- 再次编码时，这些 `\"<|unk|>\"` 会被当成普通词直接映射回 ID（0）。\n- 如果出现 `ids != ids2`（例如因为空格或标点导致分词边界微妙变化），属于正常现象。\n- 即使 `ids == ids2`，也请清醒地认识到：**语义上的恒等性已经不存在了** —— 原始的三个不同生词（`Hello`、`Edis`、`Wharton`）现在完全无法区分。\n\n正是因为这种不可逆的损失，后续的更先进的分词器（如 BPE）才会尽量让词汇表覆盖所有可能出现的子词，从而减少 `<|unk|>` 的出现。你现在看到的行为，正是推动技术演进的直接原因之一。",
-      "14": "## 1. 生活化类比：把菜谱整理成一本方便取用的菜谱卡\n\n你可以把之前写的分词函数、分词器类想象成你刚学会的几道拿手菜做法，但它们现在散落在不同的便签纸上——有的贴冰箱，有的夹书里。  \n每次需要做菜时，你都得跑来翻找，很不方便，而且想请朋友照着做也说不清。  \n\n**这一步要做的，就是把这些菜谱集中抄到一张大的菜谱卡上，放进一个专门的菜谱盒，再在卡片背面写上“试做说明”。**  \n以后你要用的时候，只需要打开菜谱盒，抽出卡片就能直接做；想检查配料是否准确，翻过来就能照着验证。这比散落的便签纸高效多了。\n\n---\n\n## 2. 这步到底要做什么（用最少专业词）\n\n现在你已经完成了：\n\n- `preprocess_text` 函数：用正则表达式（一种字符串模式匹配规则）把句子切成一个个 token\n- `SimpleTokenizerV2` 类：存储词汇表，并且能把文本编码成整数 ID，遇到生词时用 `<|unk|>` 代替\n\n**这一步的任务**是把它们放进一个单独的文件 `tokenizer.py`，并且在文件末尾加上一段“自我测试”代码。这样，整个文件既可以被别的程序当作工具模块来导入使用，又可以直接运行来做一次功能演示。\n\n具体包含三部分：\n1. **搬入代码**：把 `SimpleTokenizerV2` 类和 `preprocess_text` 函数写进 `tokenizer.py`。\n2. **加上测试**：在文件末尾写上 `if __name__ == \"__main__\":`，里面放上几个代表性的测试用例。\n3. **保证独立运行**：当你直接执行 `python tokenizer.py` 时，它应该能从文本文件读取、构建词汇表、实例化分词器，然后测试编码/解码，验证之前步骤中 Listing 2.1、2.3、2.4 的核心行为。\n\n简单说，就是把“散装工具”打包成一个“可复用的工具箱模块”。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比 | 编程中的概念 |\n|------------|--------------|\n| 菜谱卡 | `.py` 文件（模块） |\n| 拿手菜做法 | `preprocess_text` 函数，`SimpleTokenizerV2` 类 |\n| 菜谱盒 | Python 的 `import` 机制——把模块导入即可使用 |\n| 卡片背面的“试做说明” | `if __name__ == \"__main__\":` 测试块 |\n| 直接抽出卡片试做一次 | 在终端运行 `python tokenizer.py` |\n| 别人照着菜谱做 | 其他 Python 脚本通过 `from tokenizer import SimpleTokenizerV2` 重用你的工具 |\n\n通过这个整理，你的分词器不再只是一次性实验代码，而成为一个可以反复调用的模块——你可以随时在其他项目里 `import tokenizer` 来使用它。\n\n---\n\n## 4. 用一个小例子形象展示流程\n\n假设我们已经有了词汇表（里面包含 `\"the\"`, `\",\"`, `\"hello\"` 等词和 `<|unk|>`）。  \n如果我们把分词器工具整理成模块，那以后要用的时候只需：\n\n```python\n# 在其他脚本中\nfrom tokenizer import SimpleTokenizerV2, preprocess_text\n\n# 假设词汇表已经准备好（或者模块内部帮你构建好）\ntokenizer = SimpleTokenizerV2(vocab)\nids = tokenizer.encode(\"Hello, Edis Wharton's story\")\nprint(ids)          # 例如 [0, 2, 0, 3, 4, ...] （0是<|unk|>的ID）\nprint(tokenizer.decode(ids))  # '<|unk|>, <|unk|> <|unk|>\\'s story'\n```\n\n而当你运行 `python tokenizer.py` 时，它内部会做一个小演示：读取 `the_verdict.txt`，构建词汇表，测试几个编码解码例子，并打印结果，证明工具能正常工作。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n下面就是整理好的 `tokenizer.py` 内容。你可以新建一个文件，复制粘贴进去，然后在同一目录下准备好 `the_verdict.txt`，运行 `python tokenizer.py` 就能看到测试结果。\n\n```python\n# tokenizer.py\n# 这个模块提供文本分词和简单的词汇表编码/解码功能\n# 包含：\n#   - preprocess_text: 使用正则表达式切分文本\n#   - SimpleTokenizerV2: 支持将未知词替换为 <|unk|> 的分词器\n\nimport re\n\n# ------------------------------------------------------------\n# 第一步：实现正则分词函数 (Listing 2.1 的行为)\n# ------------------------------------------------------------\ndef preprocess_text(text):\n    \"\"\"\n    将输入文本按标点、空格、特殊符号切分成 token 列表。\n    例如 \"Hello, world!\" -> ['Hello', ',', 'world', '!']\n    \"\"\"\n    # 使用正则表达式切割：\n    # 匹配逗号、句号、问号、下划线、感叹号、双引号、左右括号、\n    # 单引号、两个连字符(--) 或任意空白字符\n    result = re.split(r'([,.?_!\"()\\']|--|\\s)', text)\n    # 去除每个片段的首尾空白，并丢掉空字符串\n    return [item.strip() for item in result if item.strip()]\n\n\n# ------------------------------------------------------------\n# 第二步：实现 SimpleTokenizerV2 类 (整合 Listing 2.3 和 2.4)\n# ------------------------------------------------------------\nclass SimpleTokenizerV2:\n    def __init__(self, vocab):\n        \"\"\"\n        参数 vocab: 一个字典，键是 token 字符串，值是对应的整数 ID\n        同时构建反向映射 int_to_str\n        \"\"\"\n        self.str_to_int = vocab                   # token -> ID\n        self.int_to_str = {i: s for s, i in vocab.items()}  # ID -> token\n\n    def encode(self, text):\n        \"\"\"\n        将一段文本编码为整数 ID 列表。\n        先用 preprocess_text 切分 token，再逐个映射为 ID。\n        如果遇到词汇表中不存在的 token，就替换为 \"<|unk|>\" 对应的 ID。\n        \"\"\"\n        tokens = preprocess_text(text)             # 1. 分词\n        ids = []\n        for token in tokens:\n            # 如果 token 在词汇表中，取它的 ID；否则用 <|unk|> 的 ID\n            if token in self.str_to_int:\n                ids.append(self.str_to_int[token])\n            else:\n                ids.append(self.str_to_int[\"<|unk|>\"])\n        return ids\n\n    def decode(self, ids):\n        \"\"\"\n        将整数 ID 列表转换回文本。\n        用空格连接各个 token（注意：这样标点前后会有空格，但不影响可读性）\n        \"\"\"\n        tokens = [self.int_to_str[i] for i in ids]  # ID -> token 字符串\n        text = \" \".join(tokens)\n        # 简单处理标点前的多余空格（例如 \" ,\" 变成 \",\"；\" .\" 变成 \".\"）\n        # 这步不是必须的，但可以让输出更整齐\n        text = re.sub(r'\\s+([,.?!\"()\\'])', r'\\1', text)\n        return text\n\n\n# ------------------------------------------------------------\n# 第三步：编写测试用例 (Listing 2.1, 2.3, 2.4 的核心行为验证)\n# ------------------------------------------------------------\nif __name__ == \"__main__\":\n    # --- 准备数据，重现之前步骤的结果 ---\n    # 读取文本文件（确保 the_verdict.txt 在同一目录下）\n    with open(\"the_verdict.txt\", \"r\", encoding=\"utf-8\") as f:\n        raw_text = f.read()\n\n    # 对全文进行分词，得到所有 token 列表（去重、排序后用于构建词汇表）\n    preprocessed = preprocess_text(raw_text)\n    all_words = sorted(set(preprocessed))\n\n    # 加入两个特殊 token，确保 <|unk|> 的 ID 为 0，<|endoftext|> 的 ID 为 1\n    all_tokens = [\"<|unk|>\", \"<|endoftext|>\"] + all_words\n    vocab = {token: idx for idx, token in enumerate(all_tokens)}\n\n    # --- 测试 1: 验证分词函数 (Listing 2.1) ---\n    sample = \"Hello, world!\"\n    tokens = preprocess_text(sample)\n    assert tokens == ['Hello', ',', 'world', '!'], f\"分词结果不符合预期: {tokens}\"\n    print(\"测试 1 通过：preprocess_text 切分正确 ->\", tokens)\n\n    # --- 测试 2: V2 分词器对已知词汇编码/解码 (Listing 2.4 部分) ---\n    tokenizer = SimpleTokenizerV2(vocab)\n\n    text_in_vocab = \"Every effort moves you\"\n    ids = tokenizer.encode(text_in_vocab)\n    decoded = tokenizer.decode(ids)\n    # 再次编码，应该保持 ID 不变（因为所有词都在词汇表中）\n    ids2 = tokenizer.encode(decoded)\n    assert ids == ids2, f\"恒等测试失败: {ids} vs {ids2}\"\n    print(\"测试 2 通过：已知词汇编解码恒等，decoded ->\", repr(decoded))\n\n    # --- 测试 3: V2 对未知词处理 (Listing 2.4) ---\n    text_with_unknown = \"Hello, Edis Wharton's story\"\n    ids_unk = tokenizer.encode(text_with_unknown)\n    # 检查 <|unk|> 的 ID 是否在序列中（因为 \"Hello\", \"Edis\", \"Wharton's\" 不在词汇表里）\n    unk_id = vocab[\"<|unk|>\"]\n    assert unk_id in ids_unk, f\"预期 <|unk|> 的 ID {unk_id} 在编码结果中，但得到 {ids_unk}\"\n    print(\"测试 3 通过：未知词被替换为 <|unk|>，编码结果 ->\", ids_unk)\n\n    # 解码回来，能看到 <|unk|> 占位符\n    decoded_unk = tokenizer.decode(ids_unk)\n    print(\"        解码未知词文本 ->\", repr(decoded_unk))\n\n    # --- 测试 4: 验证 mixed 场景恒等性会失败 (正常情况) ---\n    ids_re_encoded = tokenizer.encode(decoded_unk)\n    print(\"测试 4 验证：mixed 场景下 ids != ids_re_encoded，因为 <|unk|> 被固化了。\")\n    print(\"       原始 ids     ->\", ids_unk)\n    print(\"       重新编码 ids ->\", ids_re_encoded)\n\n    print(\"\\n所有测试完成，tokenizer.py 模块工作正常。\")\n```\n\n**代码使用说明**：\n1. 将上述内容保存为 `tokenizer.py`。\n2. 确保之前步骤中使用的 `the_verdict.txt` 在同一个文件夹下。\n3. 在终端中执行 `python tokenizer.py`，会依次运行四个测试并打印结果。\n\n之后，你在任何新脚本里都可以用 `from tokenizer import SimpleTokenizerV2, preprocess_text` 来直接使用分词工具，无需重复实现代码。这就像把好用的工具箱一直带在身边，随时可以打开使用。"
+      "0": "把短篇文本保存为 UTF-8 文件，并记下真实文件名。此课示例使用 the_verdict.txt，后续书中代码常写 the-verdict.txt；下划线和连字符是不同字符，读取路径必须与磁盘文件一致。用同一份文本构词表，结果才可比较。\n\n先固定真实 UTF-8 文件与路径；同一份语料才能让后面的词表编号可比较。\n\n核对：项目中有一份可读取的文本，文件名与代码路径一致。",
+      "1": "with open(...,encoding='utf-8') 负责解码文件字节并在读取后关闭文件。raw_text 是整个字符串，前 100 个字符用于检查文件内容和编码是否正确；这时的字符数不是 token 数，还没有执行分词。\n\n此时 len(raw_text) 统计字符；token 数要等分词后才产生。\n\n核对：能打印非空原文片段，中文或标点没有乱码。",
+      "2": "re.split 中的括号保留被匹配的标点，否则分隔符会直接丢失。\\s 匹配空白，随后 strip 和过滤去除空白项。这个规则切分器便于理解，但会丢掉原来的空格数量，不能承诺逐字符还原所有文本。\n\n括号保留匹配到的标点；过滤空白后不再保存原文空格的精确数量。\n\n核对：Hello, world! 得到 ['Hello', ',', 'world', '!']。",
+      "3": "将同一个切分函数用于全文，保留重复 token 的出现顺序。len(preprocessed) 是全文 token 总数，和后面词表中不同 token 的个数不同。先看前 30 项，检查引号、破折号和标点是否按预期独立出现。\n\n列表长度是出现次数总和；重复的 a 在全文列表里仍占两个位置。\n\n核对：输出有序 token 列表及其总数，重复词仍保留。",
+      "4": "set 去重后只保留有哪些 token，sorted 赋予稳定顺序。词表大小是不同 token 的数量，并不是全文长度。固定排序让同一语料每次构建出一致的编号；它没有赋予字母靠近的词任何特殊语义关系。\n\n词表保存不同 token；排序为了稳定编号，不表示词义之间存在远近顺序。\n\n核对：vocab_size 等于唯一 token 数，通常小于全文 token 总数。",
+      "5": "enumerate 把每个 token 分配一个唯一整数，反向字典允许从整数查回 token。两张表必须来自同一份词表，满足 idx_to_token[vocab[t]]=t。不要手改其中一张；改变词表顺序后，原先保存的 IDs 也会改变含义。\n\n两张字典互为逆映射；只改其中一张，会让已有 ID 被错误解释。\n\n核对：随取一个词表 token，往返字典后仍是原 token。",
+      "6": "类的职责只有两件：encode 用相同规则切分并查 ID，decode 查回字符串并处理标点前多余空格。复用同一正则很重要，否则构词表与实际编码可能得到不同 token。V1 暂时假定输入里的每个 token 都存在于词表。\n\nV1 的前提是每个 token 已收录；编解码共用词表和切分规则。\n\n核对：已知 token 能编码成整数，并从整数查回对应字符串。",
+      "7": "先打印切分结果、ID 列表和解码文本，再定位差异。原书 decode 会清理标点前空格；若只做 ' '.join，就会多出空格。即使加入清理，这个简化规则也不保存所有空白形式，因此本步应检查 token/ID 往返，而非任意文本逐字符相等。\n\n核对 token 与 ID 的往返即可；简化分词器没有保留原文全部排版信息。\n\n核对：已知 token 的 ID 往返一致；能解释可能存在的空格格式变化。",
+      "8": "用未收录的 token 调用 V1，字典查找会抛出 KeyError。这里故意触发错误，是要确认词表覆盖范围的限制；将测试放进 try/except，记录缺失 token 后再继续 V2。新词缺失和文件读取失败是不同问题。\n\n失败发生在词表查找阶段；文本能读到，不代表所有词都能编码。\n\n核对：捕获到未知 token 的 KeyError，其余已知文本仍能编码。",
+      "9": "本课把两个特殊 token 放在列表开头，因此 <|unk|> 与 <|endoftext|> 的 ID 分别为 0、1；原书追加在词表末尾，编号会不同。编号选择本身不影响含义，但必须重新实例化分词器并保持词表与已编码数据一致。\n\n原来 ID=1 指 a，新词表里指结束标记；旧 IDs 不能与新词表混用。\n\n核对：两个特殊 token 有唯一 ID，正反映射匹配新词表。",
+      "10": "V2 在查 ID 前将不在词表中的 token 替换为 <|unk|>，避免 KeyError。代价是多个不同生词会变成相同 ID，原拼写无法恢复。decode 仍按相同词表工作；未知词处理不等于分词器学会了新词。\n\nV2 避免查词失败，但用同一标记替代生词后，原拼写信息已经丢失。\n\n核对：未知 token 编码为约定的 unk ID，不再导致字典查找错误。",
+      "11": "对 Hello, world! 同时查看分词列表和编码结果。只有词表中缺失的部分变成 unk；逗号或感叹号若已收录，就应保留自己的 ID。解码出现 <|unk|> 说明信息在编码阶段已经丢失，并非 decode 出错。\n\n出现 unk 要回看哪些 token 缺失；已知标点应继续保留自己的编号。\n\n核对：输出包含实际未知词对应的 unk ID，已知标点保持独立 ID。",
+      "12": "这里检查 ids==encode(decode(ids))，验证同一份映射与切分规则配合稳定，不要求恢复原字符串的所有空格。使用只含已知 token 的文本，排除未知词替换造成的原文信息损失，再考虑边界情况。\n\n相同 ID 证明映射稳定；空格数量早已丢失，不影响这个特定检验。\n\n核对：已知文本的 IDs 往返相等。",
+      "13": "混有未知词时，原字符串通常无法恢复，但 ID 往返仍可能完全相等：unk 解码为 <|unk|>，再次编码还是同一个 ID。不要预先断言 ids!=ids2；同时比较原文、解码文本和两次 ID，区分“丢失拼写”和“编号不稳定”。\n\n应分别比较文本与 IDs：文本往返失败，并不必然导致 ID 往返失败。\n\n核对：可观察到 decoded!=text 而 ids==ids2；能解释这两个判断并不矛盾。",
+      "14": "将类定义放在模块顶层，示例放入 __main__ 分支，其他课程就能导入分词器而不自动执行演示。同时保留构词表的来源和正则规则；只有类文件而没有匹配词表，无法解释之前保存的 ID。\n\n类定义可复用，演示只在直接运行时触发；保存词表来源才能解释已有 ID。\n\n核对：tokenizer.py 可直接测试，也可导入 SimpleTokenizerV2 而不额外打印演示。"
     },
     "autopilotIdx": 0,
-    "mode": "autopilot"
+    "mode": "autopilot",
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

@@ -1,0 +1,121 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "预测分数怎样变成一个可以优化的误差？",
+    "previous": "复用第7课的错位目标和第15课的 logits，不更换模型结构。",
+    "outcome": "能解释交叉熵关注正确目标概率，并区分训练损失与验证损失。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_073",
+        "title": "5.1.2 文本生成损失的计算",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_074",
+        "title": "Matching these inputs, the `targets` contain the token IDs we aim for the model to produce:",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_075",
+        "title": "The resulting shapes are as follows:",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_076",
+        "title": "5.1.3 计算训练集和验证集的损失",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_077",
+        "title": "Listing 5.2 Function to compute the training and validation loss",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "交叉熵损失",
+        "explanation": "以正确目标的负对数概率衡量预测误差，再对有效位置求平均。",
+        "analogy": "",
+        "first_step": "step_16"
+      },
+      {
+        "name": "验证集",
+        "explanation": "不参与参数更新、用于观察模型对未用于训练的数据表现的数据集合。",
+        "analogy": "",
+        "first_step": "step_16"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "logits",
+        "from_step": "step_15",
+        "reminder": "未经 softmax 的候选类别原始分数，语言模型每个位置对应词汇表的一组分数。"
+      },
+      {
+        "name": "softmax",
+        "from_step": "step_9",
+        "reminder": "将一组实数转换为总和为1的非负权重的函数。"
+      },
+      {
+        "name": "滑动窗口",
+        "from_step": "step_7",
+        "reminder": "从连续词元序列中按固定长度和步幅截取训练片段。"
+      },
+      {
+        "name": "自动微分",
+        "from_step": "step_4",
+        "reminder": "PyTorch 沿计算图自动计算梯度的机制。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 16",
+      "file": "run.py",
+      "focus": "改变正确目标的概率，观察负对数损失"
+    },
+    "sessions": [
+      {
+        "title": "分数正确还要看信心",
+        "minutes": 15,
+        "explanation": "第15课模型给出 logits，第7课提供正确的下一词元编号。交叉熵先在概念上把分数变成概率，再取正确目标概率的负对数；正确目标概率越高，损失越低。实际代码直接把 logits 交给 `cross_entropy`，它内部完成数值稳定的运算，不要先手动 softmax 后再当作 logits 传入。下面两个例子都以编号0为目标，但第二组给它更高分，因此损失较小。所有候选分数会共同影响归一化后的目标概率，不能只盯着目标那一个原始分数判断结果。",
+        "code": "import torch\nimport torch.nn.functional as F\ntarget = torch.tensor([0])\nfor row in [[0., 0., 0.], [2., 0., 0.]]:\n    logits = torch.tensor([row])\n    print(F.cross_entropy(logits, target).item())",
+        "expected": "第一组损失约1.099，第二组约0.240；这只是三类别数学示例。",
+        "check": {
+          "question": "计算 PyTorch 交叉熵时，应传入哪一种预测？",
+          "options": [
+            "已经取过 argmax 的编号",
+            "原始 logits",
+            "生成后的中文字符串"
+          ],
+          "answer": 1,
+          "explanation": "cross_entropy 接收原始 logits 和目标索引，内部完成必要的概率运算。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "把训练表现与验证表现分开",
+        "minutes": 15,
+        "explanation": "把 `[B,T,V]` 展为 `[B×T,V]`，目标同步展为 `[B×T]`，就能汇总多个位置的预测误差，关键是两边的位置对应不能打乱。训练集参与更新，验证集只用于观察；先划分文本再创建窗口，可以减少重叠内容泄漏。工作台会计算小样本的真实损失，但不存在适用于所有词表、所有数据和所有模型的统一合格值。训练损失下降而验证损失上升，可能提示对训练内容记得更熟却未更好泛化。先确认数据边界与评估方式，再解释曲线，不能只挑一个漂亮数字。",
+        "code": "from run import run_lesson\nprint(run_lesson(16))",
+        "expected": "看到当前固定样本的损失计算；核对目标偏移与 logits/target 展平后数量一致。",
+        "check": {
+          "question": "训练损失下降、验证损失上升，最合理的下一步是什么？",
+          "options": [
+            "宣布模型全面变好",
+            "只保留训练损失",
+            "检查过拟合、数据划分与评估设置"
+          ],
+          "answer": 2,
+          "explanation": "两组数据承担不同角色；验证表现变差需要检查泛化及评估条件，不能被训练损失掩盖。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "loss",
+      "title": "改变正确目标的概率，观察负对数损失"
+    },
+    "reflection": "记录一次 loss 对应的数据与目标，不只记录一个脱离背景的数值。",
+    "next_preview": "下一课把当前损失连接到反向传播和参数更新。"
+  },
+  "aiCache": {}
+}

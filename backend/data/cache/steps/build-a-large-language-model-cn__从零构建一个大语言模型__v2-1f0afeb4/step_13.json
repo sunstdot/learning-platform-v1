@@ -1,0 +1,117 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "汇总完上下文，怎样稳定并继续变换每个位置的特征？",
+    "previous": "接续第12课的 [B,T,D] 输出，本课保持位置之间的边界。",
+    "outcome": "能解释 LayerNorm 的统计范围以及前馈网络的维度扩展与还原。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_054",
+        "title": "4.2 使用层归一化对激活值进行标准化",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_055",
+        "title": "Listing 4.2 A layer normalization class",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_056",
+        "title": "4.3 实现带有 GELU 激活函数的前馈神经网络",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_058",
+        "title": "Listing 4.4 A feed forward neural network module",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "层归一化",
+        "explanation": "对每个位置的特征维计算均值和方差并标准化，再应用可学习缩放与偏移。",
+        "analogy": "",
+        "first_step": "step_13"
+      },
+      {
+        "name": "前馈网络",
+        "explanation": "对每个位置分别应用相同的线性变换、非线性激活和线性变换。",
+        "analogy": "",
+        "first_step": "step_13"
+      },
+      {
+        "name": "GELU",
+        "explanation": "用于前馈网络的平滑非线性激活函数。",
+        "analogy": "",
+        "first_step": "step_13"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "多头注意力",
+        "from_step": "step_12",
+        "reminder": "将投影特征拆为多个头，各自计算注意力后拼接并投影回统一维度。"
+      },
+      {
+        "name": "形状",
+        "from_step": "step_3",
+        "reminder": "张量各个维度的长度；课程常用 B、T、D 表示批次、位置、特征数。"
+      },
+      {
+        "name": "参数",
+        "from_step": "step_1",
+        "reminder": "模型中会通过训练调整的数值。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 13",
+      "file": "run.py",
+      "focus": "调整一组特征，观察归一化前后的统计量"
+    },
+    "sessions": [
+      {
+        "title": "只在一个位置的特征内统计",
+        "minutes": 15,
+        "explanation": "不同位置的特征数值可能有不同尺度。**层归一化**对每个位置的 D 个特征分别计算均值和方差，先减均值，再除以带小常数的标准差，最后还可学习缩放和偏移。它不会把一批文本混成一个总平均。下面暂时使用初始缩放和偏移，观察每行输出均值接近0；方差使用总体形式，与这里的归一化计算一致。小常数避免除零，也使数值未必严格等于理论值。以后参数训练过，经过可学习缩放偏移的输出也不必继续保持均值0、方差1。",
+        "code": "import torch\nx = torch.tensor([[1., 2., 3.], [10., 20., 30.]])\nnorm = torch.nn.LayerNorm(3)\ny = norm(x)\nprint(y.mean(dim=-1))\nprint(y.var(dim=-1, unbiased=False))",
+        "expected": "每行均值接近0，方差接近1；各行独立处理。",
+        "check": {
+          "question": "LayerNorm(3) 对本例主要沿哪个范围统计？",
+          "options": [
+            "把所有行合成一个总体",
+            "每行自己的三个特征",
+            "所有模型参数"
+          ],
+          "answer": 1,
+          "explanation": "最后一维大小为3，每个位置分别使用自己的特征计算统计量。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "特征先扩展再压回",
+        "minutes": 15,
+        "explanation": "注意力负责让位置之间交换信息，前馈网络则对每个位置单独做进一步变换。原书采用 D→4D→D 的两次线性变换，中间放入 GELU 非线性激活。没有非线性时，两次线性变换仍可合并为一次，表达的关系会受到限制。中间维度临时扩大，并不表示文本变长；输入和输出的 B、T 都保持不变。下面使用小维度直接核对每一步形状。各位置共享同一套网络参数，但计算时不会因这个模块本身读到其他位置的数据，其他位置的信息来自先前的注意力。",
+        "code": "import torch\nx = torch.randn(2, 3, 4)\nexpand = torch.nn.Linear(4, 16)\nproject = torch.nn.Linear(16, 4)\nhidden = torch.nn.functional.gelu(expand(x))\ny = project(hidden)\nprint(x.shape, hidden.shape, y.shape)",
+        "expected": "形状为 [2,3,4]→[2,3,16]→[2,3,4]。",
+        "check": {
+          "question": "前馈网络把4扩为16时，哪一项增加了？",
+          "options": [
+            "序列位置数",
+            "批次中文本条数",
+            "每个位置的中间特征数"
+          ],
+          "answer": 2,
+          "explanation": "扩展的是最后的特征维，批次和序列长度保持原样。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "normalization",
+      "title": "调整一组特征，观察归一化前后的统计量"
+    },
+    "reflection": "记录一次均值、方差和输出形状；标注它们分别沿哪个维度计算。",
+    "next_preview": "下一课用残差连接把已有组件合成 Transformer block。"
+  },
+  "aiCache": {}
+}

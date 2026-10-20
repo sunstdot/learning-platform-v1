@@ -78,9 +78,9 @@ def main(start: int, end: int, force: bool):
         existing_detail = sdc.get(step_id)
         ai_for_step = ai.get(step_id) or {}
 
-        if existing_detail and existing_detail.get("action_steps") and not force:
+        if existing_detail and (existing_detail.get("sessions") or existing_detail.get("action_steps")) and not force:
             skipped += 1
-            print(f"[{step_id}] already has detail ({len(existing_detail['action_steps'])} action steps) — skip", flush=True)
+            print(f"[{step_id}] already has detail ({len(existing_detail.get('sessions') or existing_detail.get('action_steps', []))} learning sections) — skip", flush=True)
             continue
 
         title = meta.get("title", step_id)
@@ -93,14 +93,14 @@ def main(start: int, end: int, force: bool):
             print(f"  FAILED: {e}", flush=True)
             continue
 
-        if not detail or not detail.get("action_steps"):
+        if not detail or not (detail.get("sessions") or detail.get("action_steps")):
             failed += 1
-            print("  FAILED: empty detail / no action_steps", flush=True)
+            print("  FAILED: empty detail / no learning sections", flush=True)
             continue
 
         save_step_file(plan_key, step_id, detail, ai_for_step)
         done += 1
-        print(f"  detail saved ({len(detail['action_steps'])} action steps, {time.time() - t0:.1f}s)\n", flush=True)
+        print(f"  detail saved ({len(detail.get('sessions') or detail.get('action_steps', []))} learning sections, {time.time() - t0:.1f}s)\n", flush=True)
 
     print(f"FINISHED. generated={done} skipped={skipped} failed={failed}", flush=True)
 

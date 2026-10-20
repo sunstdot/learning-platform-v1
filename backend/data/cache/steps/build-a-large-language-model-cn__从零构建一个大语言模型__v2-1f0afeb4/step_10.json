@@ -1,0 +1,111 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "决定参考谁的特征，必须与被汇总的内容完全相同吗？",
+    "previous": "沿用第9课的分数 → softmax → 加权汇总流程。",
+    "outcome": "能解释 Q/K 用于打分、V 用于汇总，并核对注意力矩阵形状。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_035",
+        "title": "3.4.1 逐步计算注意力权重",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+      },
+      {
+        "chunk_id": "chunk_037",
+        "title": "Listing 3.1 A compact self-attention class",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+      },
+      {
+        "chunk_id": "chunk_038",
+        "title": "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "Q/K/V 投影",
+        "explanation": "用三个可训练线性变换把输入分别转换为查询、键和值。",
+        "analogy": "",
+        "first_step": "step_10"
+      },
+      {
+        "name": "缩放点积注意力",
+        "explanation": "将 QKᵀ 除以键维度的平方根，再经 softmax 后与 V 相乘。",
+        "analogy": "",
+        "first_step": "step_10"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "注意力分数",
+        "from_step": "step_9",
+        "reminder": "衡量某个查询位置与各个被参考位置匹配程度的原始数值。"
+      },
+      {
+        "name": "softmax",
+        "from_step": "step_9",
+        "reminder": "将一组实数转换为总和为1的非负权重的函数。"
+      },
+      {
+        "name": "上下文向量",
+        "from_step": "step_9",
+        "reminder": "按注意力权重汇总其他位置特征得到的向量。"
+      },
+      {
+        "name": "参数",
+        "from_step": "step_1",
+        "reminder": "模型中会通过训练调整的数值。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 10",
+      "file": "run.py",
+      "focus": "区分决定权重的 Q/K 与参与汇总的 V"
+    },
+    "sessions": [
+      {
+        "title": "同一输入做三种投影",
+        "minutes": 15,
+        "explanation": "第9课直接用已有特征计算注意力，本课增加可训练的线性变换：输入分别乘上三组参数，得到查询 Q、键 K 和值 V。Q 与 K 决定哪些位置更匹配，V 提供最终要汇总的内容。三者来自同一批输入，但参数不同，所以功能可以不同。不要把投影矩阵与注意力权重混为一谈：前者属于模型参数，训练时更新；后者根据当前输入计算，每次输入变化都可能不同。先沿工作台读出 Q、K、V 的形状，再找到打分与汇总两次矩阵乘法的位置。",
+        "code": "from run import run_lesson\nprint(run_lesson(10))",
+        "expected": "工作台输出 Q、K、V 的形状、一个查询的分数及缩放除数；用它们核对打分所用的特征维度。",
+        "check": {
+          "question": "保持 Q、K 不变，只改变 V，直接变化的是哪一项？",
+          "options": [
+            "softmax 之前的匹配分数",
+            "加权汇总后的上下文向量",
+            "输入词元编号"
+          ],
+          "answer": 1,
+          "explanation": "匹配分数只由 Q 和 K 计算；V 改变后，相同权重会汇总出不同内容。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "在正确维度做缩放和归一化",
+        "minutes": 15,
+        "explanation": "如果每个键有 d 个特征，点积会累加 d 项。标准缩放点积注意力因此用平方根 d 缩放分数，减少维度变大时分数过于极端的倾向。随后沿被参考的位置维度做 softmax，让一个查询对所有候选位置的权重和为1。下面 Q、K 各有三个位置、两个特征，所以分数矩阵为 `[3,3]`，并不是 `[2,2]`。代码有意使用固定数值，帮助把形状与公式对上；不要求你从这些数值判断模型是否“理解了语义”。先检查每行权重总和，再检查参与点积的特征维度。",
+        "code": "import torch\nq = torch.tensor([[1., 0.], [0., 1.], [1., 1.]])\nk = q.clone()\nscores = q @ k.T / q.shape[-1] ** 0.5\nweights = scores.softmax(dim=-1)\nprint(scores.shape, weights.sum(dim=-1))",
+        "expected": "分数形状 [3,3]，各行权重和约为 [1,1,1]。",
+        "check": {
+          "question": "这里缩放所用 d 应取多少？",
+          "options": [
+            "3，因为有三个位置",
+            "9，因为矩阵有九格",
+            "2，因为每个键有两个特征"
+          ],
+          "answer": 2,
+          "explanation": "缩放依据的是每个键的特征维度，而不是位置数量或注意力矩阵的元素数。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "attention",
+      "title": "区分决定权重的 Q/K 与参与汇总的 V"
+    },
+    "reflection": "记录你曾混淆的一个“权重”：它是模型参数还是当前输入的注意力权重？",
+    "next_preview": "下一课给分数加上边界，阻止一个位置读取未来。"
+  },
+  "aiCache": {}
+}

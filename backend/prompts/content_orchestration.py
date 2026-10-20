@@ -82,7 +82,11 @@ def get_orchestration_prompt(step_info: str, chunks_text: str, detail_level: str
 - JSON 字符串值中如果包含双引号，使用 \\" 转义
 - 不要在 JSON 中添加注释
 - knowledge_map 必须按依赖顺序排列（被依赖的排前面）
-- action_steps 必须前后连贯，后一步建立在前一步之上"""
+- action_steps 必须前后连贯，后一步建立在前一步之上
+- 若提供已有课时和小节，保留它们的名称、顺序和数量，只优化内容
+- 已引入术语直接使用正式名称；首次概念才使用简短类比，避免每节重复基础定义
+- 沿用前课代码，只说明本小节新增机制；不编造原书Listing和固定训练结果
+- practice必须含匹配任务的参考过程和结果，不只给开放题目"""
 
     if detail_level == "detailed":
         user_message = f"""当前步骤：

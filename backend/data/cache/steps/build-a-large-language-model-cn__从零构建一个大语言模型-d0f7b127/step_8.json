@@ -75,7 +75,7 @@
       {
         "order": 1,
         "action": "加载已训练的分词器与词汇表",
-        "detail": "复用前面步骤实现的 `SimpleTokenizerV2`，从 `the-verdict.txt` 构建词汇表字典 `str_to_int`。或直接加载保存的 vocabulary，确保包含 `<|unk|>`, `<|endoftext|>` 等特殊 token。\n```python\nwith open(\"the-verdict.txt\", \"r\", encoding=\"utf-8\") as f:\n    raw_text = f.read()\ntokenizer = SimpleTokenizerV2(str_to_int)\nvocab_size = len(str_to_int)\n```",
+        "detail": "复用前面步骤实现、已经固定规则和词表的 `SimpleTokenizerV2`（它不是神经网络训练出的分词器），从 `the-verdict.txt` 构建词汇表字典 `str_to_int`。或直接加载保存的 vocabulary，确保包含 `<|unk|>`, `<|endoftext|>` 等特殊 token。\n```python\nwith open(\"the-verdict.txt\", \"r\", encoding=\"utf-8\") as f:\n    raw_text = f.read()\ntokenizer = SimpleTokenizerV2(str_to_int)\nvocab_size = len(str_to_int)\n```",
         "related_knowledge": [
           "k1"
         ]
@@ -123,7 +123,7 @@
       {
         "order": 7,
         "action": "将词嵌入与位置嵌入相加",
-        "detail": "使用广播机制将位置嵌入扩展到批次维度并相加。\n```python\npos_emb = pos_emb.unsqueeze(0)  # (1, seq_len, d_model)\nembeddings = token_emb + pos_emb   # (batch, seq_len, d_model)\nprint(embeddings.shape)\n```\n此时得到的 `embeddings` 即模型的最终输入张量，融合了词汇语义和位置信息。",
+        "detail": "使用广播机制将位置嵌入扩展到批次维度并相加。\n```python\npos_emb = pos_emb.unsqueeze(0)  # (1, seq_len, d_model)\nembeddings = token_emb + pos_emb   # (batch, seq_len, d_model)\nprint(embeddings.shape)\n```\n此时得到的 `embeddings` 即模型的最终输入张量，组合了 token 身份和位置信息。随机初始化的词向量尚未学到语义，需经过训练。",
         "related_knowledge": [
           "k4",
           "k5"
@@ -140,7 +140,7 @@
       {
         "order": 9,
         "action": "添加 Dropout 和 LayerNorm（可选但推荐）",
-        "detail": "在嵌入相加后接入 Dropout 与 LayerNorm，增强训练稳定性。\n```python\ndropout = nn.Dropout(p=0.1)\nlayer_norm = nn.LayerNorm(d_model)\nembeddings = layer_norm(dropout(embeddings))\n```\n最终得到 shape 仍为 (batch, seq_len, 768)。",
+        "detail": "本小节作为可选组件实验，在嵌入相加后接入 Dropout 与 LayerNorm。注意原书 GPT 的嵌入入口只做相加和 Dropout，LN 放在 Transformer 子层前与最后输出前；本实验的额外入口 LN 不是原书 GPT-2 兼容结构。\n```python\ndropout = nn.Dropout(p=0.1)\nlayer_norm = nn.LayerNorm(d_model)\nembeddings = layer_norm(dropout(embeddings))\n```\n最终得到 shape 仍为 (batch, seq_len, 768)。",
         "related_knowledge": [
           "k5"
         ]
@@ -148,7 +148,7 @@
       {
         "order": 10,
         "action": "封装成嵌入模块",
-        "detail": "将上述步骤封装为一个 `nn.Module` 子类 `GPTEmbedding`，包含 token_embedding 和 position_embedding。\n```python\nclass GPTEmbedding(nn.Module):\n    def __init__(self, vocab_size, max_len, d_model, dropout_p=0.1):\n        super().__init__()\n        self.token_emb = nn.Embedding(vocab_size, d_model)\n        self.pos_emb = nn.Embedding(max_len, d_model)\n        self.dropout = nn.Dropout(dropout_p)\n        self.ln = nn.LayerNorm(d_model)\n    def forward(self, input_ids):\n        batch_size, seq_len = input_ids.shape\n        token_emb = self.token_emb(input_ids)\n        pos_ids = torch.arange(seq_len, device=input_ids.device)\n        pos_emb = self.pos_emb(pos_ids).unsqueeze(0)\n        x = token_emb + pos_emb\n        x = self.ln(self.dropout(x))\n        return x\n```\n单元测试：传入 (4,256) 的 input_ids，输出应为 (4,256,768)。",
+        "detail": "将上述可选组件实验封装为一个 `nn.Module` 子类 `GPTEmbedding`，包含 token_embedding 和 position_embedding。下方保留额外 LN 的实验版本；后续按原书 GPT 架构复用时应使用其嵌入路径，不能把此额外 LN 当作原书必需层。\n```python\nclass GPTEmbedding(nn.Module):\n    def __init__(self, vocab_size, max_len, d_model, dropout_p=0.1):\n        super().__init__()\n        self.token_emb = nn.Embedding(vocab_size, d_model)\n        self.pos_emb = nn.Embedding(max_len, d_model)\n        self.dropout = nn.Dropout(dropout_p)\n        self.ln = nn.LayerNorm(d_model)\n    def forward(self, input_ids):\n        batch_size, seq_len = input_ids.shape\n        token_emb = self.token_emb(input_ids)\n        pos_ids = torch.arange(seq_len, device=input_ids.device)\n        pos_emb = self.pos_emb(pos_ids).unsqueeze(0)\n        x = token_emb + pos_emb\n        x = self.ln(self.dropout(x))\n        return x\n```\n单元测试：传入 (4,256) 的 input_ids，输出应为 (4,256,768)。",
         "related_knowledge": [
           "k2",
           "k4",
@@ -422,23 +422,716 @@
           "why_needed": "在创建嵌入层时需指定该维度，且后续所有张量操作都依赖一致的特征维度，是代码中必须显式定义的关键尺寸。"
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "上一课输出 [B,T] 的整数 IDs。本课让每个 ID 查到一个可训练向量，再加入位置信息，得到模型可处理的 [B,T,D]。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_024",
+          "title": "2.7 构建词嵌入层",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_025",
+          "title": "2.8 位置编码",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_064",
+          "title": "Listing 4.7 The GPT model architecture implementation",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "广播",
+          "first_step": "step_2",
+          "reminder": "位置表示沿长度为 1 的批次轴复用；不需要实际复制一张位置表。"
+        },
+        {
+          "name": "滑动窗口",
+          "first_step": "step_7",
+          "reminder": "窗口仍输出整数输入与目标，只有输入送入嵌入层。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "加载已训练的分词器与词汇表",
+          "concise": "复用前课已经固定的词表及分词器；简单分词器的词表来自规则构建，不是神经网络训练的结果。vocab_size 决定嵌入表行数，输入所有 ID 都必须小于它。若改用 BPE，就同时换成对应词表大小，不能沿用旧表。",
+          "expected": "最大输入 ID 小于 vocab_size，编码器与嵌入词表一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_016",
+              "title": "2.3 将 tokens 转换为token IDs",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_024",
+              "title": "2.7 构建词嵌入层",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "detail_override": "复用前面步骤实现、已经固定规则和词表的 `SimpleTokenizerV2`（它不是神经网络训练出的分词器），从 `the-verdict.txt` 构建词汇表字典 `str_to_int`。或直接加载保存的 vocabulary，确保包含 `<|unk|>`, `<|endoftext|>` 等特殊 token。\n```python\nwith open(\"the-verdict.txt\", \"r\", encoding=\"utf-8\") as f:\n    raw_text = f.read()\ntokenizer = SimpleTokenizerV2(str_to_int)\nvocab_size = len(str_to_int)\n```",
+          "illustration": {
+            "title": "输入 ID 必须能索引当前嵌入表",
+            "nodes": [
+              {
+                "label": "固定词表",
+                "detail": "示例 5 个 token，合法 IDs 为 0…4"
+              },
+              {
+                "label": "输入 IDs",
+                "detail": "例如 [1,4,1]，都在合法范围"
+              },
+              {
+                "label": "嵌入表行数",
+                "detail": "vocab_size=5，对应 5 行参数"
+              },
+              {
+                "label": "错误例子",
+                "detail": "ID=5 已越界，不能用旧表接新词表"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "决定编号"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "决定表大小"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "逐项按 ID 取行"
+              },
+              {
+                "from": 3,
+                "to": 2,
+                "label": "缺少对应行"
+              }
+            ],
+            "takeaway": "本课复用固定词表而非“训练分词器”；换成 BPE 必须同步更换嵌入表行数。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "创建 GPTDatasetV1 并初始化 DataLoader",
+          "concise": "DataLoader 仍生成 input_ids 与 target_ids；这里只把 input_ids 送入嵌入层，目标留给未来损失计算。max_length=256、batch_size=4 时满批是 [4,256]。drop_last=True 会丢弃不足四条的最后一批，所以短语料可能没有批次。",
+          "expected": "获得一个完整 [4,256] 输入批次及同形状目标。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_023",
+              "title": "Listing 2.6 A data loader to generate batches with input-with pairs",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "嵌入只接输入 IDs，目标仍是整数",
+            "nodes": [
+              {
+                "label": "一条样本",
+                "detail": "input_ids [256]，target_ids [256]"
+              },
+              {
+                "label": "四条堆批",
+                "detail": "两者各为 [4,256]"
+              },
+              {
+                "label": "送入嵌入层",
+                "detail": "input_ids 用于查向量"
+              },
+              {
+                "label": "保留 target_ids",
+                "detail": "下一 token 标签留待损失计算"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "四条样本堆叠"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "选择输入张量"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "保留目标张量"
+              }
+            ],
+            "takeaway": "drop_last=True 只保留满批；不足四条窗口时，loader 可能没有任何批次。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "初始化词嵌入层",
+          "concise": "nn.Embedding(vocab_size,768) 建立 V×768 的参数表，每一行对应一个 token。初始化时向量是随机数，尚未学会语义；训练会通过损失调整被使用的行。768 是本课选用的 GPT-2 small 宽度，不是 Embedding 的固定要求。",
+          "expected": "权重形状为 [vocab_size,768] 且 requires_grad 为 True。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_024",
+              "title": "2.7 构建词嵌入层",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "Embedding 是一张可训练的查找表",
+            "nodes": [
+              {
+                "label": "词表大小 V",
+                "detail": "每个合法 token ID 占一行"
+              },
+              {
+                "label": "参数表 [V,768]",
+                "detail": "每行 768 个随机初始化的浮点参数"
+              },
+              {
+                "label": "行索引示例",
+                "detail": "ID=7 对应 weight[7]"
+              },
+              {
+                "label": "训练后的变化",
+                "detail": "损失反传可更新被使用的行"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "确定参数行数"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "按整数地址取行"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "梯度回到所取行"
+              }
+            ],
+            "takeaway": "768 是选定宽度；刚初始化的随机表尚不具备学到的词义。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "计算 token 嵌入",
+          "concise": "Embedding 接收整数索引，不把 ID 数值当作连续特征做乘法。input_ids 原有 [B,T] 两轴保持不变，每个位置查出一个 D 维向量，结果多出最后一轴。同一个 ID 查到同一行，因此仅靠词嵌入无法区分它出现在哪个位置。",
+          "expected": "token_emb.shape=[4,256,768]，重复 ID 的词向量一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_024",
+              "title": "2.7 构建词嵌入层",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "check": {
+            "question": "未加入位置向量时，相同 ID 在不同位置的词嵌入是什么关系？",
+            "options": [
+              "查到同一行，向量相同",
+              "位置越后向量越大",
+              "每次都会随机抽一行"
+            ],
+            "answer": 0,
+            "explanation": "Embedding 初始化随机，但前向是确定的查表；同一张表的同一行内容一致。"
+          },
+          "visualization": {
+            "type": "embedding",
+            "title": "ID 查词嵌入表，保留批次与位置轴"
+          },
+          "illustration": {
+            "title": "查表为每个 ID 增加一根特征轴",
+            "nodes": [
+              {
+                "label": "输入 IDs [1,3]",
+                "detail": "示例 [[2,1,2]]"
+              },
+              {
+                "label": "小型嵌入表示意",
+                "detail": "第 2 行=[0.2,0.8]；第 1 行=[0.6,0.1]"
+              },
+              {
+                "label": "输出 [1,3,2]",
+                "detail": "[[[0.2,0.8],[0.6,0.1],[0.2,0.8]]]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "每个位置保留原顺序"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "按 ID 复制对应行"
+              }
+            ],
+            "takeaway": "ID=2 出现两次就取同一行；Embedding 不用 ID 的数值大小乘向量。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "初始化可学习位置嵌入层",
+          "concise": "位置表的“词表”是位置编号 0 到 max_length−1。每行同样是 D 维可训练参数，与词嵌入同宽才能逐元素相加。可学习绝对位置表只定义有限位置，超出上限需要截断输入或调整模型设计，不能直接索引越界。",
+          "expected": "位置表权重为 [256,768]。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "位置编号有自己的一张参数表",
+            "nodes": [
+              {
+                "label": "位置范围",
+                "detail": "max_length=256 → 位置 0…255"
+              },
+              {
+                "label": "位置参数表",
+                "detail": "形状 [256,768]，每行一个位置向量"
+              },
+              {
+                "label": "索引示例",
+                "detail": "位置 5 取第 5 行，不按 token ID 取"
+              },
+              {
+                "label": "长度上限",
+                "detail": "位置 256 无对应行，会索引越界"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "创建每个位置的参数"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "按位置索引"
+              },
+              {
+                "from": 3,
+                "to": 1,
+                "label": "超出已定义行数"
+              }
+            ],
+            "takeaway": "位置表与词表彼此独立，但向量宽度同为 768，才能逐项相加。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "生成位置 ID 并计算位置嵌入",
+          "concise": "根据当前 seq_len 创建 0…T−1 的位置 ID，所有样本共用这组相对各自窗口起点的位置。位置索引、输入和嵌入层应放在兼容设备。这里没有新增 batch 维，pos_emb 为 [T,D]，下一步用广播复用到各样本。",
+          "expected": "pos_ids 长度 256，pos_emb.shape=[256,768]。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "本次 T 决定只取多少个位置向量",
+            "nodes": [
+              {
+                "label": "本批 input_ids",
+                "detail": "形状 [4,6]，本次 T=6"
+              },
+              {
+                "label": "位置索引",
+                "detail": "arange(6) → [0,1,2,3,4,5]"
+              },
+              {
+                "label": "位置嵌入",
+                "detail": "查表得到 [6,768]"
+              },
+              {
+                "label": "复用于四条样本",
+                "detail": "各条窗口都从位置 0 开始编号"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "读取实际序列长度"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "查位置表前六行"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "稍后沿批次轴广播"
+              }
+            ],
+            "takeaway": "位置向量本身没有批次轴；索引与参数表需位于兼容设备。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "将词嵌入与位置嵌入相加",
+          "concise": "给位置向量加上长度为 1 的批次轴后，[1,T,D] 能广播到 [B,T,D]。相加保留 D 维，不是把两个向量拼成 2D。这样每个位置的初始表示同时依赖“哪个 token”和“它在窗口哪个位置”，训练后再逐渐形成有用表示。",
+          "expected": "embeddings.shape=[4,256,768]，等于对应词向量与位置向量之和。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "check": {
+            "question": "[B,T,D] 与位置表示 [1,T,D] 相加后形状是什么？",
+            "options": [
+              "[B,T,2D]",
+              "[B,T,D]",
+              "[B,2T,D]"
+            ],
+            "answer": 1,
+            "explanation": "逐元素相加不增加特征维度；位置表示在批次轴上广播复用。"
+          },
+          "visualization": {
+            "type": "embedding",
+            "title": "同一 token 加入不同位置向量"
+          },
+          "detail_override": "使用广播机制将位置嵌入扩展到批次维度并相加。\n```python\npos_emb = pos_emb.unsqueeze(0)  # (1, seq_len, d_model)\nembeddings = token_emb + pos_emb   # (batch, seq_len, d_model)\nprint(embeddings.shape)\n```\n此时得到的 `embeddings` 即模型的最终输入张量，组合了 token 身份和位置信息。随机初始化的词向量尚未学到语义，需经过训练。",
+          "illustration": {
+            "title": "词向量加位置向量，宽度不会翻倍",
+            "nodes": [
+              {
+                "label": "同一 token 的词向量",
+                "detail": "示例 e=[0.2,0.8]"
+              },
+              {
+                "label": "位置 0 的向量",
+                "detail": "示例 p₀=[0.1,−0.2]"
+              },
+              {
+                "label": "对应元素相加",
+                "detail": "e+p₀=[0.3,0.6]，仍为 2 维"
+              },
+              {
+                "label": "推广到整批",
+                "detail": "[B,T,D]+[1,T,D] → [B,T,D]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "提供 token 内容"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "提供当前位置"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "对所有位置执行"
+              }
+            ],
+            "takeaway": "相加融合两种信息；这是 D 维相加，不是拼成 2D 维。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "验证同一 token 在不同位置得到不同向量",
+          "concise": "不要依赖真实文本恰好在位置 0、5 出现同一 ID；可构造重复 ID 输入做受控检查。先确认两处词向量相等，再比较加位置后的结果，差异才可归因于位置表。若再加 Dropout，测试时用 eval，避免随机丢弃成为额外因素。",
+          "expected": "重复 ID 的词向量相同，加入不同位置向量后通常不同。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "illustration": {
+            "title": "受控重复 ID 才能隔离位置的作用",
+            "nodes": [
+              {
+                "label": "构造重复 token",
+                "detail": "位置 0 和 5 均使用 ID=2"
+              },
+              {
+                "label": "查相同词向量",
+                "detail": "两处词嵌入均为 e₂"
+              },
+              {
+                "label": "加不同位置向量",
+                "detail": "第 0 处=e₂+p₀；第 5 处=e₂+p₅"
+              },
+              {
+                "label": "结果差异",
+                "detail": "两向量之差=p₀−p₅"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "同 ID 查同一行"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "分别加入位置"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "消去相同词向量"
+              }
+            ],
+            "takeaway": "排除 token 差异及 Dropout 后，输出差异可直接归因于位置表。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "添加 Dropout 和 LayerNorm（可选但推荐）",
+          "concise": "本小节的 Dropout 和额外 LayerNorm 是独立的组件实验。Dropout 在训练时随机置零并缩放保留值，eval 时关闭；LayerNorm 沿特征轴归一化。原书 GPT 嵌入入口使用词嵌入+位置嵌入+Dropout，不能将此处额外的 LN 无说明地带入预训练权重兼容结构。",
+          "expected": "输出形状不变，能指出此实验与原书 GPT 嵌入入口的区别。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_041",
+              "title": "3.5.2 使用 dropout 遮掩额外的注意力权重",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_055",
+              "title": "Listing 4.2 A layer normalization class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            },
+            {
+              "chunk_id": "chunk_064",
+              "title": "Listing 4.7 The GPT model architecture implementation",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "detail_override": "本小节作为可选组件实验，在嵌入相加后接入 Dropout 与 LayerNorm。注意原书 GPT 的嵌入入口只做相加和 Dropout，LN 放在 Transformer 子层前与最后输出前；本实验的额外入口 LN 不是原书 GPT-2 兼容结构。\n```python\ndropout = nn.Dropout(p=0.1)\nlayer_norm = nn.LayerNorm(d_model)\nembeddings = layer_norm(dropout(embeddings))\n```\n最终得到 shape 仍为 (batch, seq_len, 768)。",
+          "illustration": {
+            "title": "Dropout 与 LayerNorm 改变不同属性",
+            "nodes": [
+              {
+                "label": "嵌入 x",
+                "detail": "示例单个 token 向量 [1,2,3,4]"
+              },
+              {
+                "label": "训练态 Dropout",
+                "detail": "p=0.5：一次可能得到 [0,4,0,8]"
+              },
+              {
+                "label": "评估态 Dropout",
+                "detail": "eval 时保持输入 [1,2,3,4]"
+              },
+              {
+                "label": "可选 LayerNorm",
+                "detail": "各 token 沿特征轴计算均值与方差"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "随机置零并缩放"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "评估时关闭丢弃"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "可选组件实验"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "可选组件实验"
+              }
+            ],
+            "takeaway": "原书嵌入入口为词加位置再 Dropout；额外 LN 只是本节实验，不应无说明带入兼容结构。"
+          }
+        },
+        {
+          "order": 10,
+          "action": "封装成嵌入模块",
+          "concise": "将查词表、查位置表、相加和 Dropout 放入一个 Module，参数便能被统一管理。本节保留可选 LN 的演示版本；以后搭 GPT 时按原书结构使用对应组件。forward 只根据本次 T 生成位置，不应固定返回最长序列。",
+          "expected": "GPTEmbedding 接收 [B,T]，在长度合法时返回 [B,T,768]。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_024",
+              "title": "2.7 构建词嵌入层",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_064",
+              "title": "Listing 4.7 The GPT model architecture implementation",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "detail_override": "将上述可选组件实验封装为一个 `nn.Module` 子类 `GPTEmbedding`，包含 token_embedding 和 position_embedding。下方保留额外 LN 的实验版本；后续按原书 GPT 架构复用时应使用其嵌入路径，不能把此额外 LN 当作原书必需层。\n```python\nclass GPTEmbedding(nn.Module):\n    def __init__(self, vocab_size, max_len, d_model, dropout_p=0.1):\n        super().__init__()\n        self.token_emb = nn.Embedding(vocab_size, d_model)\n        self.pos_emb = nn.Embedding(max_len, d_model)\n        self.dropout = nn.Dropout(dropout_p)\n        self.ln = nn.LayerNorm(d_model)\n    def forward(self, input_ids):\n        batch_size, seq_len = input_ids.shape\n        token_emb = self.token_emb(input_ids)\n        pos_ids = torch.arange(seq_len, device=input_ids.device)\n        pos_emb = self.pos_emb(pos_ids).unsqueeze(0)\n        x = token_emb + pos_emb\n        x = self.ln(self.dropout(x))\n        return x\n```\n单元测试：传入 (4,256) 的 input_ids，输出应为 (4,256,768)。",
+          "illustration": {
+            "title": "Module 统一登记词表与位置表参数",
+            "nodes": [
+              {
+                "label": "整数输入 [B,T]",
+                "detail": "forward 每次读取实际 T"
+              },
+              {
+                "label": "两张参数表",
+                "detail": "token_emb 与 pos_emb 注册在模块内"
+              },
+              {
+                "label": "组合计算",
+                "detail": "查两表、相加、Dropout；可选 LN"
+              },
+              {
+                "label": "输出 [B,T,D]",
+                "detail": "T 来自本次输入，不固定为最大长度"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "提供 token 与位置索引"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "提供可训练向量"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "保留输入的 B、T"
+              }
+            ],
+            "takeaway": "封装让参数可被统一管理；最大位置数是容量，本次输出长度仍由 T 决定。"
+          }
+        },
+        {
+          "order": 11,
+          "action": "整合数据管道并测试完整流程",
+          "concise": "把 loader 的 input_ids 直接送入 GPTEmbedding，目标仍保留整数 ID。若出错，沿接口依次检查 ID 范围、序列上限、dtype 和 device，不必从头重写分词器。成功只说明数据接口接通，不表示随机嵌入已学到语义或语言能力。",
+          "expected": "一个满批输出 [4,256,768]，没有索引或设备错误。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_024",
+              "title": "2.7 构建词嵌入层",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "workbench": {
+            "command": "python original_course.py 8",
+            "file": "course.py",
+            "focus": "在同一补充项目中把窗口 IDs 接入词嵌入和位置嵌入，观察 [B,T]→[B,T,D]。小模型宽度较小，原课 768 维实现继续保留。"
+          },
+          "illustration": {
+            "title": "数据管道与嵌入接口在哪里交接？",
+            "nodes": [
+              {
+                "label": "DataLoader",
+                "detail": "input_ids、target_ids 各为 [4,256]"
+              },
+              {
+                "label": "输入接口检查",
+                "detail": "整数 ID<V；T≤位置上限；设备兼容"
+              },
+              {
+                "label": "GPTEmbedding",
+                "detail": "input_ids → [4,256,768]"
+              },
+              {
+                "label": "目标保留",
+                "detail": "target_ids 仍为整数 [4,256]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "检查输入条件"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "满足查表约束"
+              },
+              {
+                "from": 0,
+                "to": 3,
+                "label": "留给后续损失"
+              }
+            ],
+            "takeaway": "接通只证明数据形状与编号兼容；随机嵌入成功运行不等于学会语言。"
+          }
+        }
+      ],
+      "practice_support": {
+        "0": {
+          "solution": "按原小节先实现 GPTEmbedding，再用受控输入和真实 batch 各验证一次：\n```python\nembed = GPTEmbedding(vocab_size, max_length, d_model, dropout_p=0.1)\nembed.eval()\ninput_ids, target_ids = next(iter(dataloader))\nwith torch.no_grad():\n    output = embed(input_ids)\nassert output.shape == (*input_ids.shape, d_model)\nassert input_ids.dtype == torch.long\nassert input_ids.min().item() >= 0\nassert input_ids.max().item() < vocab_size\nassert input_ids.shape[1] <= max_length\nprint('IDs:', input_ids.shape, 'Embedding:', output.shape)\n```\n在原配置、满批情况下分别为 [4,256] 与 [4,256,768]。类内部核对：词表为 [V,D]，位置表为 [max_length,D]，pos_ids 长度等于实际 T，两表输出相加。此类按原小节包含可选 LN 实验；后续原书 GPT 的入口只保留相加与 Dropout，不能因形状相同就认定两种结构完全等价。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "autopilot": {
-      "0": "好，我们开始。你可以想象我们正在教一个完全不懂编程和数学的朋友，如何把一段文字变成计算机能理解的“连续数字信号”。我会像在白板上边画图边讲，不堆公式，把每一步的直觉先建立起来。\n\n---\n\n## 1. 生活化类比：菜谱与食材清单\n\n假设你要让一位厨师做一道菜，但你只给他一份用“编号”写的食材清单：\n\n```\n食材编号：[42, 17, 5, 88, 2]\n```\n\n厨师不知道 42 是“番茄”还是“鸡蛋”，因为编号本身没有任何意义。于是你给了他一本**食材词典**，每个编号对应一个**食材卡片**，卡片上画着该食材的各种**属性**：颜色、味道、口感、营养成分……用一串数字表示，比如：\n\n- 42 号卡片（番茄）：`[0.9, 0.1, 0.8, 0.2]` （红，微酸，多汁，低热量）\n- 17 号卡片（鸡蛋）：`[0.1, 0.9, 0.2, 0.7]` （白/黄，香，嫩，高蛋白）\n\n这样，清单就变成了一叠卡片。但厨师还有个问题：他不知道哪张卡片在先，哪张在后，因为做菜的**顺序**很重要（先炒鸡蛋再放番茄）。于是你再给他一张**顺序标签**，用另一种卡片告诉位置：\n\n- 第1个位置卡片：`[1, 0, 0, 0]`\n- 第2个位置卡片：`[0, 1, 0, 0]`\n- 第3个位置卡片：`[0, 0, 1, 0]`\n\n最后，厨师把食材卡片和位置卡片**叠在一起**（对应位置数字相加），得到一份既有食材信息又有顺序信息的“混合卡片”，这就是交给厨师（模型）的最终任务单。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词）\n\n我们拿到的原始数据是一段文本，已经通过分词器（Tokenizer）变成了一串**整数**，每个整数代表一个词或子词（比如“hello”变成数字5，“world”变成数字12）。这一步要做的事就是：\n\n1. **把每个整数变成一组小数**，这一组小数称为“向量”（可以想象成一个有多个刻度的仪表盘），它能表达这个词的“意思”。\n2. **再为每个位置准备一组小数**，告诉模型这个词是句子的第几个。\n3. **把它们加在一起**，得到最终送给模型大脑的“输入信号”。\n\n这样，原本孤立的整数就被赋予了丰富的含义和顺序信息，模型才能开始学习它们之间的关系。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比 | 专业术语 | 解释 |\n|------------|----------|------|\n| 食材编号列表 `[42,17,5,…]` | **Token IDs**（分词后的整数序列） | 将文本切分成基本单元后给每个单元的编号。 |\n| 食材词典（编号→属性卡片） | **词嵌入矩阵**（Embedding Matrix） | 一个二维表格，行数是词汇表大小，列数是嵌入维度（属性个数）。每一行是一个“词向量”。 |\n| 一张属性卡片上的数字 `[0.9, 0.1, 0.8, 0.2]` | **词向量**（Word Vector / Embedding） | 一个固定长度的实数数组，代表一个词的语义。数字本身没有显式的物理含义，由模型学习得到。 |\n| 属性卡片的维度（比如4个属性） | **嵌入维度**（Embedding Dimension, `d_model`） | 向量的长度，也就是“属性”的个数。越大能编码越丰富的信息，但计算量也越大。 |\n| 顺序标签卡片 | **位置编码**（Positional Encoding） | 同样是一组向量，每个位置对应一个向量，用于注入顺序信息。 |\n| 把食材卡片和位置卡片叠在一起（数字逐个相加） | **向量相加** | 将词向量和位置向量在对应维度上直接相加，得到最终的输入向量。 |\n| 整叠混合卡片 | **模型输入张量**（Input Tensor） | 形状通常为 `(批次大小, 序列长度, 嵌入维度)` 的三维数组。 |\n\n---\n\n## 4. 一个很小的数字例子，手把手算出结果\n\n假设我们已经有了一段文本 `\"hello world\"`，并且建立了一个很小的词汇表：\n\n```\n{\"<|unk|>\":0, \"<|endoftext|>\":1, \"hello\":2, \"world\":3}\n```\n\n词汇表大小 `vocab_size = 4`。分词后得到 token IDs：`[2, 3]`。\n\n我们决定用 **嵌入维度 = 4**（即每个词用长度为4的向量表示）。通常这些向量是模型自己学出来的，这里我们随便设一些数字便于演示：\n\n**词嵌入矩阵（Embedding Matrix）** 形状 `(4, 4)`，行号就是 token ID：\n```\n行0: [0.0, 0.0, 0.0, 0.0]   # <|unk|>\n行1: [0.1, 0.1, 0.1, 0.1]   # <|endoftext|>\n行2: [0.2, 0.3, 0.4, 0.5]   # \"hello\"  ← ID=2\n行3: [0.6, 0.7, 0.8, 0.9]   # \"world\"  ← ID=3\n```\n\n那么，拿到 token IDs `[2,3]` 后，我们去矩阵里取出第2行和第3行，得到两个词向量：\n- “hello”向量：`[0.2, 0.3, 0.4, 0.5]`\n- “world”向量：`[0.6, 0.7, 0.8, 0.9]`\n\n现在我们需要**位置编码**。假设我们的模型最大只能处理 10 个位置，我们用可学习的位置嵌入矩阵（Position Embedding Matrix）形状 `(10, 4)`，同样随便设一点值：\n\n```\n位置0: [0.01, 0.02, 0.03, 0.04]\n位置1: [0.11, 0.12, 0.13, 0.14]\n位置2: [0.21, 0.22, 0.23, 0.24]\n...\n```\n\n对于序列的第一个词（位置0），取位置0的向量；第二个词（位置1），取位置1的向量。\n\n**把词向量和位置向量相加**（对应元素相加）：\n- 输入向量0（\"hello\" 在位置0）：\n  `[0.2+0.01, 0.3+0.02, 0.4+0.03, 0.5+0.04] = [0.21, 0.32, 0.43, 0.54]`\n- 输入向量1（\"world\" 在位置1）：\n  `[0.6+0.11, 0.7+0.12, 0.8+0.13, 0.9+0.14] = [0.71, 0.82, 0.93, 1.04]`\n\n最后，我们把这些向量叠成一个**三维张量**（可以想象成一张厚度为4层的薄片，每层是一个位置的特征）。通常还会在最前面增加一个“批次”维度，因为一次可能处理多条句子。单条句子时，形状为 `(1, 2, 4)`，即 `(批次=1, 序列长度=2, 嵌入维度=4)`。\n\n```\n[\n  [ [0.21, 0.32, 0.43, 0.54],   # 第一个词\n    [0.71, 0.82, 0.93, 1.04] ]  # 第二个词\n]\n```\n\n这就是最终送给 Transformer 模型第一层的输入。\n\n---\n\n## 5. 可运行代码（用 PyTorch 演示）\n\n我们会直接用上面的假数据，写一个能跑的最小示例。代码会一步步展示：分词 → 取 ID → 查嵌入表 → 加位置编码 → 得到输入张量。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ---------- 1. 模拟前一步的分词器与词汇表 ----------\n# 假设已经有了词汇表 str_to_int\nstr_to_int = {\"<|unk|>\":0, \"<|endoftext|>\":1, \"hello\":2, \"world\":3}\nvocab_size = len(str_to_int)               # 词汇表大小 = 4\n\n# 模拟 SimpleTokenizerV2（不需要真正实现，直接拿编码结果）\nclass DummyTokenizer:\n    def __init__(self, vocab):\n        self.vocab = vocab\n    def encode(self, text):\n        # 无比简单的分词：按空格拆分，去词汇表找ID，找不到就用0（<|unk|>）\n        tokens = text.split()\n        ids = [self.vocab.get(token, 0) for token in tokens]\n        return ids\n\ntokenizer = DummyTokenizer(str_to_int)\ntext = \"hello world\"\ntoken_ids = tokenizer.encode(text)          # [2, 3]\nprint(\"Token IDs:\", token_ids)\n\n# ---------- 2. 定义词嵌入层与位置嵌入层 ----------\nembed_dim = 4          # 嵌入维度，就是每个词的“属性个数”\nmax_len = 10           # 假设模型最多处理10个词\n\n# nn.Embedding 相当于一个可查找的数字表，它会自动创建并训练矩阵\ntoken_embedding = nn.Embedding(vocab_size, embed_dim)\nposition_embedding = nn.Embedding(max_len, embed_dim)\n\n# 手动设置权重以便重现数字例子（实际中是随机初始化的）\nwith torch.no_grad():\n    token_embedding.weight[0] = torch.tensor([0.0, 0.0, 0.0, 0.0])\n    token_embedding.weight[1] = torch.tensor([0.1, 0.1, 0.1, 0.1])\n    token_embedding.weight[2] = torch.tensor([0.2, 0.3, 0.4, 0.5])  # \"hello\"\n    token_embedding.weight[3] = torch.tensor([0.6, 0.7, 0.8, 0.9])  # \"world\"\n\n    position_embedding.weight[0] = torch.tensor([0.01, 0.02, 0.03, 0.04])\n    position_embedding.weight[1] = torch.tensor([0.11, 0.12, 0.13, 0.14])\n    # 其余位置保持默认随机值，我们只用到0和1\n\n# ---------- 3. 把 token IDs 转换成 PyTorch 张量 ----------\n# 通常一次处理多条句子，所以加一个批次维度，形状变成 (1, 序列长度)\ninput_ids = torch.tensor([token_ids])   # 形状: (1, 2)\nprint(\"Input IDs shape:\", input_ids.shape)\n\n# ---------- 4. 获取词向量 ----------\ntoken_emb = token_embedding(input_ids)  # 形状: (1, 2, 4)  最后一维是嵌入维度\nprint(\"词嵌入结果:\\n\", token_emb)\n\n# ---------- 5. 生成位置索引并获取位置编码 ----------\n# 位置索引就是 [0, 1, 2, ...] 直到序列长度-1\nseq_len = input_ids.shape[1]            # 序列长度 = 2\npos_ids = torch.arange(seq_len)         # tensor([0, 1])\n# 为了和批次对齐，也扩成 (1, seq_len)\npos_ids = pos_ids.unsqueeze(0)          # 形状 (1, 2)\nposition_emb = position_embedding(pos_ids)  # 形状 (1, 2, 4)\nprint(\"位置编码:\\n\", position_emb)\n\n# ---------- 6. 相加得到模型输入 ----------\ninput_tensor = token_emb + position_emb\nprint(\"最终输入张量:\\n\", input_tensor)\n# 检查是否和我们手算结果一致：第一行 [0.21,0.32,0.43,0.54]，第二行 [0.71,0.82,0.93,1.04]\n```\n\n运行这段代码，你会看到输出和我们第4节手算的结果完全一致。这就是从文本到模型输入的核心流程。\n\n### 补充说明（老师的小贴士）：\n- **可学习的位置嵌入** 只是位置编码的一种形式。著名的原始 Transformer 论文使用了固定公式的正弦余弦位置编码，但现代许多大模型（如 GPT-2）直接用 `nn.Embedding` 学习位置信息，效果同样好。\n- 在实际训练中，`token_embedding` 和 `position_embedding` 里的数字并不是我们手动设置的，而是随机初始化，然后通过大量数据**自动调整**，让它们能最好地表达语义和顺序。\n- 加完位置编码后，得到的 `input_tensor` 会直接送入下一层（通常是“自注意力层”），那时才会涉及 Mask、Q/K/V 等概念，我们会在后续步骤中拆解。\n\n现在你已经理解了：**整数 ID → 查表得到连续向量 → 叠加位置信息 → 模型输入**。这一步是理解整个 Transformer 大厦的地基，后面所有复杂的“注意力”机制都是在这张已有词义+顺序的“混合卡片”上跳舞。",
-      "1": "好，同学们，我们继续往下走。前面你已经学会了怎么把一段文字切成一串数字编号（token ID），也学会了怎么把这些编号变成能喂给模型的一个个训练小段落（GPTDatasetV1）。现在我们要把这一筐一筐的小段落，打包成一小捆一小捆地送给模型“吃饭”，而且每次送一小捆，模型吃完再送下一捆。这就是今天要做的：**创建 DataLoader 并从里面取出一批（batch）数据看长什么样。**\n\n我会用最通俗的方式讲清楚，然后给你例子和代码。\n\n---\n\n## 1. 生活化类比：流水线上的巧克力块\n\n想象你是一家巧克力工厂的质检员，你要训练一台机器，让它学会“下一个巧克力是什么口味”。你有很长很长的一条巧克力传送带，上面是一整排文字巧克力，每个巧克力上写着一个字。你不能把整条传送带一次性塞进机器，因为机器嘴太小了。于是你需要：\n\n- 先把长传送带切成一段一段的**小块（样本）**。每块里面固定装 256 个巧克力（这些就是 `max_length`）。为了防止切断的地方恰好让一个味道的规律断掉，你让每一段有重叠：每次滑过去 128 个巧克力再切下一段（这就是 `stride`）。这个步骤你已经用 `GPTDatasetV1` 做好了。\n\n现在，你不要一块一块地拿给机器训练，那样太慢了。你希望一次拿 **4 块** 同时给它，这样更高效。于是你把做好的小块，4 块摆在一起，叠成一个小托盘，一起送进去。这个小托盘就叫一个 **batch（批次）**。\n\nDataLoader 就是那个自动帮你把小块码成托盘的家伙。你告诉它：“嘿，我有一筐小块（dataset），每个托盘放 4 块（batch_size=4），打乱顺序（shuffle=True），如果最后凑不满 4 块就扔掉这些零头（drop_last=True）。”\n\n然后你问 DataLoader：“给我一个托盘看看。” 你就得到了一个 batch，形状是 (4, 256)，意思就是：4 个小块，每块里 256 个数字（token ID）。\n\n另外，你注意到前面 GPTDatasetV1 在切块时除了给了你输入（前面的 token），还同时给了你要预测的下一位置 token 作为**目标（target）**。所以一个 batch 里其实有两个大数组：`input_ids` 和 `target_ids`，它们形状完全一样，都是 (4, 256)，只是一个错一位（输入是位置 0...255，目标是位置 1...256）。这就是语言模型训练的基础：用前面所有的词，猜下一个词。\n\n---\n\n## 2. 拆开来看：这一步到底做了什么\n\n用最少的专业词来描述：\n\n1. 你已经有一个 `dataset`，它像一个列表，里面有很多“输入-目标”对，每一对是一个固定长度的数字串（长度 `max_length=256`）。\n2. 现在创建 `DataLoader`，告诉它如何一组一组地取出这些对。参数：\n   - `batch_size=4`：一次取 4 个样本合并成一个 batch。\n   - `shuffle=True`：每轮遍历时把样本顺序打乱，避免模型死记顺序。\n   - `drop_last=True`：如果最后剩下的样本不足 4 个，直接丢弃，保证每个 batch 大小都一样。\n3. 用 `for input_ids, target_ids in dataloader: break` 取出第一个 batch，看看它的形状。`break` 表示只取一次就停下，我们只是想看一眼数据的样子。\n\n这一步的新东西是：**用 DataLoader 把零散的样本组装成 batch，以便同时喂给模型做并行计算。** 为什么要这样做？现代 GPU（图形处理器，你可以理解为一个超级快速的并行计算机）不喜欢一个样本一个样本地处理，它喜欢一口气同时算好多，提高效率。一个 batch 里的 4 个样本会被同时送进网络，梯度也会一起计算。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活化类比 | 技术术语 | 解释 |\n| :--- | :--- | :--- |\n| 巧克力传送带 | `raw_text` | 原始文本，一整篇故事或文章 |\n| 把长带子切成小块（每块 256 个巧克力） | `max_length = 256` | 每个训练样本的固定长度（token 数） |\n| 切下一块时滑动的步长（128 个巧克力） | `stride = 128` | 相邻样本之间的重叠大小 |\n| 切好的一整筐小块 | `dataset`（`GPTDatasetV1` 对象） | 包含所有切好的输入-目标样本 |\n| 一次拿 4 块叠成托盘 | `batch_size = 4` | 每个 batch 含有的样本个数 |\n| 随机从筐里拿小块，而不是按顺序拿 | `shuffle = True` | 数据打乱，使训练更稳定 |\n| 托盘不满 4 块就扔掉，保证每盘都是 4 块 | `drop_last = True` | 丢弃末尾不完整的 batch，保持统一 |\n| 托盘中放在上面的那 4 串数字 | `input_ids` （形状 `[4,256]`） | 模型看到的输入 token ID |\n| 托盘中垫在下面用来对答案的，数字往后移一位 | `target_ids` （形状 `[4,256]`） | 模型要预测的正确 token ID |\n\n---\n\n## 4. 一个小数字例子，逐步算出结果\n\n为了直观，我们假设文本只包含这几个词，并且用很小的长度和 batch。\n假设经过 tokenizer 后，文本的 token ID 序列为：\n\n```\n[10, 20, 30, 40, 50, 60, 70, 80, 90]\n```\n\n设置 `max_length = 4`（每段4个token），`stride = 2`（重叠2个token）。\n\nGPTDatasetV1 会切出如下样本（每个样本输入是前4个 token，目标是后4个 token。注意目标会把输入往后移动一位，超出长度的部分用0补或者用特殊处理，实际上 GPTDatasetV1 的实现是：输入长度为 max_length，目标是相同长度，但对应位置是原始序列的下一个 token，最后一个目标位置会超出序列，通常用 -100 忽略或者对齐方式。我们这里简化，假设输入和目标都取自重叠的窗口）：\n简化：对于窗口 [10,20,30,40,50,60]? 不，我们实际用 max_length=4, stride=2，在序列上滑动窗口：\n窗口1：位置0-3 => 输入 [10,20,30,40]，目标 [20,30,40,50]\n窗口2：位置2-5 => 输入 [30,40,50,60]，目标 [40,50,60,70]\n窗口3：位置4-7 => 输入 [50,60,70,80]，目标 [60,70,80,90]\n窗口4：位置6-9 => 输入 [70,80,90,?]，如果最后一个窗口不够，通常我们会在末尾填充或丢弃。假设我们设 `drop_last`，dataset 可能忽略不完整的。这里就不深究。\n\n现在我们有 dataset 包含 3 个样本（假设）。\n\n设置 `batch_size=2`，`shuffle=False`（为了演示顺序），`drop_last=True`。\n\nDataLoader 会将样本两两打包：\nBatch 0: \n- 样本1: 输入 [10,20,30,40]  目标 [20,30,40,50]\n- 样本2: 输入 [30,40,50,60]  目标 [40,50,60,70]\n合并后，input_ids shape=(2,4)，target_ids shape=(2,4)，内容为：\n```\ninput_ids = [[10,20,30,40],\n             [30,40,50,60]]\ntarget_ids= [[20,30,40,50],\n             [40,50,60,70]]\n```\n第三个样本因为凑不够 2 个会被丢弃（drop_last=True）。\n\n你代码中 `max_length=256`, `stride=128`, `batch_size=4`，所以得到的 `input_ids` shape `(4,256)`，`target_ids` shape `(4,256)`。\n\n---\n\n## 5. 可运行代码（带清晰的中文注释）\n\n下面是基于你已有环境的代码。我会解释每一行的意思。\n\n```python\nimport torch\nfrom torch.utils.data import DataLoader\n\n# 假设 SimpleTokenizerV2, GPTDatasetV1 已经定义好，并且 raw_text 已加载\n# 你的分词器和词汇表\nwith open(\"the-verdict.txt\", \"r\", encoding=\"utf-8\") as f:\n    raw_text = f.read()\n\n# 这里的 str_to_int 应该是你构建好的词汇表，或者从保存的文件加载\n# 简单起见，我们假设 tokenizer 已经构建\ntokenizer = SimpleTokenizerV2(str_to_int)  \n\n# 创建数据集对象：把整本书切成若干个小段（样本），每段256个token，滑动步长128\ndataset = GPTDatasetV1(raw_text, tokenizer, max_length=256, stride=128)\n# 此时 dataset 就是一个 Python 的可迭代对象，len(dataset) 是样本总个数\n\n# 创建数据加载器：告诉 PyTorch 如何把这些样本打包成 batch\ndataloader = DataLoader(\n    dataset,          # 我们要从中取样本的数据集\n    batch_size=4,     # 每个 batch 包含 4 个样本，一起送入模型\n    shuffle=True,     # 每个 epoch（遍历一遍数据）前打乱样本顺序，防止模型死记顺序\n    drop_last=True    # 如果最后不够 4 个的零头直接丢弃，确保每个 batch 大小统一\n)\n\n# 现在，我们从这个 dataloader 里取出第一个 batch 看一看\nfor input_ids, target_ids in dataloader:\n    break   # 只取第一个 batch，然后跳出循环\n\n# 查看它们的形状和内容\nprint(\"input_ids 的类型:\", type(input_ids))   # <class 'torch.Tensor'>\nprint(\"input_ids 的形状:\", input_ids.shape)   # torch.Size([4, 256])\nprint(\"target_ids 的形状:\", target_ids.shape) # torch.Size([4, 256])\n\n# 看看第一个样本的前 10 个 token ID（输入）\nprint(\"第一个样本的前 10 个输入 token ID:\", input_ids[0, :10].tolist())\n# 对应的目标（下一个 token）应该是往后移一位的\nprint(\"第一个样本的前 10 个目标 token ID:\", target_ids[0, :10].tolist())\n\n# 你可以验证一下：通常 target_ids[i, j] 应该是 input_ids[i, j] 在原文本中的下一个 token。\n# 具体来说，如果 input_ids[0, 0] 是 \"He\" 的 token ID，那么 target_ids[0, 0] 应该是 \"llo\" 或者下一个词的 token ID。\n```\n\n**输出示例（数字是假设的）：**\n```\ninput_ids 的形状: torch.Size([4, 256])\ntarget_ids 的形状: torch.Size([4, 256])\n第一个样本的前 10 个输入 token ID: [1024, 382, 11, 59, 1024, 382, 11, 59, 13, 13]\n第一个样本的前 10 个目标 token ID: [382, 11, 59, 1024, 382, 11, 59, 13, 13, 8]\n```\n\n可以看到目标序列的每个位置都是输入序列当前位置的“下一个词”。\n\n---\n\n## 总结\n\n这一步的本质是**把训练数据组织成方便模型一口一口同时吃的批次**。你学会了用 `DataLoader` 把 `GPTDatasetV1` 做好的小段样本打包成 batch，并验证了 `input_ids`（模型输入）和 `target_ids`（模型需要预测的下一个词）的形状都是 `(batch_size, max_length)`。这是训练循环中每次迭代抽取一个 batch 的标准操作。\n\n接下来，我们就可以把这个 batch 送进模型里开始计算了。今天我们搭好了数据供给的管道，有没有觉得模型离我们越来越近了？",
-      "2": "## 步骤3：初始化词嵌入层——把“学号”变成“学习档案”\n\n### 1. 生活化类比：从学号到学生档案\n\n假设你是一个老师，班上有 50 个学生，每个学生都有一个唯一的学号（比如 1 号、2 号……50 号）。  \n如果只是给你一个学号数字，比如“23”，你根本不知道这个同学长什么样、性格如何、成绩好坏。它只是一个冷冰冰的编号。\n\n为了让电脑（模型）也能“理解”每个学生的特点，你会为每个学生建立一份**学生档案表**。  \n这份表里，每个学号都对应一个**档案向量**（vector，可以理解成一排数字，每个数字代表一种特征，例如：语文成绩、数学成绩、身高、爱好种类……）。  \n例如学号 23 的档案可能是：`[0.2, -0.5, 0.8, 0.1]`，这几个数字组合起来就**蕴含了该学生的各种信息**。\n\n在自然语言处理里，我们的“学生”就是**词典里的每一个词**（token），“学号”就是 token ID。  \n`nn.Embedding` 做的就是这件事：**它是一张巨大的“学号→档案向量”查询表**。你给它一个 token ID，它立刻返回这个词对应的向量（通常叫词向量、词嵌入）。这个向量不是随便给的，而是模型可以学习的——训练过程中，模型会不断调整这些向量，让意思相近的词（比如“猫”和“狗”）的向量靠得越来越近。\n\n### 2. 这一步到底要做什么？（用最少的专业词）\n\n你之前已经得到了 `input_ids`，shape 是 `(batch_size, max_length)`，比如 `(4, 256)`。里面每个数都是一个 token ID，代表文本中的一个词。\n\n模型不能直接对“数字编号”做运算，它需要把每个 token ID 转成一个**连续的、高维的向量**（一串小数）。这个向量才是模型真正可以“理解”和计算的单元。\n\n我们这一步会创建一个**嵌入层（`nn.Embedding`）**，它本质上是一个**可学习的矩阵**（一张大表）。  \n- 表的**行数** = 词汇表大小（vocab_size），每一行对应一个 token ID。\n- 表的**列数** = 我们想给每个 token 分配多少维度的特征，这里用 `d_model = 768`（768 维，一个常见的中等尺寸，就像学生档案里有 768 个特征值）。\n\n**操作**：  \n```python\ntoken_embedding = nn.Embedding(vocab_size, d_model)\n```\n这就创建好了这张查表。  \n后续我们把 `input_ids` 传进去，就会得到形状为 `(4, 256, 768)` 的张量（tensor，多维数组）：每一个 token ID 都变成了一个 768 维的向量。\n\n### 3. 类比和术语一一对应\n\n| 生活概念         | 对应的技术术语               | 解释                                                         |\n| ---------------- | ---------------------------- | ------------------------------------------------------------ |\n| 学生学号         | Token ID                     | 已经通过分词器拿到的数字编号。                               |\n| 学生档案表的行数 | `vocab_size`                 | 词汇表里有多少个不同的 token。                               |\n| 学生档案的列数   | `d_model`（或 embedding_dim）| 每个 token 的向量维度，决定了我们能用多少个浮动信息来描述一个词。 |\n| 档案里的一排数字 | 词向量 / 嵌入向量（embedding vector） | 代表该 token 的数值化语义信息，可以参与后面的神经网络计算。  |\n| 学生档案表本身   | 嵌入矩阵（权重矩阵）         | `nn.Embedding` 内部储存的一个 `(vocab_size, d_model)` 的大矩阵。 |\n| 查表操作         | 嵌入层的前向传播             | 传入 token ID，返回对应行的向量。                            |\n| 档案更新         | 反向传播梯度下降             | 训练时自动调整这些向量，使它们更能体现词语间的语义关系。     |\n\n### 4. 一个很小的数字例子\n\n假设我们的词汇表只有 5 个 token，分别是：  \n- ID 0: `\"<|unk|>\"`  \n- ID 1: `\".\"`  \n- ID 2: `\"the\"`  \n- ID 3: `\"cat\"`  \n- ID 4: `\"sat\"`  \n\n即 `vocab_size = 5`。为了演示，我们不用 768 那么大的维度，选 `d_model = 4`（便于手算看清）。\n\n创建嵌入层：\n```python\ntoken_embedding = nn.Embedding(5, 4)\n```\n此时嵌入层的权重矩阵（查表）形状是 `(5, 4)`，里面随机初始化了一些小数，比如：\n\n| Token ID | 维度0 | 维度1 | 维度2 | 维度3 |\n|----------|-------|-------|-------|-------|\n| 0        | -0.5  | 1.2   | 0.3   | -0.1  |\n| 1        | 0.8   | -0.3  | 0.9   | 0.5   |\n| 2        | 0.1   | 0.7   | -0.4  | -0.9  |\n| 3        | -0.2  | -0.8  | 0.6   | 0.3   |\n| 4        | 0.9   | 0.0   | -0.2  | -0.7  |\n\n现在假设一个输入句子只有两个 token，ID 分别是 `[2, 3]`（对应“the cat”）。  \n我们把 `[2, 3]` 传给 `token_embedding`，它会：\n- 查 ID=2 的那一行 → `[0.1, 0.7, -0.4, -0.9]`\n- 查 ID=3 的那一行 → `[-0.2, -0.8, 0.6, 0.3]`\n\n最终输出是一个形状 `(2, 4)` 的张量：\n```\n[[ 0.1,  0.7, -0.4, -0.9],\n [-0.2, -0.8,  0.6,  0.3]]\n```\n每一个 token 都成功从一个整数变为由 4 个小数组成的向量了。\n\n当你有 batch 时，`input_ids` 是 `(4, 256)`，那输出就是 `(4, 256, 4)`（在我们的类比里是 4 维，真实场景是 768 维）。\n\n### 5. 可运行的最小代码示例（附中文注释）\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ---- 模拟已有的数据 ----\n# 假设我们已经构建了词汇表，vocab_size = 5 （实际你会从前两步得到很大的数字）\nvocab_size = 5\nd_model = 768   # 标准的小 GPT 维度，你也可以改小测试（如 4）\n\n# 我们模拟一个 input_ids batch，形状 (batch_size, max_length) = (2, 3)\n# 里面是一堆 token ID\ninput_ids = torch.tensor([\n    [2, 3, 1],  # 第一句话：ID序列\n    [4, 0, 2]   # 第二句话\n])\n\n# ---- 创建词嵌入层 ----\n# nn.Embedding(词汇表大小, 每个词的向量维度)\ntoken_embedding = nn.Embedding(vocab_size, d_model)\n\n# 查看嵌入矩阵（权重）的形状，这和我们上面讲的查表概念对应\nprint(\"嵌入矩阵形状:\", token_embedding.weight.shape)\n# 输出：torch.Size([5, 768])  → 5行，768列，每一行就是一个词的向量\n\n# ---- 使用嵌入层将 token ID 转换为向量 ----\nembedded = token_embedding(input_ids)   # 查表操作\nprint(\"输出形状:\", embedded.shape)\n# 输出：torch.Size([2, 3, 768])   → (batch, 句子长度, d_model)\n\n# 我们可以取出第一句第一个 token (ID=2) 的向量看看\nprint(\"第一个词 'the' (ID=2) 的向量前5个值:\", embedded[0, 0, :5])\n# 这些数字是随机初始化的，训练时模型会不断调整它们\n\n# ---- 可选：手动查找某一行，验证等同性 ----\n# 因为 embedding 本质就是矩阵索引，自己取一行结果一样\nmanual_lookup = token_embedding.weight[2]   # 第2行的权重\nprint(\"手动查表 ID=2 的向量前5个值:\", manual_lookup[:5])\nprint(\"是否一致:\", torch.allclose(embedded[0, 0], manual_lookup))\n# 输出 True\n```\n\n**为什么输入形状 `(B, L)` 会变成 `(B, L, d_model)`？**  \n你可以把嵌入层想象成一个 **“智能替换函数”**：原张量里的每一个整数都被替换成了长度为 d_model 的一维数组，所以原来每个位置变成一个向量，就增加了一个维度。最后输出的维度就是 `batch_size × max_length × d_model`。\n\n---\n\n接下来，我们还会给这些词向量**加上位置信息**（位置编码），因为“the cat”和“cat the”目前的向量是完全一样的，模型还看不出顺序。但先在脑子里停一下：你现在已经成功把离散的 token ID 转化成了连续的、可训练的**词嵌入向量**，这是让模型理解语言的第一步！",
-      "3": "好的，我们现在进入“计算 token 嵌入”这一步。你已经有了分词后的数字 ID（就像把文章的每个词编了号），也搭建了一个“字典本”（词嵌入层），接下来就是真正“查字典，把编号变成有意义的连续向量”。\n\n---\n\n## 1. 生活化类比：从“门牌号”到“户型图”\n\n想象你要向一位从未去过你家的朋友描述你的家。  \n如果你只说“我家是 52 号”，他完全不知道你家的样子，因为 52 只是一个**离散的编号**，没有任何关于房间布局、面积、装修风格的信息。  \n为了让朋友理解，你需要给他一张**户型图**：一张纸上有客厅、卧室、厨房的相对位置和大小，每个部分都有数值描述（比如客厅 20 平米，卧室 15 平米……）。这些数值刻画了你家的“特征”。\n\n计算机处理文本也一样。  \n`input_ids` 里面的数字，如 `[12, 345, 2, ...]` 仅仅是“门牌号”，彼此之间没有任何关系，也无法表达语义（“猫”和“狗”的编号可能一个 12，一个 345，但计算机不知道它们都是动物）。  \n**词嵌入（token embedding）** 就是给每一个门牌号配一张“户型图”——一个由很多小数组成的**向量**（可以想象成一串有顺序的数字，比如 768 个数字）。这些数字共同描述了这个词的“意义特征”。  \n只要是相似意义或相似用法的词，它们的向量就会在数学空间里靠得更近。于是，“猫”和“狗”的向量会很相似，而“猫”和“汽车”的向量就相差很远。\n\n**这一步要做的**：就是把 `input_ids` （batch 里每个句子的每个 token 编号）全部替换成它们对应的“户型图”向量。模型通过看这些向量来理解每个词的含义，而不是看孤零零的编号。\n\n---\n\n## 2. 用最少专业词说清楚：到底发生了什么\n\n**已有条件（上一步留下的）：**\n- `input_ids`：形状 `(4, 256)`，表示 4 个句子，每个句子 256 个 token 编号。\n- `token_embedding`：一个 `nn.Embedding` 层，内部有一个权重矩阵，形状 `(vocab_size, 768)`。你可以把它想象成一本词典：每行是一个词的编号，每行有 768 个小数，就是这个编号对应的“词特征”。\n\n**新操作：**\n```python\ntoken_emb = token_embedding(input_ids)   # 查字典\nprint(token_emb.shape)                   # (4, 256, 768)\n```\n`token_embedding` 拿到 `input_ids`，对里面每一个 token 编号，从它的权重矩阵里“抽出”对应的那一行。因为 `input_ids` 有 4 个句子、每句 256 个编号，所以抽出来的结果是 4 × 256 × 768 的“三维数字块”。  \n- **维度解释**：`4` 是 batch，`256` 是句子长度（sequence length），`768` 是每个词的嵌入维度（embedding dimension），即每个词用 768 个特征数来表示。\n\n这样，原来离散的、毫无关系的编号，就变成了连续的、富含语义的向量表示。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活化类比                 | 机器学习术语                  | 解释                                                                                   |\n|----------------------------|-------------------------------|----------------------------------------------------------------------------------------|\n| 门牌号                     | token ID（整数索引）          | 离散的编号，彼此之间没有距离概念。                                                      |\n| 户型图                     | 词嵌入向量（embedding vector）| 一个固定长度（这里 768）的浮点数数组，表达了该词的“意义特征”。                           |\n| 整个小区的户型图册         | 嵌入矩阵（embedding matrix）  | `embedding.weight`，形状 `(vocab_size, d_model)`，每一行是一个词的向量。                 |\n| 查册子，把门牌号换成户型图 | 查表（lookup）                | PyTorch 的 `nn.Embedding` 根据输入的整数索引，返回相应的行向量。                           |\n| 一句话中每个词的户型图列表 | token 嵌入                    | 形状 `(seq_len, d_model)` 的矩阵；多个句子叠起来变成 `(batch, seq_len, d_model)`。      |\n| 所有户型图共同刻画家的特征 | 语义相似性                   | 向量在空间中角度小、距离近，意味着两个词用法或含义相似（后续会被训练出来）。                |\n\n**一句话总结：**  \n`input_ids` 是孤立的门牌号，`token_embedding` 是一本小区所有房子户型图的册子，`token_emb` 是按顺序把这几个门牌号的户型图抽出来排好。这是模型“理解”每个词的第一步。\n\n---\n\n## 4. 小型数字例子，从头算一遍\n\n为了让你彻底明白内部怎么计算，我们构建一个微缩世界。\n\n**假设：**\n- 我们的词汇表只有 6 个词，编号 0~5。\n- 嵌入维度 `d_model = 3`（只用 3 个特征来简化，实际用 768）。\n- 一个 batch 只有 1 句话，长度为 2（只有 2 个 token）。\n\n**创建嵌入层（模拟）：**\n```python\nimport torch\nimport torch.nn as nn\n\ntorch.manual_seed(42)   # 固定随机，以便复现\nvocab_size = 6\nd_model = 3\ntoken_embedding = nn.Embedding(vocab_size, d_model)\nprint(token_embedding.weight)\n```\n输出的权重矩阵（就是那个“户型图册”）可能是这样：\n```\nParameter containing:\ntensor([[-0.003, -0.522,  0.347],   # 编号 0 的向量\n        [-1.124, -0.848, -0.626],   # 编号 1 的向量\n        [-0.737, -0.240,  0.722],   # 编号 2 的向量\n        [ 0.892,  1.555, -0.075],   # 编号 3 的向量\n        [-0.452, -0.296,  0.016],   # 编号 4 的向量\n        [-1.542,  0.120, -0.673]])  # 编号 5 的向量\n```\n每一行是一个 3 维向量（3 个小数），代表你这个词的特征。\n\n**输入一个 batch：**\n```python\n# 假设 input_ids 是一句话 [3, 0] （编号 3 后跟编号 0）\ninput_ids = torch.tensor([[3, 0]])   # shape (1, 2)\nprint(input_ids)\n```\n输出：\n```\ntensor([[3, 0]])\n```\n\n**查表操作：**\n```python\ntoken_emb = token_embedding(input_ids)\nprint(token_emb)\n```\nPyTorch 会去 `token_embedding.weight` 里取第 3 行和第 0 行，按原来顺序拼起来：\n- 对于编号 3 → `[ 0.892,  1.555, -0.075]`\n- 对于编号 0 → `[-0.003, -0.522,  0.347]`\n堆叠成 `(1, 2, 3)` 的张量：\n```\ntensor([[[ 0.892,  1.555, -0.075],\n         [-0.003, -0.522,  0.347]]])\n```\n**验证形状：**\n```python\nprint(token_emb.shape)   # torch.Size([1, 2, 3])\n```\n对应到真实实践：`(batch=1, seq_len=2, d_model=3)`，和我们上面的解释完全一致。\n\n---\n\n## 5. 可运行代码（基于你已有的步骤）\n\n你已经有了 `dataloader`、`token_embedding`，接下来连起来：\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ========== 假设这是你前面步骤的结果 ==========\n# 我们已经有了一个 DataLoader，从中取出一个 batch 用作演示\ndataset = ...                                   # 前面定义的 GPTDatasetV1\ndataloader = ...                                # 前面构建的 DataLoader\nfor input_ids, target_ids in dataloader:\n    break                                       # 只取第一个 batch，input_ids shape: (4, 256)\n\n# 我们已经初始化了词嵌入层\nd_model = 768\nvocab_size = len(str_to_int)                    # 词汇表大小\ntoken_embedding = nn.Embedding(vocab_size, d_model)  # 嵌入层\n# =============================================\n\n# --- 新步骤：计算 token 嵌入 ---\ntoken_emb = token_embedding(input_ids)          # 查表：用每个 id 去取对应的 768 维向量\nprint(token_emb.shape)                          # 预期输出 torch.Size([4, 256, 768])\n```\n\n**代码逐行解释（中文注释）：**\n- `token_embedding(input_ids)`：把 `input_ids` 里的每一个整数索引，替换为嵌入表中对应行的 768 维浮点数向量。  \n- `token_emb.shape`：`(4, 256, 768)`  \n  - `4` → 这个 batch 有 4 句话  \n  - `256` → 每句话最多 256 个 token  \n  - `768` → 每个 token 用 768 个特征数来表示（d_model）\n\n**此时你得到的 `token_emb` 就是模型的“语义表示”部分，但位置信息还没有加进去**（那是下一步“位置编码”要做的）。所以目前模型知道某个句子由哪些词组成，但不知道词的先后顺序。语言顺序很重要（“狗咬人”和“人咬狗”完全不同），所以后续需要把位置编码叠加到这个 tensor 上。\n\n---\n\n这就是“计算 token 嵌入”的全部内容。你只需要记住：**把离散编号通过查表变成连续向量，赋予每个字/词一个高维的“特征画像”**。有了这个画像，模型才能开始理解词语的意义和它们之间的关系。",
-      "4": "好，我们继续。前面几步你已经把一个个单词（实际上是 token）变成了一个个长度为 768 的向量。但现在有一个明显的问题：**模型完全不知道这些向量在句子中的先后顺序**。\n\n---\n\n## 1. 先看一个生活里的问题\n\n想象一场考试，规则很奇怪：  \n老师把你的答卷剪成一条一条的，每条上只有一道题的答案，然后把所有人的纸条混在一起扔给阅卷老师。阅卷老师只看到一堆单独的答案，却不知道哪条是第 1 题、哪条是第 2 题。\n\n显然这样没法批改，因为题号顺序本身就是关键信息。\n\n我们再换一个更有画面感的例子：  \n你在读一句话——  \n**“我不喜欢苹果”** 和 **“苹果不喜欢我”**  \n这两句话用的字几乎一样，但由于顺序不同，意思完全相反。\n\n如果模型只看每个字对应的高维向量（就像只看每条答案的内容），而不给它任何**第几个字**的信息，它就会把两句话理解成一模一样。\n\n因此，我们必须给每一个向量“贴上序号”——不是强行改它的值，而是在它旁边轻轻叠加上一段**只和位置有关的标记**，这样两个相同单词但出现在不同位置的向量就不再完全一样了。\n\n> 这，就是 **位置编码**要做的事。你这一步将要实现的是一个**可学习的位置嵌入**：让模型自己去体会“第 0 个位置”和“第 5 个位置”应该有什么样的特征，然后把相应的特征叠加到原始词向量上。\n\n---\n\n## 2. 这一步到底要做什么\n\n具体到你现在的任务：\n\n- 你已经有了 `token_emb`，形状是 `(batch_size, seq_len, 768)`。\n- 其中 `seq_len` 是句子长度，这里设为 256。\n- 每个位置（0 到 255）都需要一套专属于该位置的 768 维向量，用来和 token 的向量相加。\n- 我们用一个**专门的位置嵌入表** `position_embedding` 来实现：这张表有 256 行，每行是一个 768 维的位置向量，第 0 行代表位置 0，第 1 行代表位置 1，以此类推。\n\n操作方式超级简单，和你之前把 token ID 变成词向量几乎一模一样：\n\n```python\n# 位置 ID 序列： [0, 1, 2, ..., 255]\nposition_ids = torch.arange(max_length)     # 形状(256,)\n# 查表得到位置向量，形状变成(256, 768)\nposition_emb = position_embedding(position_ids)\n# 最后把 token_emb 和 position_emb 相加\ninput_embeddings = token_emb + position_emb  # 广播到(batch_size, 256, 768)\n```\n\n相加之后，对于句子里的同一个词，因为所在位置不同，加上的位置向量也不同，最终的输入向量就携带着“我是谁” + “我站在第几个”的双重信息。\n\n> 这就是这一步你要做的事：**初始化这个可学习的位置嵌入表，并验证它的形状。**\n\n---\n\n## 3. 类比和专业术语的对应\n\n| 生活类比                         | 对应的专业概念                                         |\n| -------------------------------- | ------------------------------------------------------ |\n| 一条答题纸条                     | 一个 token 的词向量（`token_emb` 中某个位置的切片）     |\n| 题号（第几题）                   | 位置编号 (position ID)，如 0, 1, 2, …                |\n| 阅卷老师只看到内容，不知道题号   | 模型仅靠词嵌入会丢失序列顺序信息                       |\n| 在每条答案旁边写上题号           | 给每个 token 加上它对应的位置嵌入向量                  |\n| 阅卷老师能看到内容+题号          | 模型的输入向量 = 词嵌入 + 位置嵌入                     |\n| 每条答题纸附带一个装订卡         | 位置嵌入表 `position_embedding`，一张可学习的 256×768 的表 |\n| 每个人答案相同但题号不同仍可区分 | “我不喜欢苹果”与“苹果不喜欢我”中 “苹果” 的词向量相同，但位置向量不同，总输入不同 |\n\n---\n\n## 4. 一个超小数字例子，一步步算\n\n我们把规模缩到极简，让你看清每一步的形状变化。\n\n假设：\n\n- `vocab_size = 1000`（有 1000 个不同的 token）\n- `d_model = 4`（为了演示，只用 4 维）\n- `max_length = 3`（每句话最多 3 个 token）\n- `batch_size = 1`（就一句话）\n\n### 4.1 词嵌入\n\n你有一个输入序列，比如 `input_ids = [ [5, 78, 200] ]`，形状 `(1, 3)`。\n\n经过词嵌入层：`token_emb = token_embedding(input_ids)`，得到形状 `(1, 3, 4)` 的结果。可能数值类似：\n\n```\n位置 0: [ 0.2, -0.5,  0.8,  0.1 ]   # token ID 5 的词向量\n位置 1: [-0.3,  0.7,  0.2, -0.6 ]   # token ID 78 的词向量\n位置 2: [ 0.9,  0.4, -0.1,  0.3 ]   # token ID 200 的词向量\n```\n\n### 4.2 位置嵌入\n\n我们创建 `position_embedding = nn.Embedding(max_length=3, embedding_dim=4)`。这张表随机初始化为 3 行 × 4 列，例如：\n\n```\n位置 0 : [ 0.01,  0.02,  0.03,  0.04 ]\n位置 1 : [ 0.11,  0.12,  0.13,  0.14 ]\n位置 2 : [ 0.21,  0.22,  0.23,  0.24 ]\n```\n\n（实际训练中这些数值会被反向传播不断调整，但现在只是随机值。）\n\n接下来，我们为序列中的每个位置查表：第 0 个 token 取位置 0 的向量，第 1 个 token 取位置 1 的向量，以此类推。\n\n所以 `position_emb` 变成：\n\n```\n位置 0: [ 0.01,  0.02,  0.03,  0.04 ]\n位置 1: [ 0.11,  0.12,  0.13,  0.14 ]\n位置 2: [ 0.21,  0.22,  0.23,  0.24 ]\n```\n\n### 4.3 相加得到最终的模型输入\n\n`input_embeddings = token_emb + position_emb`\n\n```\n位置 0: [ 0.2+0.01, -0.5+0.02,  0.8+0.03,  0.1+0.04 ] = [ 0.21, -0.48,  0.83,  0.14 ]\n位置 1: [-0.3+0.11,  0.7+0.12,  0.2+0.13, -0.6+0.14 ] = [-0.19,  0.82,  0.33, -0.46 ]\n位置 2: [ 0.9+0.21,  0.4+0.22, -0.1+0.23,  0.3+0.24 ] = [ 1.11,  0.62,  0.13,  0.54 ]\n```\n\n现在，即使是同一个 token（假设在别处又出现了 ID 78），如果出现在不同位置，加上不同的位置向量后，整体表示就不同了。模型就能区分“第 1 个位置的我”和“第 2 个位置的我”。\n\n---\n\n## 5. 可运行代码（带详细中文注释）\n\n**请将这段代码添加到你之前代码的后面**（即计算完 `token_emb` 之后），可以单独运行，验证形状。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ------------------------------------------------------------\n# 前面步骤的简化模拟：假设你已有 vocab_size, d_model, max_length, input_ids\n# 这里我们用很小的值做示范，方便看到形状变化\n# ------------------------------------------------------------\nvocab_size = 1000      # 简化，真实情况是你加载的词汇表大小\nd_model = 768          # 与前面一致\nmax_length = 256       # 每个样本的序列长度\n\n# 假装我们从 DataLoader 拿了一个 batch\nbatch_size = 4\n# 随机生成一些 input_ids 代替真实数据（真实代码中来自 dataloader）\ninput_ids = torch.randint(0, vocab_size, (batch_size, max_length))\nprint(\"input_ids 形状:\", input_ids.shape)   # 预期: torch.Size([4, 256])\n\n# ------------------------------------------------------------\n# 步骤 1（已学内容提醒）：词嵌入，将 token ID 映射为向量\n# ------------------------------------------------------------\ntoken_embedding = nn.Embedding(vocab_size, d_model)\ntoken_emb = token_embedding(input_ids)\nprint(\"token_emb 形状:\", token_emb.shape)   # 预期: torch.Size([4, 256, 768])\n\n# ------------------------------------------------------------\n# 步骤 2（本步骤核心）：创建可学习的位置嵌入层\n# ------------------------------------------------------------\n# 位置嵌入本质上也是一张查询表：每一行对应一个位置的向量。\n# 这里我们创建一张 max_length=256 行的表，每行是一个 768 维向量。\nposition_embedding = nn.Embedding(max_length, d_model)\n\n# 查看初始化的位置嵌入权重表形状\nprint(\"位置嵌入权重表形状:\", position_embedding.weight.shape)  \n# 预期: (256, 768) —— 256 个位置，每个位置一个 768 维向量\n\n# ------------------------------------------------------------\n# 步骤 3：生成位置序列，并查表得到位置嵌入向量\n# ------------------------------------------------------------\n# 位置序列就是 [0, 1, 2, ..., 255]，代表从第一个位置到最后一个位置\nposition_ids = torch.arange(max_length)  # 形状 (256,)\nprint(\"position_ids 形状:\", position_ids.shape)   # 预期: (256,)\n\n# 通过 position_embedding 将位置 ID 转化为位置向量\nposition_emb = position_embedding(position_ids)   # 形状 (256, 768)\nprint(\"position_emb 形状:\", position_emb.shape)   # 预期: (256, 768)\n\n# 注意：目前 position_emb 是二维的，而 token_emb 是三维的（带 batch 维度）。\n# 实际相加时，PyTorch 会自动把 position_emb 广播（复制）到所有 batch 样本上。\n# 就像你在每个样本的句子上贴上相同的位置标签。\n\n# ------------------------------------------------------------\n# 步骤 4（预览，后面步骤会用到）：将词嵌入与位置嵌入相加\n# ------------------------------------------------------------\n# 为了让你完整看到效果，这里提前演示相加（但严格按步骤讲，你现在只需初始化位置嵌入层即可）\ninput_embeddings = token_emb + position_emb  # 自动广播为 (4, 256, 768)\nprint(\"叠加位置信息后的输入张量形状:\", input_embeddings.shape)  \n# 预期: (4, 256, 768)\n\nprint(\"===== 完成 =====\")\nprint(\"现在 input_embeddings 中的每个向量同时包含了「词义」和「位置」信息。\")\n```\n\n---\n\n### 关键点再强调\n\n- **为什么可以相加？**  \n  因为词嵌入和位置嵌入都是 768 维，我们可以想象它们是在同一个“语义空间”中表达不同信息。相加后不会互相遮盖，而是叠加在一起，就像两个声波合并成一个，仍能解析出各自的成分。模型在训练时会学会读取这个混合向量。\n\n- **什么是“可学习”？**  \n  这张位置表的初始值是随机的，但在训练过程中，反向传播会调整这些数值，使得模型发现哪些位置特征有利于理解语言（例如前几个位置也许需要更强地表达“句子开头”的感觉）。这正是和固定正弦余弦编码不同的地方——这里的值是靠数据自己学出来的。\n\n现在，你已经为每个 token 加上了位置身份卡，模型的“眼睛”从此能分清先后顺序。下一步我们将把这些向量送入 Transformer 的“注意力脑袋”里，让不同位置的词互相打招呼（彼此关联）。",
-      "5": "好，我们现在要完成一个非常关键的“拼接动作”：**生成位置 ID，并把这些位置 ID 转成位置嵌入向量。**  \n你已经有了词嵌入，知道每个词（或子词）被转化成一个高维向量，但模型现在完全不知道这些词在句子里的先后顺序。这一步就是为了补上“位置信息”。\n\n---\n\n## 1. 生活化类比：书页上的“行号”\n\n想象一本没有页码、没有行号的小说。每页放一行字，但我们把每一页都剪成独立的小纸条，每张纸条只写一个字，然后扔进一个黑盒子里。  \n黑盒子可以数出有哪些字（比如“爱”、“打”、“你”），但它完全不知道这些字原本的顺序——到底是“我爱你”还是“你爱我”，对它来说都一样。  \n\n为了让黑盒子知道顺序，我们就在每张纸条的左上角**再盖一个透明印章**：印章上印的不是字，而是**这个字原本在第几页第几行**。  \n这个“行号印章”是用一种特殊的发光墨水做的，它能用一个固定的图案（比如一个彩色的纹章）代表“第 0 个位置”，用另一种图案代表“第 1 个位置”……直到“第 255 个位置”。  \n虽然印章图案各不相同，但它们的大小、规格完全一样，可以完美地盖在字条上，每个字条都变成 **“字的信息 + 位置的信息”两部分叠加**。\n\n在这个类比里：  \n- 字条 = 词嵌入向量  \n- 印章图案 = 位置嵌入向量  \n- 行号 = 位置 ID（0, 1, 2, …）  \n- 盖印章的动作 = 把词嵌入和位置嵌入**相加**\n\n我们现在这一步，就是在**准备好印章图案**：  \n先从本子封底撕下一张“行号表”，上面列出了 0 到 255 的所有行号，然后根据每个行号，去一个巨大的、会自己学习的图案库（`position_embedding`）里，取出对应的那一枚“印章”。\n\n---\n\n## 2. 这一步到底要做什么（最少专业词版）\n\n你现在手里有一个 batch 的数据，其 `token_emb` 的形状是 `(batch, seq_len, d_model)`，代表一批文本中每个位置上的词的向量表示。  \n\n**这一步的任务**：为这 `seq_len` 个位置，生成一个**位置索引序列** `[0, 1, 2, ..., seq_len-1]`，然后从位置嵌入层（`position_embedding`）这个“可学习的查找表”里，取出每个位置对应的向量，得到 `pos_emb`，形状是 `(seq_len, d_model)`。\n\n> 注意：目前我们只是计算出了 `pos_emb`，还没有把它加到 `token_emb` 上（加法通常会在下一步完成）。这一步只关心“如何生成位置向量”。\n\n---\n\n## 3. 类比与专业术语对应\n\n| 类比                     | 专业术语 | 解释 |\n|--------------------------|----------|------|\n| 行号                      | 位置 ID（position ID） | 一个整数，表示文本中的第几个位置（从 0 开始） |\n| 行号表                    | `pos_ids` 张量 | 用 `torch.arange(seq_len)` 生成的一维张量：`[0,1,2,...,seq_len-1]` |\n| 那个巨大的、会学习的图案库 | `position_embedding`（位置嵌入层） | 一个 `nn.Embedding`，里面有一个二维表格（形状 `(max_length, d_model)`），每一行就是对应位置的可学习向量 |\n| 从库中取出某个行号的印章   | `position_embedding(pos_ids)` | 把位置 ID 列表输入到 `nn.Embedding`，它会查出对应行的向量，返回 `(seq_len, d_model)` |\n| 印章图案                  | 位置嵌入向量（position embedding vector） | 一个固定长度为 `d_model` 的向量，代表某个位置的空间坐标/语义角色 |\n\n---\n\n## 4. 小数字例子\n\n为了让你看清楚数字是如何流动的，我们用一个超级小的例子：  \n- `batch_size` = 1（一句话）  \n- `seq_len` = 4（这句话有 4 个词）  \n- `d_model` = 5（向量维度只有 5，方便手算）  \n\n### 4.1 生成位置 ID\n\n`seq_len = token_emb.shape[1]` → 取出是 4。  \n`pos_ids = torch.arange(seq_len)` → 生成一维张量：\n\n```\npos_ids = [0, 1, 2, 3]\n```\n\n### 4.2 位置嵌入层（查找表）\n\n我们已经初始化了一个位置嵌入层：  \n`position_embedding = nn.Embedding(max_length=256, d_model=5)`  \n它里面有一个大小为 `(256, 5)` 的权重表格（全部是随机初始化的数字）。例如，部分内容可能长这样：\n\n| 位置 ID | 位置嵌入向量（长度为 5） |\n|---------|--------------------------|\n| 0       | [ 0.1, -0.3,  0.5,  0.2, -0.1] |\n| 1       | [-0.2,  0.0, -0.4,  0.3,  0.6] |\n| 2       | [ 0.7,  0.1, -0.2, -0.5,  0.4] |\n| 3       | [-0.3,  0.8,  0.0, -0.1, -0.7] |\n| ...     | ... |\n\n### 4.3 取出位置嵌入\n\n`pos_emb = position_embedding(pos_ids)`  \n就是同时把 ID 0,1,2,3 输入这个查找表，取出对应的行，得到一个形状为 `(4, 5)` 的张量：\n\n```\npos_emb = \n  [[ 0.1, -0.3,  0.5,  0.2, -0.1],   # 位置 0 的向量\n   [-0.2,  0.0, -0.4,  0.3,  0.6],   # 位置 1 的向量\n   [ 0.7,  0.1, -0.2, -0.5,  0.4],   # 位置 2 的向量\n   [-0.3,  0.8,  0.0, -0.1, -0.7]]   # 位置 3 的向量\n```\n\n每一行就是一个“位置印章”，长度等于 `d_model`，和词嵌入的维度一模一样。这样后面加法才能直接对应元素相加。\n\n---\n\n## 5. 可运行代码（含详细中文注释）\n\n下面代码会模拟从已经有 `token_emb` 的状态，到生成 `pos_emb` 的全部操作。你可以直接运行看看形状变化。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ========================\n# 模拟前一步已经得到的东西\n# ========================\nbatch_size = 1\nseq_len = 4          # 假设这一批文本只有 4 个 token\nd_model = 5          # 模型维度设置为 5（为了打印清晰）\nvocab_size = 1000    # 假定的词汇表大小\n\n# 模拟一个已经计算好的 token 嵌入（这一步的输入）\n# 实际中是 token_emb = token_embedding(input_ids)\ntoken_emb = torch.randn(batch_size, seq_len, d_model)\nprint(\"token_emb 形状:\", token_emb.shape)  # (1, 4, 5)\n\n# =====================================\n# 步骤5：初始化位置嵌入层（前一步完成）\n# =====================================\nmax_length = 256\nposition_embedding = nn.Embedding(max_length, d_model)\nprint(\"位置嵌入层权重形状:\", position_embedding.weight.shape)  # (256, 5)\n\n# ==========================================\n# 当前步骤：生成位置 ID 并计算位置嵌入\n# ==========================================\n\n# 1. 从 token_emb 获得序列长度\nseq_len = token_emb.shape[1]      # 实际是 4\n\n# 2. 生成位置 ID 序列：torch.arange 生成 0,1,2,...,seq_len-1\n# device 参数保证这个张量和 input_ids 在同一个设备上（CPU/GPU），\n# 避免后续计算时设备不一致报错。\npos_ids = torch.arange(seq_len, device=token_emb.device)\nprint(\"pos_ids:\", pos_ids)        # 输出 tensor([0, 1, 2, 3])\n\n# 3. 从位置嵌入层取出每个位置对应的向量（查表）\npos_emb = position_embedding(pos_ids)  # 形状 (seq_len, d_model)\nprint(\"pos_emb 形状:\", pos_emb.shape)  # (4, 5)\n\n# 打印出前几行位置嵌入看看（因为是随机初始化，你的数值会不同）\nprint(\"位置 0 的向量:\", pos_emb[0])\nprint(\"位置 1 的向量:\", pos_emb[1])\n```\n\n运行后你可以看到，`pos_emb` 和 `token_emb` 的第二、三维度是相同的（都是 `4` 和 `5`），这为下一步直接相加做好了准备。\n\n---\n\n### 为什么位置 ID 是连续的整数？\n\n因为语言是线性的，第一个词在位置 0，第二个在位置 1……这种编码方式称为**绝对位置编码**。  \n可学习的位置嵌入层会在训练过程中自动调整这些“印章图案”，使得模型学会“位置 0 的词通常要关注位置 1 的词”这类规律。  \n\n下一步你就会看到，只需一行 `input_emb = token_emb + pos_emb`，就能把两个信息源叠加到一起，得到真正送入 Transformer 的输入。现在，你已经成功生成了位置这一半的“原料”。",
-      "6": "好的，我们来到了这一步最关键的一个操作：把“词的意思”（词嵌入）和“词在第几个位置”（位置嵌入）融合在一起，变成模型的最终输入。\n\n---\n\n## 1. 生活化类比：就像给每个人贴上座位号标签\n\n想象你参加一个圆桌会议，有 **4 个人**（批次大小 = 4），每个人需要说 **一句话**，每句话被拆成 **256 个词**（序列长度 = 256），每个词我们用一个 **768 维的向量**（d_model）来表示它的“语义特征”。\n\n现在，我们有：\n\n- **词嵌入**：就像给每个词发了一张 768 个格子的小纸条，上面写着这个词“平时是什么意思”（比如“苹果”的纸条上可能写着“水果、红色、甜”等特征，但还没说它是在句子的第几个位置说的）。\n- **位置嵌入**：就像给每个位置（第 0 个词、第 1 个词……）也发了一张同样大小的纸条，上面写着“这个位置通常倾向于出现什么样的词”（比如第 0 个位置往往是句子的开头，第 1 个位置往往是主语等）。\n\n但是，这 4 个人各自说一句话，他们的“位置”信息其实是 **共享的**（每个人的第 0 个词都是句子的开头，不管谁说的）。所以位置嵌入只需要一份通用的位置纸条，然后 **复制** 到每一个人的那一句话上。\n\n最后，我们把 **词纸条** 和 **位置纸条** 对应格子里的数字相加，得到一张新的纸条——这张纸条既包含了“这个词本身的意思”，又包含了“它现在在第几个位置上”，这就是模型真正要读的输入。\n\n---\n\n## 2. 这一步到底要做什么\n\n我们已经有了两个张量（可以理解为多维表格）：\n\n| 张量 | 含义 | 形状 |\n|------|------|------|\n| `token_emb` (词嵌入) | 每个批次每条序列每个位置的词向量 | `(batch=4, seq_len=256, d_model=768)` |\n| `pos_emb` (位置嵌入) | 每个位置对应一个通用向量 | `(seq_len=256, d_model=768)` |\n\n我们想把它们加起来，但是 `pos_emb` 缺少 **批次维度**（没有 4 这一维），不能直接相加。\n\n**所以这一步做的事就是：**  \n1. 把 `pos_emb` 前面“插”一个大小为 1 的维度，变成 `(1, 256, 768)`。  \n2. 利用 PyTorch 的“广播”（broadcasting）机制——当两个张量形状不一致时，其中一个可以自动扩展（复制）匹配另一个的形状——把 `(1, 256, 768)` 自动扩展成 `(4, 256, 768)`，相当于 4 个批次都复制同一份位置信息。  \n3. 然后与 `token_emb` 逐元素相加，得到 `embeddings` —— 这就是带位置信息的最终输入，形状 `(4, 256, 768)`。\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 类比概念 | 专业术语 / 代码 | 含义 |\n|----------|------------------|------|\n| 4 个人 | `batch_size` (批次大小) | 一次同时处理的句子数量 |\n| 每句话 256 个词 | `seq_len` (序列长度) | 用分词器后每条文本被切分成的 token 数量 |\n| 768 维的小纸条 | `d_model` (模型维度) | 表示每个 token 的向量宽度，越大信息容量越大 |\n| 词纸条 | `token_emb` (词嵌入) | 形状 `(batch, seq_len, d_model)`，学习每个 token 的语义 |\n| 位置纸条 | `pos_emb` (位置嵌入) | 形状 `(seq_len, d_model)`，学习每个位置的特征 |\n| 把位置纸条复印 4 份 | `pos_emb.unsqueeze(0)` + 广播 | 在位置嵌入前面加入批次维度，并自动复制到每个批次 |\n| 两纸条数字直接相加 | `token_emb + pos_emb` | 同一位置的向量元素相加，得到融合向量 |\n| 最终纸条 | `embeddings` | 形状 `(batch, seq_len, d_model)`，包含语义+位置信息，作为下游 Transformer 的输入 |\n\n---\n\n## 4. 一个小例子，逐步算出结果（数字演示）\n\n为了直观，我们把尺寸缩小到看起来很蠢但能算出来的地步：\n\n- `batch = 2`（两句话）\n- `seq_len = 3`（每句话 3 个词）\n- `d_model = 2`（每个词用 2 个数字表示）\n\n**假设 `token_emb` 是：**\n\n```\n批次0\n  词0: [0.1, 0.2]\n  词1: [0.3, 0.4]\n  词2: [0.5, 0.6]\n批次1\n  词0: [0.7, 0.8]\n  词1: [0.9, 1.0]\n  词2: [1.1, 1.2]\n```\n\n形状 `(2, 3, 2)`。\n\n**假设 `pos_emb` 是位置通用向量：**\n\n```\n位置0: [0.01, 0.02]\n位置1: [0.03, 0.04]\n位置2: [0.05, 0.06]\n```\n\n形状 `(3, 2)`。\n\n现在我们执行 `pos_emb.unsqueeze(0)` —— 在第 0 个位置前面插一个维度，变成 `(1, 3, 2)`：\n\n```\n批次0 (虚拟的，只有一份)\n  位置0: [0.01, 0.02]\n  位置1: [0.03, 0.04]\n  位置2: [0.05, 0.06]\n```\n\n然后相加时，PyTorch 广播机制会把这个唯一的批次复制一份，变成 `(2, 3, 2)` 与 `token_emb` 对应位置相加：\n\n```\n批次0\n  词0: [0.1+0.01, 0.2+0.02] = [0.11, 0.22]\n  词1: [0.3+0.03, 0.4+0.04] = [0.33, 0.44]\n  词2: [0.5+0.05, 0.6+0.06] = [0.55, 0.66]\n批次1\n  词0: [0.7+0.01, 0.8+0.02] = [0.71, 0.82]\n  词1: [0.9+0.03, 1.0+0.04] = [0.93, 1.04]\n  词2: [1.1+0.05, 1.2+0.06] = [1.15, 1.26]\n```\n\n得到的 `embeddings` 形状 `(2, 3, 2)`，现在每个向量都同时带上了“词的语义”和“位置特征”。\n\n---\n\n## 5. 可运行代码（精简版，带中文注释）\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ------------------------------------------------------------\n# 假设前面的步骤已经运行，这里模拟一下需要的变量\n# 实际上这些你应该已经有了：\n#   input_ids 是词法分析后的 token id，形状 (batch=4, seq_len=256)\n#   token_embedding 是 nn.Embedding(vocab_size, 768)\n#   position_embedding 是 nn.Embedding(256, 768)\n# ------------------------------------------------------------\nbatch_size = 4\nseq_len = 256\nd_model = 768\nvocab_size = 1000  # 随便假设一个词汇表大小\nmax_length = 256\n\n# 模拟 input_ids\ninput_ids = torch.randint(0, vocab_size, (batch_size, seq_len))\n\n# 初始化嵌入层\ntoken_embedding = nn.Embedding(vocab_size, d_model)\nposition_embedding = nn.Embedding(max_length, d_model)\n\n# 计算词嵌入（你已经做过这一步）\ntoken_emb = token_embedding(input_ids)          # (4, 256, 768)\n\n# 生成位置 id: [0,1,2,...,255]\npos_ids = torch.arange(seq_len, device=input_ids.device)  # (256,)\n\n# 计算位置嵌入\npos_emb = position_embedding(pos_ids)           # (256, 768)\n\n# ---------- 关键步骤：相加 ----------\n# 1. 给位置嵌入前面插入一个大小为 1 的批次维度，变成 (1, 256, 768)\npos_emb = pos_emb.unsqueeze(0)   # 在索引0处添加维度\n\n# 2. 直接相加（广播发生）\n#    token_emb: (4, 256, 768)\n#    pos_emb:   (1, 256, 768) → 自动扩展为 (4, 256, 768)\nembeddings = token_emb + pos_emb           # (4, 256, 768)\n\nprint(\"token_emb 形状:\", token_emb.shape)\nprint(\"pos_emb 扩展后形状:\", pos_emb.shape)\nprint(\"相加后 embeddings 形状:\", embeddings.shape)\n# 输出: (4, 256, 768)\n```\n\n### 为什么用 `unsqueeze(0)` 而不是直接相加？\n因为张量相加要求形状相同或可广播，`pos_emb` 缺少批次维度，直接相加会报错。`unsqueeze(0)` 相当于在张量最前面增加一个长度为 1 的维度，把它变成 `(1, 256, 768)`。根据广播规则，维度大小相同的直接匹配，大小是 1 的维度会自动扩展到另一个张量对应维度的大小——这里就是 1→4，所以 `pos_emb` 被逻辑上复制了 4 份。\n\n### 为什么不把位置嵌入也训练成 (batch, seq_len, d_model) 呢？\n因为位置信息只和“第几个词”有关，与“哪句话”无关，共享一份可以大大减少参数量，而且也能让模型学到通用的位置模式。\n\n---\n\n现在，你得到的 `embeddings` 形状 `(4, 256, 768)` 就是正式送入 Transformer 块的输入张量，它融合了每个词的语义和它在句子中的位置信息，接下来就可以进入自注意力机制了。",
-      "7": "好，我们来看这一步在做什么。想象一下，你已经学会了给每个词一个“身份卡片”（词嵌入），同时也给每个位置发了一张“座位号牌”（位置嵌入）。现在把身份卡和座位号牌合在一起，得到了一张包含“谁坐在哪里”的新卡片。我们要验证一下：如果同一个人坐在两个不同的座位上，他的新卡片会不会因为座位不同而真的不一样？这就引出了咱们这一步的任务——确认位置信息真的“加”进去了。\n\n---\n\n## 1. 生活化类比：同一张身份证，贴在不同座位的标签上\n\n想象一个教室，每个同学都有一个**独一无二的名字（代表 token）**，比如“张三”。  \n同时，每个**座位编号（位置 0、位置 1、位置 2…）** 也都有自己的一个标签，上面写着“这里是第 0 排第 1 座”（位置信息）。  \n现在，我们把“张三”的名字卡片，和座位标签粘在一起，形成一张新卡片。如果张三一开始坐在 0 号座位，新卡片就是 `张三 + 座位0`；如果张三后来又坐到 5 号座位，新卡片就是 `张三 + 座位5`。  \n虽然名字一样，但因为座位标签不同，最后粘出来的新卡片当然长得不一样。\n\n在模型里，我们刚刚把 **词向量（名字卡片）** 和 **位置向量（座位标签）** 加在了一起。现在我们想确认：同一个 token（比如 “the”）出现在句子第 0 个位置和第 5 个位置时，最终得到的向量是不是真的不同。如果不同，就说明位置信息没有丢失，模型能区分同一个词在不同地方出现。\n\n---\n\n## 2. 这一步到底要做什么\n\n我们已经有了 `embeddings`（形状为 `(batch, seq_len, d_model)`），它是 **词嵌入 + 位置嵌入** 的结果。现在要做一个简单检查：\n\n- 从一批数据里，找到两个位置（比如位置 0 和位置 5），如果它们刚好是**同一个 token ID**（即同一个单词），就对比这两个位置的最终向量。\n- 用 `torch.allclose` 比较它们是否完全相同。如果不同，打印 `False`，说明位置嵌入真的改变了向量，位置信息生效了。\n\n这一步不是模型训练的一部分，而是**手工验证**，就像老师改作业时抽查一道题，确保前面的加法没算错。它帮助我们直观理解：即使单词相同，换了位置，它的表示也会变。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n- **token ID**：就像每个同学的名字编号，比如“张三”的学号是 1123。\n- **词嵌入（token embedding）**：一张向量卡片，记录了这个词的“语义特征”。无论这个词出现在句子哪里，它的词嵌入本身都是一样的。\n- **位置嵌入（position embedding）**：一张向量卡片，只和位置有关，记录“这是句子里的第几个位置”。位置 0 有位置 0 的卡片，位置 5 有位置 5 的卡片。\n- **embeddings（最终输入向量）**：词嵌入 + 位置嵌入（两个向量对应位置相加）。它= “谁” + “坐在哪儿”。\n- **torch.allclose**：一个 PyTorch 函数，用来判断两个张量是否在数值上几乎相等。因为浮点数可能有微小误差，不用 `==`，而用 `allclose` 更安全。\n\n---\n\n## 4. 一个极小的数字例子\n\n假设我们的词汇表只有3个词：`{0: 'a', 1: 'b', 2: 'c'}`，并且 `d_model=2`（向量只有2维，方便手算）。  \n**词嵌入表**（随机例子，2行3列，但通常我们查表时输入是 id，输出是对应向量）：\n- token 0 -> [0.1, 0.2]\n- token 1 -> [0.3, 0.4]  \n- token 2 -> [0.5, 0.6]\n\n**位置嵌入表**（假设最大长度=3，所以有3个位置向量）：\n- 位置 0 -> [0.01, 0.02]\n- 位置 1 -> [0.03, 0.04]\n- 位置 2 -> [0.05, 0.06]\n\n现在我们有一个句子：`['a', 'b', 'a']`，对应 token IDs: `[0, 1, 0]`。\n\n**步骤1：词嵌入**\n- 位置0 (token 0): [0.1, 0.2]\n- 位置1 (token 1): [0.3, 0.4]\n- 位置2 (token 0): [0.1, 0.2]   ← 和位置0的词完全一样\n\n**步骤2：位置嵌入**\n- 位置0: [0.01, 0.02]\n- 位置1: [0.03, 0.04]\n- 位置2: [0.05, 0.06]\n\n**步骤3：相加得到最终嵌入**\n- 位置0: [0.1+0.01, 0.2+0.02] = [0.11, 0.22]\n- 位置1: [0.3+0.03, 0.4+0.04] = [0.33, 0.44]\n- 位置2: [0.1+0.05, 0.2+0.06] = [0.15, 0.26]\n\n看到了吗？虽然位置0和位置2都是 token ‘a’，但最终向量一个是 `[0.11, 0.22]`，另一个是 `[0.15, 0.26]`，它们**不相等**。这就验证了位置嵌入成功让同一 token 在不同位置产生了不同的表示。\n\n---\n\n## 5. 可运行的代码（带中文注释）\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ------ 模拟已有环境和数据（不用从头训练） ------\n# 假设我们已经完成了步骤1-7，有:\n# input_ids: shape (batch=4, seq_len=256), tokenizer输出\n# token_embedding: nn.Embedding(vocab_size, d_model=768)\n# position_embedding: nn.Embedding(max_length=256, d_model=768)\n# embeddings: 已经计算好的 token_emb + pos_emb，形状 (4, 256, 768)\n\n# 为了演示，我们手动造几个小数据代替真实 batch\nbatch_size = 1\nseq_len = 6\nd_model = 4          # 用很小的维度举例，便于观察\n\n# 假设词汇表大小=10\nvocab_size = 10\nmax_length = seq_len\n\n# 创建词嵌入层和位置嵌入层\ntoken_embedding = nn.Embedding(vocab_size, d_model)\nposition_embedding = nn.Embedding(max_length, d_model)\n\n# 构造一个假句子，token ID 为 [3, 7, 3, 2, 3, 5] \n# 注意：第0个位置和第2个位置都是 token 3\ninput_ids = torch.tensor([[3, 7, 3, 2, 3, 5]])  # shape (1, 6)\n\n# 计算 token 嵌入\ntoken_emb = token_embedding(input_ids)  # (1, 6, 4)\n\n# 计算位置嵌入\npos_ids = torch.arange(seq_len)         # [0,1,2,3,4,5]\npos_emb = position_embedding(pos_ids)   # (6, 4)\npos_emb = pos_emb.unsqueeze(0)          # (1, 6, 4)\n\n# 最终输入\nembeddings = token_emb + pos_emb        # (1, 6, 4)\n\n# ------ 验证：同一 token 在不同位置是否得到不同向量 ------\n# 检查位置0和位置2（都是 token 3）\nif input_ids[0, 0] == input_ids[0, 2]:       # 确认它们确实是同一个 token ID\n    # torch.allclose 比较两个张量是否近似相等（考虑浮点误差）\n    is_same = torch.allclose(embeddings[0, 0], embeddings[0, 2])\n    print(\"位置0和位置2都是 token 3，它们的最终向量相同吗？\", is_same)\n    # 期望输出：False，因为加上了不同的位置嵌入\nelse:\n    print(\"这两个位置不是同一个 token，无法比较\")\n\n# 我们也可以直接打印出来观察\nprint(\"\\nToken 3 在位置0的最终向量:\", embeddings[0, 0])\nprint(\"Token 3 在位置2的最终向量:\", embeddings[0, 2])\n# 肉眼可见数值不一样\n```\n\n运行这段代码，你会看到 `is_same` 为 `False`，两个向量打印出来也不一样。这就证明了，虽然词相同，位置信息却真的改变了它的表示，模型可以学会类似 “`apple` 在开头和 `apple` 在结尾可能扮演不同角色” 这样的规律。\n\n---\n\n**总结**：这一步就是用一个小检查，亲眼看到“位置嵌入”不是摆设。它确实让同一个词的向量因位置变化而不同，这是 Transformer 理解语序的基础。你学会了如何验证这个重要的性质。",
-      "8": "你刚才已经成功把词嵌入和位置嵌入加在一起，得到了一批「打了位置标签的词语向量」（形状为 `(batch, seq_len, 768)`）。现在我们要做一件看似微小但特别重要的事：**给这批向量“整理整理”，让它们更利于学习**。这就是添加 Dropout 和 Layer Normalization（层归一化）的步骤。\n\n---\n\n## 1. 生活化类比：考前复习的“随机小抄丢失”和“统一评分标准”\n\n想象你正在准备一场考试，买了一本很厚的习题集。你每一页都认真看，每个知识点都记住了。这看起来很好，但很容易造成**死记硬背** —— 考试的时候，只要题目稍微换个说法，你就懵了。  \n为了让你的大脑学会真正“理解”，可以玩一个小游戏：**每次打开书复习时，随机用修正带涂掉几个句子**。这样你就不能只依赖某一两句话，而必须综合上下文来推测涂掉的内容。这个游戏让你对知识的掌握更牢靠，不再死板。\n\n这就是 **Dropout** 的思想：训练时，故意随机“涂掉”（置零）一部分向量里的数值，强迫模型不要过度依赖某些特定的细节，从而学会更鲁棒的规律。\n\n再想另一个场景：你班上有两位老师，一位打分特别松，经常给 90 分以上；另一位特别严，最高只给 70 分。如果把两份成绩单直接放在一起比较，根本看不出谁学得好。于是学校规定：**每位老师先算出自己班级的平均分和分数的波动程度，然后把每个人的分数转换成“超出班级平均多少个标准差”**。这样，不同来源的成绩就能公平比较了，而且分布都稳稳当当。\n\n这就是 **Layer Normalization** 的思想：对于每一个样本内部，计算出所有特征的平均值和标准差，然后把每个特征值都调整成均值为 0、标准差为 1 的分布，再通过可学习的缩放和平移参数赋予灵活性。这能稳定训练，让模型更容易学到东西。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词）\n\n现在我们手上有词嵌入 + 位置嵌入得到的 `(batch, seq_len, 768)` 张量。这一步我们往后面接两个小处理：\n\n1. **Dropout**：在训练阶段，以一定概率 p（比如 0.1）随机将张量里的一些数值变成 0；而在测试／推理阶段，什么都不改，保持原值。\n2. **LayerNorm**：对每一个位置的 768 维向量，做“内部标准化”：先算出这 768 个数的平均值和标准差，然后让每一个数减去均值再除以标准差，最后乘以一个可学习的缩放因子（gamma）再加上一个可学习的偏移量（beta）。输出形状不变。\n\n最后得到的还是 `(batch, seq_len, 768)` 的向量，但经过了“扰动 + 整形”，变得更适合送入后续的 Transformer 模块。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比 | 专业术语 | 含义 |\n|------------|----------|------|\n| 随机用修正带涂掉几个句子 | Dropout（随机失活） | 训练时以概率 p 将部分神经元输出置 0，防止模型死记硬背（过拟合） |\n| 丢失的部分会自动“涨大”其他句子 | Dropout 的缩放因子 \\( \\frac{1}{1-p} \\) | 置零后，保留下来的值会乘以 \\( \\frac{1}{1-p} \\)，保持整体数值大小期望不变 |\n| 把各位老师松严不一的分数标准化 | Layer Normalization（层归一化） | 对每个样本的特征维度做标准化：先减去均值再除以标准差，再通过 γ 和 β 平移缩放 |\n| 学校规定的“平均分和标准差” | 统计量 μ 和 σ | LayerNorm 会在每一行的 768 个数上计算均值和标准差 |\n| 标准化后还可以自己微调打分习惯 | 可学习参数 γ (gamma) 和 β (beta) | 让模型可以学习最佳的缩放和偏移，恢复一些灵活性 |\n\n---\n\n## 4. 一个很小的数字例子，逐步算出结果\n\n假设我们有一个极简版的嵌入输出，只包含一个样本（batch=1），两个位置（seq_len=2），每个位置的特征数是 4（为了方便手算，把 768 换成 4）。这个张量 `x` 的值如下：\n\n```\n位置 0: [1.0, 2.0, 3.0, 4.0]\n位置 1: [5.0, 6.0, 7.0, 8.0]\n```\n\n即 `x` 形状为 `(1, 2, 4)`。\n\n### 4.1 Dropout 示例（训练模式，设 p=0.5）\n\nDropout 会为每个元素生成一个随机数，如果随机数小于 p，就把这个元素变成 0；保留下来的值乘以 \\( \\frac{1}{1-p} = 2 \\)（这样总和期望不变）。  \n假设随机结果让我们丢失某些元素（为说明原理，我们自己定一个“随机”结果）：\n\n第一行 `[1,2,3,4]` 保留的情况：保留第 1、3 个元素，丢掉第 2、4 个。  \n则经过 Dropout 后变成：  \n`[1*2, 0, 3*2, 0] = [2.0, 0.0, 6.0, 0.0]`\n\n第二行 `[5,6,7,8]` 保留第 2、4 个：  \n`[0, 6*2, 0, 8*2] = [0.0, 12.0, 0.0, 16.0]`\n\n（注意：真实训练中用 PyTorch 的 `nn.Dropout` 会自动做缩放，无需手动乘以 2。）\n\n### 4.2 LayerNorm 计算过程（继续以上面 Dropout 的结果为例）\n\nLayerNorm 是对每一个位置独立进行的。我们只看第一行 `[2.0, 0.0, 6.0, 0.0]`。\n\n1. 计算均值 μ：  \n   μ = (2.0 + 0.0 + 6.0 + 0.0) / 4 = 8.0 / 4 = 2.0\n\n2. 计算方差 σ²（注意：通常使用有偏估计，即除以 N，这里是 4）：  \n   σ² = [(2-2)² + (0-2)² + (6-2)² + (0-2)²] / 4  \n      = [0 + 4 + 16 + 4] / 4 = 24 / 4 = 6.0  \n   标准差 σ = √6 ≈ 2.449\n\n3. 标准化（减去均值除以标准差）：  \n   - (2.0 - 2.0) / 2.449 = 0.0  \n   - (0.0 - 2.0) / 2.449 ≈ -0.816  \n   - (6.0 - 2.0) / 2.449 ≈ 1.633  \n   - (0.0 - 2.0) / 2.449 ≈ -0.816  \n   得到标准化向量：`[0.0, -0.816, 1.633, -0.816]`\n\n4. 应用可学习参数 γ 和 β。假设初始化时 γ 全为 1，β 全为 0（LayerNorm 的默认初始化），则结果不变。实际训练中 γ 和 β 会慢慢学到合适的值。  \n   最终这一行经过 LayerNorm 后为 `[0.0, -0.816, 1.633, -0.816]`。\n\n对第二行 `[0.0, 12.0, 0.0, 16.0]` 同理计算：  \nμ = (0+12+0+16)/4 = 7.0  \nσ² = [(0-7)²+(12-7)²+(0-7)²+(16-7)²]/4 = [49+25+49+81]/4 = 204/4 = 51  \nσ ≈ 7.141  \n标准化后：  \n(0-7)/7.141 ≈ -0.980  \n(12-7)/7.141 ≈ 0.700  \n(0-7)/7.141 ≈ -0.980  \n(16-7)/7.141 ≈ 1.260  \n得到 `[-0.980, 0.700, -0.980, 1.260]`。\n\n最终整个张量形状仍是 `(1, 2, 4)`，但数值分布变得稳定、对比度更高，并且部分信息被随机丢弃（训练时），迫使模型学习更鲁棒的表示。\n\n---\n\n## 5. 可运行代码（包含详细中文注释）\n\n下面的代码承接你之前得到的 `embeddings`（词嵌入 + 位置嵌入的结果），然后添加 Dropout 和 LayerNorm，并输出最终张量形状。同时用一个微小的自定义张量演示上面数字例子的计算过程，方便你手动核对。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ---------- 模拟之前步骤得到的 embeddings ----------\n# 假设 batch_size=2, seq_len=4, d_model=768（这里为了打印方便，用 d_model=4 做演示）\nbatch_size = 2\nseq_len = 4\nd_model = 4   # 实际你的代码中是 768，这里仅用于可视化\n\n# 随机生成一个 embeddings 张量，模拟你前面相加后的结果\ntorch.manual_seed(42)\nembeddings = torch.randn(batch_size, seq_len, d_model)\nprint(\"原始 embeddings 形状:\", embeddings.shape)  # (2,4,4)\nprint(\"原始 embeddings 数据:\\n\", embeddings)\n\n# ---------- 初始化 Dropout 和 LayerNorm ----------\ndropout = nn.Dropout(p=0.1)          # 10% 的概率置零\nlayer_norm = nn.LayerNorm(d_model)   # 对最后一维（特征维）做归一化\n\n# ---------- 应用 Dropout（训练模式） ----------\n# 注意：nn.Dropout 在 model.train() 模式下会随机失活，在 model.eval() 模式下直接原样输出\n# 由于我们还没有包装成模型，这里默认就是训练模式\nembeddings_after_dropout = dropout(embeddings)\nprint(\"\\n经过 Dropout 后的形状:\", embeddings_after_dropout.shape)\n\n# ---------- 应用 LayerNorm ----------\nembeddings_final = layer_norm(embeddings_after_dropout)\nprint(\"经过 LayerNorm 后的形状:\", embeddings_final.shape)  # 仍然是 (2,4,4)\nprint(\"最终输出的部分数据:\\n\", embeddings_final)\n\n# ---------- 手动验证数字例子（对应上一节的手算） ----------\nprint(\"\\n===== 数字例子验证 =====\")\nx_example = torch.tensor([[[1.0, 2.0, 3.0, 4.0],\n                           [5.0, 6.0, 7.0, 8.0]]])  # shape (1,2,4)\nprint(\"例子输入:\\n\", x_example)\n\n# 为了复现，固定随机种子，让 Dropout 规律可重现\ntorch.manual_seed(123)\ndropout_example = nn.Dropout(p=0.5)   # 改用 0.5 便于观察\nx_drop = dropout_example(x_example)\nprint(\"Dropout 后 (训练模式，p=0.5):\\n\", x_drop)\n\n# LayerNorm\nln_example = nn.LayerNorm(4)          # 归一化最后一维（大小4）\nx_ln = ln_example(x_drop)\nprint(\"LayerNorm 后:\\n\", x_ln)\n\n# 观察可学习的 gamma 和 beta 初始值\nprint(\"LayerNorm 的 gamma:\", ln_example.weight)  # 全1\nprint(\"LayerNorm 的 beta:\", ln_example.bias)    # 全0\n```\n\n运行这段代码，你会看到：\n- Dropout 后有些元素变成了 0，且其余元素有所放大（缩放因子 1/(1-p)）。\n- LayerNorm 使每一行（每个位置）的 4 个数值重新分布，变得均值为 0、方差为 1 左右。\n- 最终输出的 `embeddings_final` 形状和输入相同，但数据已经过“扰动 + 整形”，更适合喂给 Transformer 的下一个模块（比如带掩码的多头自注意力）。\n\n**为什么这一步骤是“可选但推荐”的？**  \n因为不加的话模型也能跑，但加上后：\n- Dropout 能显著抑制过拟合，让模型在没见过的新文本上也表现不错。\n- LayerNorm 能让梯度流动更平稳，帮助深层网络快速收敛，减少训练过程中的数值不稳定。\n\n现在你手上的 `embeddings_final` 就是即将送入自注意力模块的“干净、健壮、位置明确”的输入了。",
-      "9": "同学们好！前面几节课，你已经像搭积木一样，把词嵌入、位置嵌入、相加、Dropout 和 LayerNorm 都分别跑通了。今天我们做的事情很“程序员”——把这些零零散散的步骤**封装成一个完整的「嵌入模块」**。就像拼好了一辆小车的轮子、车身、方向盘，现在要把它们装进一个叫做“车”的壳子里，以后一脚油门就能跑起来，而不用每次都从拧螺丝开始。\n\n我们要写的这个模块，就是 GPT 模型的**输入入口**。无论你后面接多少层 Transformer，第一步永远是先把一堆 token ID 变成带有位置信息的连续向量。把这个过程打包，好处有三：\n- **复用**：训练和推理时只需调用一行代码 `embeddings = gpt_embed(input_ids)`。\n- **管理参数**：`nn.Module` 会自动帮我们记录哪些参数需要梯度更新，保存/加载模型时也不会丢。\n- **清晰**：整个模型结构一目了然，方便后面堆叠更多层。\n\n---\n\n## 1. 用生活化类比理解“封装”\n\n假设你开了一家“食材准备间”。每天的工作是：\n\n1. 领来一筐写满数字的纸条（token ID）。\n2. 按照纸条上的数字，从抽屉里拿出对应的基础调料包（词嵌入）。\n3. 再根据纸条在筐里的位置（第 0 张、第 1 张……），额外撒一撮位置调料（位置嵌入）。\n4. 把两种调料混在一起搅一搅（相加）。\n5. 然后过一遍“标准化机”让味道更均匀（LayerNorm），并且偶尔随机丢一点点调料（Dropout），防止你对某种口味上瘾（过拟合）。\n\n以前你是一步步手动操作：先打开抽屉 A，再打开抽屉 B，再拿到混合碗里…… 今天我们要把整个“食材准备间”打包成一个**自动料理机**。你只要把整筐纸条从入口塞进去，机器内部自动完成所有步骤，“叮”一声，出口就掉出来准备好的食材串。这个机器，就是我们今天要写的 `GPTEmbedding` 模块。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词）\n\n一句话：**把一个从 token ID 到最终嵌入向量的全部计算，装进一个 `nn.Module` 子类里**。\n\n具体而言，你需要写一个类，里面包含：\n- 两个 `nn.Embedding` 查表器（一个查词，一个查位置）\n- 一个 Dropout（随机失活，防止过拟合）\n- 一个 LayerNorm（层归一化，把数值压到稳定范围）\n- 一个 `forward` 函数，按顺序执行：查词表 → 查位置表并广播 → 相加 → Dropout → LayerNorm → 返回结果。\n\n实现后，这样用：\n```python\ngpt_embed = GPTEmbedding(vocab_size=50257, max_len=256, d_model=768)\noutput = gpt_embed(input_ids)  # input_ids shape: [batch, seq_len]\n```\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活场景           | 代码实现               | 作用简单解释                         |\n| ------------------ | ---------------------- | ------------------------------------ |\n| 纸条筐             | `input_ids`            | 形状 `(batch, seq_len)` 的整数张量   |\n| 基础调料抽屉       | `self.token_emb`       | `nn.Embedding(vocab_size, d_model)` 把每个单词 ID 变成 `d_model` 维连续向量 |\n| 位置调料抽屉       | `self.pos_emb`         | `nn.Embedding(max_len, d_model)` 把位置 0,1,2... 变成 `d_model` 维向量 |\n| 混合搅匀           | `token_emb + pos_emb`  | 将词向量与位置向量逐元素相加，让同一个词在不同位置得到不同表示 |\n| 标准化机           | `self.ln`              | `nn.LayerNorm(d_model)` 让数值分布更稳定，加速训练 |\n| 偶尔丢调料防上瘾   | `self.dropout`         | `nn.Dropout(p)` 训练时随机把一些值置 0，防止依赖个别特征 |\n| 自动料理机外壳     | `class GPTEmbedding(nn.Module)` | 把所有步骤包起来，一键调用 |\n\n你可能会问：为什么现在才做封装，之前不直接写成一个类？  \n因为只有当你亲手拆解过每一步——生成 pos_ids，手动 unsqueeze，观察加法广播——才能真正理解封装内部发生了什么。就像只有拆过闹钟的人，才明白齿轮为什么那样转。现在你已经拆过了，是时候装回去了。\n\n---\n\n## 4. 小数字例子，一步步看清楚\n\n为了方便手算，我们模拟一个极小的场景：\n\n- 词汇表大小 `vocab_size = 5`（假设 token ID 有 0,1,2,3,4）\n- 最大序列长度 `max_len = 4`\n- 向量维度 `d_model = 3`\n- batch 大小为 2，序列长度 4\n\n**输入 `input_ids`**（2 个句子，每个句子 4 个词）：\n```\n张量 shape: (2, 4)\n[ [2, 0, 1, 2],\n  [3, 1, 0, 4] ]\n```\n\n现在我们手动初始化（随机值，但为了展示固定下来）词嵌入表和位置嵌入表。\n\n**词嵌入表 `token_emb.weight`** shape `(5, 3)`，假设它的值如下：\n```\nID 0: [0.1, 0.2, 0.3]\nID 1: [0.4, 0.5, 0.6]\nID 2: [0.7, 0.8, 0.9]\nID 3: [1.0, 1.1, 1.2]\nID 4: [1.3, 1.4, 1.5]\n```\n\n查表后得到 `token_emb` shape `(2, 4, 3)`，第一句：\n```\n位置0（ID=2）: [0.7, 0.8, 0.9]\n位置1（ID=0）: [0.1, 0.2, 0.3]\n位置2（ID=1）: [0.4, 0.5, 0.6]\n位置3（ID=2）: [0.7, 0.8, 0.9]\n```\n\n**位置嵌入表 `pos_emb.weight`** shape `(4, 3)`，假设值：\n```\n位置0: [0.01, 0.01, 0.01]\n位置1: [0.02, 0.02, 0.02]\n位置2: [0.03, 0.03, 0.03]\n位置3: [0.04, 0.04, 0.04]\n```\n\n生成位置 ID `[0,1,2,3]`，查表得到 `pos_emb` shape `(4, 3)`，再 `unsqueeze(0)` 变成 `(1, 4, 3)`，广播到 batch 维度，变成每个句子都一样的 `(2,4,3)`。\n\n**相加**（逐元素）：\n```\n句子1:\n位置0: [0.7+0.01, 0.8+0.01, 0.9+0.01] = [0.71, 0.81, 0.91]\n位置1: [0.1+0.02, 0.2+0.02, 0.3+0.02] = [0.12, 0.22, 0.32]\n...\n```\n此时同一个 token ID=2 在位置 0 和位置 3 的向量显然不一样：\n- 位置0: [0.71, 0.81, 0.91]\n- 位置3: [0.7+0.04, 0.8+0.04, 0.9+0.04] = [0.74, 0.84, 0.94]\n\n然后经过 Dropout（假设此时不触发，即全部保留），再经过 LayerNorm。LayerNorm 会对每个位置的 3 个数进行标准化（减均值除标准差再缩放），具体数值就不手算了。最终输出形状仍是 `(2, 4, 3)`。\n\n封装后，我们只需要 `output = gpt_embed(input_ids)` 就得到这个经过所有步骤的结果。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass GPTEmbedding(nn.Module):\n    \"\"\"\n    GPT 模型的输入嵌入模块：\n    1. 将 token ID 映射为连续词向量（词嵌入）\n    2. 加上可学习的位置向量（位置嵌入）\n    3. 经过 Dropout 和 LayerNorm，输出最终表示\n    \"\"\"\n    def __init__(self, vocab_size, max_len, d_model, dropout_p=0.1):\n        super().__init__()\n        # 词嵌入：每个 token ID 对应一个 d_model 维的向量\n        self.token_emb = nn.Embedding(vocab_size, d_model)\n        # 位置嵌入：每个位置 (0 ~ max_len-1) 对应一个 d_model 维的向量\n        self.pos_emb = nn.Embedding(max_len, d_model)\n        # Dropout：训练时随机将一部分元素置零，防止过拟合\n        self.dropout = nn.Dropout(dropout_p)\n        # LayerNorm：对最后一个维度（d_model）做归一化，稳定训练\n        self.ln = nn.LayerNorm(d_model)\n\n    def forward(self, input_ids):\n        \"\"\"\n        输入:\n            input_ids: 形状 (batch_size, seq_len) 的整数张量，每个值是一个 token ID\n        输出:\n            x: 形状 (batch_size, seq_len, d_model) 的张量，即融入位置信息的嵌入表示\n        \"\"\"\n        batch_size, seq_len = input_ids.shape\n\n        # 1. 查词嵌入表：input_ids -> (batch, seq_len, d_model)\n        token_emb = self.token_emb(input_ids)\n\n        # 2. 构造位置索引 [0, 1, 2, ..., seq_len-1]，形状 (seq_len,)\n        pos_ids = torch.arange(seq_len, device=input_ids.device)\n        #    查位置嵌入表 -> (seq_len, d_model)\n        pos_emb = self.pos_emb(pos_ids)\n        #    增加 batch 维度以便广播 -> (1, seq_len, d_model)\n        pos_emb = pos_emb.unsqueeze(0)\n\n        # 3. 词嵌入 + 位置嵌入（广播加法）\n        x = token_emb + pos_emb\n\n        # 4. Dropout + LayerNorm\n        x = self.dropout(x)\n        x = self.ln(x)\n\n        return x\n\n# ==================== 单元测试 ====================\nif __name__ == \"__main__\":\n    # 假设一个小模型参数（方便观察）\n    vocab_size = 100        # 假设词汇表有 100 个 token\n    max_len = 256           # 最大序列长度\n    d_model = 768           # 向量维度\n    batch_size = 4\n    seq_len = 256\n\n    # 随机生成一个 batch 的 token ID，模拟 DataLoader 给的数据\n    input_ids = torch.randint(0, vocab_size, (batch_size, seq_len))\n    print(f\"输入 input_ids 形状: {input_ids.shape}\")  # 应为 (4, 256)\n\n    # 实例化嵌入模块\n    embedding_layer = GPTEmbedding(vocab_size, max_len, d_model, dropout_p=0.1)\n\n    # 前向计算，得到模型最终的输入表示\n    embeddings = embedding_layer(input_ids)\n    print(f\"输出 embeddings 形状: {embeddings.shape}\")  # 应为 (4, 256, 768)\n\n    # 检查：同一个 token ID 在不同位置得到的向量是否不同\n    # （因为位置嵌入不同）\n    if input_ids[0, 0] == input_ids[0, 5]:\n        same = torch.allclose(embeddings[0, 0], embeddings[0, 5])\n        print(f\"同一 token 在位置 0 和位置 5 的向量是否相同？ {same}\")\n        # 期望输出 False，说明位置信息已成功融入\n    else:\n        print(\"输入中位置 0 和 5 的 token ID 不同，无法直接对比，可自行更换测试。\")\n```\n\n运行这段代码，你会看到输出的形状是 `(4, 256, 768)`，并且如果两个位置恰好是同一个 token ID，它们的嵌入向量是不同的。这意味着你的 `GPTEmbedding` 已经成功将离散的 token 变成了携带位置信息的连续向量！\n\n至此，你已经完成了 GPT 模型“食材准备间”的全部搭建。下一课，我们就可以把这些准备好的食材串送入 Transformer Block 的香喷喷“烤箱”里了。加油！",
-      "10": "好，现在来到了一个特别关键的节点：前面你分别打磨好了“数据流水线”（DataLoader）和“嵌入模块”（GPTEmbedding），这一步就是把它们接在一起，真正跑起来，看看能不能顺利产出我们期望形状的张量。就像组装完水管和电泵，现在要通水、通电，检查接头是否匹配，水流是否稳定。\n\n---\n\n## 1. 生活化类比：传送带与包裹加工机\n\n想象一家快递分拣中心：\n\n*   你有一条**传送带**（DataLoader），它每次吐出一个**托盘**（一个 batch），托盘上整齐摆放着 4 个**包裹盒**，每个盒子里有 256 张**卡片**。\n*   每张卡片上写着一个**物品编号**（token ID），比如 1503、24、88… 全是整数。\n*   在传送带末端，有一台**包裹加工机**（GPTEmbedding），它能读取卡片上的编号，不仅识别物品本身，还知道它在盒子里的**位置**（第 1 张、第 2 张…），然后为每个编号生成一个**长长的描述标签**（768 个数字组成的向量），最后给这些标签喷一层保护膜（Dropout + LayerNorm），输出最终包裹。\n\n你要做的这一步，就是把传送带和加工机对接上，让第一个托盘流经机器，然后抓起输出的包裹看一眼——形状是不是 **4 个盒子 × 256 张卡片 × 768 长度的标签**。如果是，就说明整个流水线通了。\n\n---\n\n## 2. 这一步到底要做什么（最少专业词）\n\n简单概括：**用 DataLoader 给出一批真实数据（input_ids），送进我们刚写好的 GPTEmbedding 模块，看输出的形状是不是（批大小, 序列长度, 模型维度），即 `(4,256,768)`。**\n\n更具体一点：\n\n*   你之前步骤 2 已经创建了 `dataloader`，可以用 `for input_ids, target_ids in dataloader:` 拿到一个批次，`input_ids` 的形状是 `(4,256)`，里面是整数 token ID。\n*   步骤 10 你写了一个 `GPTEmbedding` 类，它里面包含：词嵌入、位置嵌入、Dropout、LayerNorm。调用它就像调用函数：`emb = model_embed(input_ids)`。\n*   我们现在就把这两步连起来，用真实的 `input_ids` 喂给 `model_embed`，打印 `emb.shape`，期望看到 `torch.Size([4,256,768])`。\n*   同时，确认程序没有报错（比如设备不对齐、张量形状不匹配等），证明从数据加载到嵌入表达的全流程可以正常工作。\n\n这一步不引入任何新概念，纯粹是“接线测试”，保证前面每个零件都咬合正确。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化部件 | 对应专业术语 | 解释 |\n| :--- | :--- | :--- |\n| 传送带 | DataLoader | 负责将原始文本切成一批一批的 input_ids（tokens）。 |\n| 托盘（一次推送） | batch | 一批数据，这里一次推送 4 个样本（batch_size=4）。 |\n| 包裹盒 | 一个样本（序列） | 每个样本是一个 token 序列，长度 256（max_length=256）。 |\n| 卡片上的编号 | token ID | 词汇表中每个词的整数索引。 |\n| 长长的描述标签 | 嵌入向量（768维） | 用一串连续的数字（向量）表示一个 token 的语义和位置信息。 |\n| 加工机 | GPTEmbedding 模块 | 执行：token ID → 词嵌入 + 位置嵌入 → Dropout → LayerNorm。 |\n\n连接好之后，传送带启动，第一个托盘进入加工机，出来的包裹形状必须符合预期，否则就是某处安装错误。\n\n---\n\n## 4. 很小的数字例子，逐步算出结果\n\n假设我们有一个超迷你版的配置（方便手算演示，实际代码里还是 4×256×768）：\n\n*   `batch_size = 2` （一次处理 2 个句子）\n*   `max_length = 3` （每个句子 3 个 token）\n*   `vocab_size = 5` （词汇表只有 5 个词）\n*   `d_model = 4` （嵌入向量长度为 4）\n\n**（1）DataLoader 给出的一个 batch**\n\n假设 `input_ids` 张量是这样的（形状 `(2,3)`）：\n\n```python\ntensor([\n    [2, 4, 1],\n    [3, 2, 0]\n])\n```\n\n第一行是一个句子：token ID 2,4,1。第二行是另一个句子：token ID 3,2,0。\n\n**（2）送入 GPTEmbedding**\n\n我们人工模拟 GPTEmbedding 内部运算：\n\n*   **词嵌入**：查表 `token_emb`，形状 `(5,4)`。为每个 ID 取一行，得到 `token_emb` 张量形状 `(2,3,4)`。比如第一个位置 `(0,0)` 的 2 对应 `[0.1, 0.2, 0.3, 0.4]`。\n*   **位置嵌入**：`pos_ids = [0,1,2]`，查表 `pos_emb` 形状 `(3,4)`，然后扩展成 `(1,3,4)`，再广播为 `(2,3,4)`。比如位置 0 的向量是 `[0.0, 0.0, 0.0, 0.0]`，位置 1 是 `[0.1, 0.1, 0.1, 0.1]`，位置 2 是 `[0.2, 0.2, 0.2, 0.2]`。\n*   **相加**：对于 batch 中每个样本每个位置，把词向量和对应的位置向量按元素相加。比如样本0、位置0：词向量 `[0.1,0.2,0.3,0.4]` + 位置向量 `[0.0,0.0,0.0,0.0]` = `[0.1,0.2,0.3,0.4]`。样本0、位置1：词向量 `[0.5,0.6,0.7,0.8]` + `[0.1,0.1,0.1,0.1]` = `[0.6,0.7,0.8,0.9]`，以此类推。\n*   **Dropout**（训练时随机置零一部分，评估时不动）和**LayerNorm**（归一化），最终输出 `x` 形状还是 `(2,3,4)`。\n\n所以输出形状是 `(batch_size, max_length, d_model)`。对应我们的实际参数就是 `(4,256,768)`。\n\n---\n\n## 5. 可运行代码（包含详细中文注释）\n\n下面是一段整合并测试的完整代码。你可以直接在自己的 notebook 里运行它（前提是前面已经定义好 `SimpleTokenizerV2`、`GPTDatasetV1`、`GPTEmbedding`，并加载了 `the-verdict.txt`）。重点观察打印出的形状。\n\n```python\nimport torch\nimport torch.nn as nn\nfrom torch.utils.data import DataLoader\n\n# 假设前面的步骤已经做好了以下准备（无需重复执行）：\n# 1. 文本已读入 raw_text\n# 2. 分词器 tokenizer 已创建，词汇表大小 vocab_size 确定\n# 3. GPTDatasetV1 已定义\n# 4. GPTEmbedding 类已定义\n\n# ---------- 步骤：整合并测试 ----------\n\n# --- 1. 创建嵌入模块实例 ---\n# vocab_size: 词汇表里一共有多少个不同的 token\n# max_length: 每个样本的 token 序列长度（必须与 dataset 一致）\n# d_model: 嵌入向量的维度（GPT 常用 768，这里保持你的设置）\nmodel_embed = GPTEmbedding(\n    vocab_size=vocab_size,   # 例如从 tokenizer 拿到的实际大小\n    max_len=max_length,      # 256，和 GPTDatasetV1 里的 max_length 一致\n    d_model=d_model,         # 768\n    dropout_p=0.1\n)\n\n# --- 2. 从 DataLoader 获取一个 batch 的数据 ---\n# dataloader 每次迭代 yield (input_ids, target_ids)\n# input_ids: 作为模型输入（token ID 序列）\n# target_ids: 作为训练时的标签（预测下一个 token），这一步测试暂时不用\nfor input_ids, target_ids in dataloader:\n    print(\"input_ids 形状:\", input_ids.shape)   # 应该是 torch.Size([4, 256])\n    print(\"target_ids 形状:\", target_ids.shape) # 也是 torch.Size([4, 256])\n    \n    # --- 3. 把 input_ids 喂给嵌入模块，得到模型的输入张量 ---\n    emb = model_embed(input_ids)  # 一次前向传播\n    \n    print(\"嵌入输出形状:\", emb.shape)  # 预期的 torch.Size([4, 256, 768])\n    \n    # 验证形状完全匹配\n    expected_shape = (4, max_length, d_model)  # (4,256,768)\n    assert emb.shape == expected_shape, f\"形状错误！期望 {expected_shape}，实际 {emb.shape}\"\n    print(\"✓ 形状验证通过，数据管道与嵌入模块连接成功！\")\n    \n    # 测试只需一个 batch，跳出循环\n    break\n\n# 如果没有报错，说明整个数据加载 → 嵌入表达的流水线完全正确。\n```\n\n运行后，你会看到类似输出：\n\n```\ninput_ids 形状: torch.Size([4, 256])\ntarget_ids 形状: torch.Size([4, 256])\n嵌入输出形状: torch.Size([4, 256, 768])\n✓ 形状验证通过，数据管道与嵌入模块连接成功！\n```\n\n---\n\n这一步完成后，你就已经拥有了一个能批量处理文本、并将其转化为富含语义和位置信息的密集向量流（embeddings）的完整前线模块。接下来，这些向量就会送入 Transformer 的核心——多头自注意力层，让词与词之间开始“对话”。"
+      "0": "复用前课已经固定的词表及分词器；简单分词器的词表来自规则构建，不是神经网络训练的结果。vocab_size 决定嵌入表行数，输入所有 ID 都必须小于它。若改用 BPE，就同时换成对应词表大小，不能沿用旧表。\n\n本课复用固定词表而非“训练分词器”；换成 BPE 必须同步更换嵌入表行数。\n\n核对：最大输入 ID 小于 vocab_size，编码器与嵌入词表一致。",
+      "1": "DataLoader 仍生成 input_ids 与 target_ids；这里只把 input_ids 送入嵌入层，目标留给未来损失计算。max_length=256、batch_size=4 时满批是 [4,256]。drop_last=True 会丢弃不足四条的最后一批，所以短语料可能没有批次。\n\ndrop_last=True 只保留满批；不足四条窗口时，loader 可能没有任何批次。\n\n核对：获得一个完整 [4,256] 输入批次及同形状目标。",
+      "2": "nn.Embedding(vocab_size,768) 建立 V×768 的参数表，每一行对应一个 token。初始化时向量是随机数，尚未学会语义；训练会通过损失调整被使用的行。768 是本课选用的 GPT-2 small 宽度，不是 Embedding 的固定要求。\n\n768 是选定宽度；刚初始化的随机表尚不具备学到的词义。\n\n核对：权重形状为 [vocab_size,768] 且 requires_grad 为 True。",
+      "3": "Embedding 接收整数索引，不把 ID 数值当作连续特征做乘法。input_ids 原有 [B,T] 两轴保持不变，每个位置查出一个 D 维向量，结果多出最后一轴。同一个 ID 查到同一行，因此仅靠词嵌入无法区分它出现在哪个位置。\n\nID=2 出现两次就取同一行；Embedding 不用 ID 的数值大小乘向量。\n\n核对：token_emb.shape=[4,256,768]，重复 ID 的词向量一致。",
+      "4": "位置表的“词表”是位置编号 0 到 max_length−1。每行同样是 D 维可训练参数，与词嵌入同宽才能逐元素相加。可学习绝对位置表只定义有限位置，超出上限需要截断输入或调整模型设计，不能直接索引越界。\n\n位置表与词表彼此独立，但向量宽度同为 768，才能逐项相加。\n\n核对：位置表权重为 [256,768]。",
+      "5": "根据当前 seq_len 创建 0…T−1 的位置 ID，所有样本共用这组相对各自窗口起点的位置。位置索引、输入和嵌入层应放在兼容设备。这里没有新增 batch 维，pos_emb 为 [T,D]，下一步用广播复用到各样本。\n\n位置向量本身没有批次轴；索引与参数表需位于兼容设备。\n\n核对：pos_ids 长度 256，pos_emb.shape=[256,768]。",
+      "6": "给位置向量加上长度为 1 的批次轴后，[1,T,D] 能广播到 [B,T,D]。相加保留 D 维，不是把两个向量拼成 2D。这样每个位置的初始表示同时依赖“哪个 token”和“它在窗口哪个位置”，训练后再逐渐形成有用表示。\n\n相加融合两种信息；这是 D 维相加，不是拼成 2D 维。\n\n核对：embeddings.shape=[4,256,768]，等于对应词向量与位置向量之和。",
+      "7": "不要依赖真实文本恰好在位置 0、5 出现同一 ID；可构造重复 ID 输入做受控检查。先确认两处词向量相等，再比较加位置后的结果，差异才可归因于位置表。若再加 Dropout，测试时用 eval，避免随机丢弃成为额外因素。\n\n排除 token 差异及 Dropout 后，输出差异可直接归因于位置表。\n\n核对：重复 ID 的词向量相同，加入不同位置向量后通常不同。",
+      "8": "本小节的 Dropout 和额外 LayerNorm 是独立的组件实验。Dropout 在训练时随机置零并缩放保留值，eval 时关闭；LayerNorm 沿特征轴归一化。原书 GPT 嵌入入口使用词嵌入+位置嵌入+Dropout，不能将此处额外的 LN 无说明地带入预训练权重兼容结构。\n\n原书嵌入入口为词加位置再 Dropout；额外 LN 只是本节实验，不应无说明带入兼容结构。\n\n核对：输出形状不变，能指出此实验与原书 GPT 嵌入入口的区别。",
+      "9": "将查词表、查位置表、相加和 Dropout 放入一个 Module，参数便能被统一管理。本节保留可选 LN 的演示版本；以后搭 GPT 时按原书结构使用对应组件。forward 只根据本次 T 生成位置，不应固定返回最长序列。\n\n封装让参数可被统一管理；最大位置数是容量，本次输出长度仍由 T 决定。\n\n核对：GPTEmbedding 接收 [B,T]，在长度合法时返回 [B,T,768]。",
+      "10": "把 loader 的 input_ids 直接送入 GPTEmbedding，目标仍保留整数 ID。若出错，沿接口依次检查 ID 范围、序列上限、dtype 和 device，不必从头重写分词器。成功只说明数据接口接通，不表示随机嵌入已学到语义或语言能力。\n\n接通只证明数据形状与编号兼容；随机嵌入成功运行不等于学会语言。\n\n核对：一个满批输出 [4,256,768]，没有索引或设备错误。"
     },
     "autopilotIdx": 0,
-    "mode": "autopilot"
+    "mode": "autopilot",
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

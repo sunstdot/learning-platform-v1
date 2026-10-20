@@ -1,0 +1,29 @@
+.action-refinement { font-size: 13px; line-height: 1.7; }
+.action-refinement__instructions, .action-refinement__source { margin: 20px 0; }
+.action-refinement__source { padding-top: 18px; border-top: 1px solid var(--td-border); }
+.action-refinement__instructions > h4, .action-refinement__source > h4 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.action-refinement__source .md-content img { max-width: 100%; height: auto; }
+.action-refinement__expected { padding: 10px 12px; margin: 12px 0; border-left: 2px solid var(--td-primary); background: var(--td-primary-bg); }
+.action-refinement__details { margin: 12px 0; }
+.action-refinement__details > summary { cursor: pointer; font-size: 13px; color: var(--td-primary); }
+.action-refinement__workbench, .action-refinement__check, .action-refinement__note { margin-top: 16px; }
+.action-refinement__workbench pre { overflow-x: auto; }
+.action-refinement__muted { color: var(--td-text-muted); font-size: 11.5px; }
+.action-refinement__check .ant-radio-group { display: grid; gap: 7px; margin: 10px 0; }
+.action-refinement__note label { display: block; margin-bottom: 5px; }
+
+.ap-dots button.ap-dot { padding: 0; font-family: inherit; }
+.ap-dots button.ap-dot--active { border: 0; }
+
+.section-diagram { margin: 18px 0 12px; }
+.section-diagram figcaption { font-size: 14px; font-weight: 600; color: var(--td-text); }
+.section-diagram__canvas { overflow-x: auto; }
+.section-diagram svg { width: 100%; min-width: 440px; max-height: 250px; display: block; }
+.section-diagram__edge { color: var(--td-primary); }
+.section-diagram__edge > path { fill: none; stroke: currentColor; stroke-width: 2; }
+.section-diagram__edge text { font-size: 12px; fill: var(--td-text-secondary); }
+.section-diagram__node { fill: var(--td-primary-bg); stroke: var(--td-primary); stroke-width: 1; }
+.section-diagram__label { fill: var(--td-text); font-size: 13px; font-weight: 600; }
+.section-diagram__detail { fill: var(--td-text-secondary); font-size: 11px; }
+.section-diagram > p { font-size: 12.5px; margin: 0 0 14px; color: var(--td-text-secondary); }
+.action-refinement .learning-visual { margin: 14px 0; padding: 14px 0; border: 0; border-top: 1px solid var(--td-border); border-radius: 0; background: transparent; }

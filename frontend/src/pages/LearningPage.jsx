@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Layout, Typography, Button, message, Empty, Modal } from "antd";
+import { Layout, Typography, Button, message, Empty, Modal, Alert } from "antd";
 import {
   PlusOutlined,
   BookOutlined,
@@ -9,7 +9,7 @@ import {
   FolderOutlined,
   BarChartOutlined,
 } from "@ant-design/icons";
-import { fetchBooks, generateSteps, getStepDetail, chatWithModel, saveCacheToFile, loadCacheFromFile, regenerateRadar } from "../api/client";
+import { fetchBooks, generateSteps, getStepDetail, chatWithModel, saveCacheToFile, loadCacheFromFile, regenerateRadar, persistCacheLocally } from "../api/client";
 import BookUpload from "../components/BookUpload";
 import GoalInput from "../components/GoalInput";
 import StepNavigation from "../components/StepNavigation";
@@ -18,15 +18,6 @@ import KnowledgePanel from "../components/KnowledgePanel";
 import MarkdownContent from "../components/MarkdownContent";
 
 const { Text } = Typography;
-
-// --- debounce helper ---
-let _saveTimer = null;
-function debouncedSaveCache(plans, activePlanKey) {
-  clearTimeout(_saveTimer);
-  _saveTimer = setTimeout(() => {
-    saveCacheToFile(plans, activePlanKey).catch(() => { });
-  }, 800);
-}
 
 function makePlanKey(bookId, goal) {
   return `${bookId}__${goal}`;
@@ -40,6 +31,9 @@ export default function LearningPage() {
   const [plans, setPlans] = useState({});
   const [activePlanKey, setActivePlanKey] = useState(null);
   const [cacheLoaded, setCacheLoaded] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const detailRequest = useRef(0);
+  const detailAttempt = useRef("");
 
   const [stepsLoading, setStepsLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -112,7 +106,14 @@ export default function LearningPage() {
   // --- Persist cache to file whenever plans change (only after initial load) ---
   useEffect(() => {
     if (!cacheLoaded) return;
-    debouncedSaveCache(plans, activePlanKey);
+    const localSaved = persistCacheLocally(plans, activePlanKey);
+    if (!localSaved) setSaveError("浏览器存储不可用，记录暂未保存在本机。请检查存储空间或隐私设置。");
+    const timer = setTimeout(() => {
+      saveCacheToFile(plans, activePlanKey).then(() => setSaveError("")).catch((error) => {
+        setSaveError(`${localSaved ? "本机已保留记录，但服务器同步失败。" : "记录保存失败。"}${error.message}`);
+      });
+    }, 800);
+    return () => clearTimeout(timer);
   }, [plans, activePlanKey, cacheLoaded]);
 
   // --- Save current plan state back into plans ---
@@ -137,15 +138,14 @@ export default function LearningPage() {
     savePlanState();
   }, [steps, stepDetailCache, aiCache, currentStep, savePlanState]);
 
-  // Auto-fetch step detail if restored from cache but detail is missing
-  useEffect(() => {
-    if (cacheLoaded && currentStep && !stepDetail && !detailLoading && activeBookId) {
-      handleStepSelect(currentStep);
-    }
-  }, [cacheLoaded]);
-
   // --- Restore a plan ---
   const restorePlan = (plan, key) => {
+    detailRequest.current += 1;
+    detailAttempt.current = "";
+    setStuckLoading(false);
+    setStuckAnswer(null);
+    setDetailLoading(false);
+    setStatusMsg("");
     setActivePlanKey(key);
     setActiveBookId(plan.bookId);
     setActiveGoal(plan.goal);
@@ -153,8 +153,9 @@ export default function LearningPage() {
     setStepDetailCache(plan.stepDetailCache || {});
     setAiCache(plan.aiCache || {});
 
-    if (plan.currentStepId && plan.steps) {
-      const step = plan.steps.find((s) => s.step_id === plan.currentStepId);
+    const restoredStepId = plan.currentStepId || (plan.contentVersion === 3 ? plan.steps?.[0]?.step_id : null);
+    if (restoredStepId && plan.steps) {
+      const step = plan.steps.find((s) => s.step_id === restoredStepId);
       if (step) {
         setCurrentStep(step);
         setStepDetail(plan.stepDetailCache?.[step.step_id] || null);
@@ -173,7 +174,7 @@ export default function LearningPage() {
       ...prev,
       [stepId]: {
         ...(prev[stepId] || {}),
-        [key]: value,
+        [key]: typeof value === "function" ? value(prev[stepId]?.[key]) : value,
       },
     }));
   }, []);
@@ -200,7 +201,8 @@ export default function LearningPage() {
       }
 
       // Check if this plan already exists in cache
-      const key = makePlanKey(bookId, goal);
+      const existing = Object.entries(plans).find(([, plan]) => plan.bookId === bookId && plan.goal === goal && plan.contentVersion === 3);
+      const key = existing?.[0] || makePlanKey(bookId, goal);
       if (plans[key] && plans[key].steps?.length > 0) {
         restorePlan(plans[key], key);
         message.info("从缓存加载了已有的学习计划");
@@ -226,6 +228,7 @@ export default function LearningPage() {
             setStatusMsg(typeof data === "string" ? data : data.toString());
           } else if (event === "steps") {
             const newSteps = Array.isArray(data) ? data : [];
+            const contentVersion = newSteps[0]?.content_version;
             setSteps(newSteps);
             setStatusMsg("");
             // Save new plan immediately
@@ -235,6 +238,7 @@ export default function LearningPage() {
                 bookId,
                 bookTitle,
                 goal,
+                ...(contentVersion === 3 ? { contentVersion: 3, contentRevision: newSteps[0]?.content_revision } : {}),
                 steps: newSteps,
                 stepDetailCache: {},
                 aiCache: {},
@@ -259,10 +263,13 @@ export default function LearningPage() {
 
   const handleStepSelect = useCallback(
     async (step) => {
+      const requestId = ++detailRequest.current;
       setCurrentStep(step);
+      setStatusMsg("");
 
       if (stepDetailCache[step.step_id]) {
         setStepDetail(stepDetailCache[step.step_id]);
+        setDetailLoading(false);
         return;
       }
 
@@ -272,6 +279,7 @@ export default function LearningPage() {
 
       try {
         await getStepDetail(step, activeBookId, (event, data) => {
+          if (requestId !== detailRequest.current) return;
           if (event === "status") {
             setStatusMsg(typeof data === "string" ? data : data.toString());
           } else if (event === "result") {
@@ -294,33 +302,42 @@ export default function LearningPage() {
           }
         });
       } catch (err) {
-        message.error("加载步骤详情失败: " + err.message);
+        if (requestId === detailRequest.current) message.error("加载步骤详情失败: " + err.message);
       } finally {
-        setDetailLoading(false);
-        setStatusMsg("");
+        if (requestId === detailRequest.current) { setDetailLoading(false); setStatusMsg(""); }
       }
     },
     [activeBookId, stepDetailCache]
   );
+
+  useEffect(() => {
+    if (!cacheLoaded || !currentStep || stepDetail || detailLoading || !activeBookId) return;
+    const key = `${activePlanKey}:${currentStep.step_id}`;
+    if (detailAttempt.current === key) return;
+    detailAttempt.current = key;
+    handleStepSelect(currentStep);
+  }, [cacheLoaded, currentStep, stepDetail, detailLoading, activeBookId, activePlanKey, handleStepSelect]);
 
   // Regenerate step detail with more detail
   const handleRegenerateStep = useCallback(
     async () => {
       if (!currentStep || !activeBookId) return;
 
+      const requestId = ++detailRequest.current;
       setDetailLoading(true);
       setStepDetail(null);
       setStatusMsg("正在重新生成更详细的内容...");
 
       // Clear old aiCache for this step (autopilot content will be stale)
       setAiCache((prev) => {
-        const next = { ...prev };
-        delete next[currentStep.step_id];
-        return next;
+        if (stepDetail?.content_version === 3) return prev;
+        const { learning, mode, autopilotIdx } = prev[currentStep.step_id] || {};
+        return { ...prev, [currentStep.step_id]: { learning, mode, autopilotIdx } };
       });
 
       try {
         await getStepDetail(currentStep, activeBookId, (event, data) => {
+          if (requestId !== detailRequest.current) return;
           if (event === "status") {
             setStatusMsg(typeof data === "string" ? data : data.toString());
           } else if (event === "result") {
@@ -341,13 +358,12 @@ export default function LearningPage() {
           }
         }, "detailed");
       } catch (err) {
-        message.error("重新生成失败: " + err.message);
+        if (requestId === detailRequest.current) message.error("重新生成失败: " + err.message);
       } finally {
-        setDetailLoading(false);
-        setStatusMsg("");
+        if (requestId === detailRequest.current) { setDetailLoading(false); setStatusMsg(""); }
       }
     },
-    [currentStep, activeBookId]
+    [currentStep, activeBookId, stepDetail]
   );
 
   // "I'm stuck" handler — with cache
@@ -355,33 +371,40 @@ export default function LearningPage() {
     if (!currentStep) return;
     const stepId = currentStep.step_id;
     const cached = aiCache[stepId]?.stuck;
-    if (cached) {
+    if (cached && stepDetail?.content_version !== 3) {
       setStuckAnswer(cached);
       return;
     }
+    const requestId = detailRequest.current;
     setStuckLoading(true);
     setStuckAnswer(null);
     try {
       const res = await chatWithModel(
         `我在学习这一步的时候卡住了，请用最简单的方式帮我理解，然后一步步带我做。\n\n步骤：${currentStep.title}\n目标：${currentStep.objective || ""}`,
         currentStep.title,
-        currentStep.objective || ""
+        currentStep.objective || "", [],
+        stepDetail?.content_version === 3 ? { book_id: activeBookId, step_id: stepId, content_version: 3,
+          action_index: aiCache[stepId]?.learning?.actionIndex ?? aiCache[stepId]?.autopilotIdx ?? 0,
+          learning_state: aiCache[stepId]?.learning || {} } : {}
       );
+      if (requestId !== detailRequest.current) return;
       setStuckAnswer(res.answer);
       updateAiCache(stepId, "stuck", res.answer);
     } catch (err) {
-      setStuckAnswer("获取帮助失败: " + err.message);
+      if (requestId === detailRequest.current) setStuckAnswer("获取帮助失败: " + err.message);
     } finally {
-      setStuckLoading(false);
+      if (requestId === detailRequest.current) setStuckLoading(false);
     }
-  }, [currentStep, aiCache, updateAiCache]);
+  }, [currentStep, aiCache, updateAiCache, activeBookId, stepDetail]);
 
   // --- Regenerate radar for current step ---
   const handleRegenerateRadar = useCallback(async () => {
     if (!currentStep) return;
     const knowledgeMap = stepDetail?.knowledge_map || [];
+    const requestId = detailRequest.current;
     try {
       const res = await regenerateRadar(currentStep, knowledgeMap);
+      if (requestId !== detailRequest.current) return;
       if (res?.learning_radar) {
         // Merge new radar into existing stepDetail
         setStepDetail((prev) => prev ? { ...prev, learning_radar: res.learning_radar } : prev);
@@ -528,6 +551,7 @@ export default function LearningPage() {
 
         {/* Center: Step Action Panel */}
         <div className="center-panel">
+          {saveError && <Alert style={{ margin: "10px 20px 0" }} type="warning" showIcon title="学习记录保存提示" description={saveError} action={<Button size="small" onClick={() => saveCacheToFile(plans, activePlanKey).then(() => setSaveError("")).catch((error) => setSaveError(error.message))}>重试</Button>} />}
           {statusMsg && (
             <div style={{ padding: "14px 36px 0" }} className="status-msg">{statusMsg}</div>
           )}
@@ -546,7 +570,8 @@ export default function LearningPage() {
 
           {currentStep && (
             <StepActionPanel
-              key={currentStepId}
+              key={`${activePlanKey}:${currentStepId}`}
+              bookId={activeBookId}
               currentStep={currentStep}
               stepDetail={stepDetail}
               detailLoading={detailLoading}
@@ -565,7 +590,7 @@ export default function LearningPage() {
         <div className="right-panel" style={{ padding: 18, width: rightWidth, minWidth: rightWidth }}>
           {currentStep ? (
             <KnowledgePanel
-              key={currentStepId}
+              key={`${activePlanKey}:${currentStepId}`}
               learningRadar={stepDetail?.learning_radar}
               loading={detailLoading}
               stepTitle={currentStep.title}

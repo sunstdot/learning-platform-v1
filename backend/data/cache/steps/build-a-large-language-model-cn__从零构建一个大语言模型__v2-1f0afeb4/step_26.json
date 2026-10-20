@@ -1,0 +1,128 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "怎样用一条可复查的路径证明你理解了这个模型？",
+    "previous": "串联第5–23课的核心模块；第24、25课均为可选内容。",
+    "outcome": "能运行数据到训练、保存、恢复和生成的完整路径，并说明结果能证明什么、还不能证明什么。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_009",
+        "title": "1.7 构建大语言模型",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/1.%E7%90%86%E8%A7%A3%E5%A4%A7%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_064",
+        "title": "Listing 4.7 The GPT model architecture implementation",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_079",
+        "title": "Listing 5.3 The main function for pretraining LLMs",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_085",
+        "title": "5.4 在 PyTorch 中加载和保存模型权重",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_143",
+        "title": "7.7 提取并保存响应",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_155",
+        "title": "7.9.1 接下来如何做？",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      }
+    ],
+    "new_concepts": [],
+    "reused_concepts": [
+      {
+        "name": "分词器",
+        "from_step": "step_5",
+        "reminder": "按固定规则在文本与词元编号之间转换的组件。"
+      },
+      {
+        "name": "滑动窗口",
+        "from_step": "step_7",
+        "reminder": "从连续词元序列中按固定长度和步幅截取训练片段。"
+      },
+      {
+        "name": "GPT 前向计算",
+        "from_step": "step_15",
+        "reminder": "将编号经词元/位置嵌入、多个因果 Transformer block、最终归一化和输出投影得到分数。"
+      },
+      {
+        "name": "交叉熵损失",
+        "from_step": "step_16",
+        "reminder": "以正确目标的负对数概率衡量预测误差，再对有效位置求平均。"
+      },
+      {
+        "name": "训练循环",
+        "from_step": "step_17",
+        "reminder": "反复读取批次、计算损失、求梯度并更新参数的流程。"
+      },
+      {
+        "name": "检查点",
+        "from_step": "step_19",
+        "reminder": "保存模型参数及必要配置的文件；若要继续训练，还通常保存优化器与训练进度等状态。"
+      },
+      {
+        "name": "响应评估",
+        "from_step": "step_23",
+        "reminder": "在未用于更新的指令上比较生成回答与明确任务要求，检查正确性和格式等表现。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 26",
+      "file": "run.py",
+      "focus": "文本 → 目标 → 模型 → 更新 → 保存 → 恢复 → 生成"
+    },
+    "sessions": [
+      {
+        "title": "用一次运行串起已学模块",
+        "minutes": 20,
+        "explanation": "本课没有新架构。共同入口将同一套分词、窗口、GPT、损失和训练函数串起来，完成一次短训练、保存、重新加载与生成。沿输出依次找到 `[B,T]` 编号、`[B,T,D]` 特征和 `[B,T,V]` 分数，并核对目标来自下一位置。然后寻找参数变化与恢复一致性的证据。这些结果证明机制按预期连接，但小数据短训练仍可能输出重复片段。不要为了让演示看起来好而只挑一次成功续写；保留实际运行中的限制，才能决定下一步应该改进数据、训练规模还是检查实现。",
+        "code": "from run import run_lesson\nprint(run_lesson(26))",
+        "expected": "实际完成共同模型的训练、保存、加载与生成；能够定位检查点与恢复一致性结果。",
+        "check": {
+          "question": "哪种记录更能支持这次整合已经正确接通？",
+          "options": [
+            "一段看起来顺畅但来源不明的文字",
+            "输入/目标形状、参数变化、恢复对照及实际生成结果",
+            "只有课程完成按钮"
+          ],
+          "answer": 1,
+          "explanation": "多项可复查证据对应不同环节；点击完成和单段文本都不足以证明整条路径。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "把问题落回具体环节",
+        "minutes": 15,
+        "explanation": "经过这条路径，遇到“模型回答不好”时可以进一步区分：文本是否被正确编码，窗口目标是否错位，信息有没有偷看未来，参数是否实际更新，恢复时是否使用同一词表，还是模型规模与数据不足。下面把这些已有证据组织成一段记录格式，不自动替你填“通过”。按真实输出写下结果，缺少证据的项留空并说明下一步怎么观察。如果选择走原书预训练路线，先核对第19课的兼容条件，再进入第21或23课的任务微调；如果只想巩固机制，返回记录中最不确定的一课即可。",
+        "code": "record = {\n    'input_target_alignment': '填入实际观察',\n    'parameter_change': '填入实际数值',\n    'reload_difference': '填入实际数值',\n    'generation_limit': '填入观察到的限制',\n}\nfor item, observation in record.items():\n    print(item, observation)",
+        "expected": "得到四项待填的证据记录；这些占位内容不会被当作实验已经通过。",
+        "check": {
+          "question": "若恢复一致、更新正常，但小模型续写差，最合理的判断是什么？",
+          "options": [
+            "训练代码必然全部错误",
+            "立刻宣布模型已可用于真实业务",
+            "机制检查通过不等于语言能力足够，还需分析数据与训练条件"
+          ],
+          "answer": 2,
+          "explanation": "实现正确性和能力评估是不同层面的证据；短小教学运行不能替代大规模学习与独立评估。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "pipeline",
+      "title": "文本 → 目标 → 模型 → 更新 → 保存 → 恢复 → 生成"
+    },
+    "reflection": "只记录一个最想继续研究的问题，并附上能支持这个问题的本次观察。",
+    "next_preview": "核心课程到此接通；下一次可从你的记录返回具体模块，或按原书条件尝试预训练权重路线。"
+  },
+  "aiCache": {}
+}

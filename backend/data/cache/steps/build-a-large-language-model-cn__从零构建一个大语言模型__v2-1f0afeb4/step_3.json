@@ -1,0 +1,108 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "形状里的每一个数字究竟表示什么？",
+    "previous": "沿用第2课的 torch 环境，本课只处理小数字。",
+    "outcome": "能读懂形状、区分整数索引与浮点数据，并预测矩阵乘法输出形状。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_164",
+        "title": "A.2 理解张量",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      },
+      {
+        "chunk_id": "chunk_167",
+        "title": "A.2.2 张量数据类型",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      },
+      {
+        "chunk_id": "chunk_168",
+        "title": "A.2.3 常用的 PyTorch 张量操作",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "张量",
+        "explanation": "带有形状和数据类型的多维数值数组。",
+        "analogy": "可以先把二维张量看成表格，更多维是在表格外再增加分组。",
+        "first_step": "step_3"
+      },
+      {
+        "name": "形状",
+        "explanation": "张量各个维度的长度；课程常用 B、T、D 表示批次、位置、特征数。",
+        "analogy": "",
+        "first_step": "step_3"
+      },
+      {
+        "name": "数据类型",
+        "explanation": "数值的存储类别，例如用于索引的整数和用于计算的浮点数。",
+        "analogy": "",
+        "first_step": "step_3"
+      },
+      {
+        "name": "矩阵乘法",
+        "explanation": "将形状 (...,m,k) 与 (...,k,n) 的矩阵组合为 (...,m,n) 的运算。",
+        "analogy": "",
+        "first_step": "step_3"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "PyTorch",
+        "from_step": "step_2",
+        "reminder": "提供张量计算、自动微分和神经网络模块的 Python 库。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 3",
+      "file": "run.py",
+      "focus": "从二维索引到三维特征：先读形状"
+    },
+    "sessions": [
+      {
+        "title": "把形状读成一句话",
+        "minutes": 15,
+        "explanation": "**张量**可以先理解为数字表格。两行三列的张量，形状是 `[2,3]`；如果每个格子又装着四个特征，形状就变为 `[2,3,4]`。在本课程中，B 通常表示一次处理几条文本，T 表示每条有几个位置，D 表示每个位置有几个特征。字母本身不带魔法，真正的含义来自代码约定。先打印形状，再试着说成“两条文本，每条三个位置”。整数张量适合存词元编号，浮点张量适合存之后要计算的特征，它们不能在所有接口中随意互换。",
+        "code": "import torch\nids = torch.tensor([[1, 2, 3], [4, 5, 6]])\nfeatures = torch.zeros(2, 3, 4)\nprint(ids.shape, ids.dtype)\nprint(features.shape, features.dtype)",
+        "expected": "ids 为 [2,3] 的整数张量，features 为 [2,3,4] 的浮点张量。",
+        "check": {
+          "question": "形状 [2,3,4] 按 B、T、D 解读时，3 表示什么？",
+          "options": [
+            "每条文本的位置数",
+            "模型总参数数",
+            "浮点数精度"
+          ],
+          "answer": 0,
+          "explanation": "在本课约定中第二维是 T，即每条文本包含的位置数。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "乘法前先核对连接维度",
+        "minutes": 15,
+        "explanation": "后面的模型反复把一组特征转换成另一组特征，因此先掌握一种运算：**矩阵乘法**。输入是两行三列，权重是三行四列，中间的两个3必须匹配，结果才是两行四列。代码里的 `@` 表示矩阵乘法，`*` 通常表示逐元素相乘，二者不能混用。下面全为1的权重让每行结果都等于该行三个数之和，方便我们核对实际运算。先写出你预测的形状，再运行；看到报错时先比较相接的维度，而不是随意增删维度直到程序不再报错。",
+        "code": "import torch\nx = torch.tensor([[1., 2., 3.], [4., 5., 6.]])\nw = torch.ones(3, 4)\ny = x @ w\nprint(y.shape)\nprint(y)",
+        "expected": "形状 [2,4]；第一行四个6，第二行四个15。",
+        "check": {
+          "question": "把 w 改成 [4,3]，直接计算 x @ w 会怎样？",
+          "options": [
+            "输出仍为 [2,4]",
+            "因连接维度 3 与 4 不匹配而报错",
+            "自动转成字符串"
+          ],
+          "answer": 1,
+          "explanation": "矩阵乘法要求左侧最后一维与右侧倒数第二维相等；PyTorch 不会替你猜测转置意图。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "embedding",
+      "title": "从二维索引到三维特征：先读形状"
+    },
+    "reflection": "把今天最容易看错的一种形状写下来，并标上每个维度代表什么。",
+    "next_preview": "下一课仍用小张量，观察数值变化如何影响结果。"
+  },
+  "aiCache": {}
+}

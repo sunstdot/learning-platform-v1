@@ -1,0 +1,113 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "输出不对时，怎样缩小问题范围？",
+    "previous": "已有第7课数据、第15课模型、第16课损失和第19课恢复检查。",
+    "outcome": "能按输入/目标、形状、因果性、梯度与更新顺序定位一个最小问题。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_167",
+        "title": "A.2.2 张量数据类型",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      },
+      {
+        "chunk_id": "chunk_168",
+        "title": "A.2.3 常用的 PyTorch 张量操作",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      },
+      {
+        "chunk_id": "chunk_040",
+        "title": "3.5.1 应用因果注意力掩码",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+      },
+      {
+        "chunk_id": "chunk_076",
+        "title": "5.1.3 计算训练集和验证集的损失",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      },
+      {
+        "chunk_id": "chunk_079",
+        "title": "Listing 5.3 The main function for pretraining LLMs",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+      }
+    ],
+    "new_concepts": [],
+    "reused_concepts": [
+      {
+        "name": "数据类型",
+        "from_step": "step_3",
+        "reminder": "数值的存储类别，例如用于索引的整数和用于计算的浮点数。"
+      },
+      {
+        "name": "形状",
+        "from_step": "step_3",
+        "reminder": "张量各个维度的长度；课程常用 B、T、D 表示批次、位置、特征数。"
+      },
+      {
+        "name": "因果掩码",
+        "from_step": "step_11",
+        "reminder": "将当前查询之后的位置屏蔽，使每个位置只能参考自己及更早的位置。"
+      },
+      {
+        "name": "梯度",
+        "from_step": "step_4",
+        "reminder": "输出对参数的局部变化率，用于判断小幅调整的影响。"
+      },
+      {
+        "name": "交叉熵损失",
+        "from_step": "step_16",
+        "reminder": "以正确目标的负对数概率衡量预测误差，再对有效位置求平均。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 20",
+      "file": "run.py",
+      "focus": "输入 → 目标 → 形状 → 因果性 → 梯度 → 更新"
+    },
+    "sessions": [
+      {
+        "title": "先检查最早的错误",
+        "minutes": 15,
+        "explanation": "如果训练损失看起来奇怪，先别同时改学习率、层数和数据。沿数据流从输入开始核对：编号是整数吗，是否在词表范围内，目标是否比输入向后错一位，形状是否对应。下面故意把输入复制成目标，用一个简单检查找到错误。它只验证这个固定序列的偏移关系，不是适用于任意编码值的通用“加一”规则；真实词元编号不一定连续递增。修复最早的错误后再往后走，能避免把数据问题误判为模型结构或优化器问题。记录实际与预期的差别，比只写“模型坏了”更有帮助。",
+        "code": "import torch\nsequence = torch.tensor([4, 2, 7, 1])\nx = sequence[:-1]\nwrong_target = x.clone()\nright_target = sequence[1:]\nprint('wrong:', torch.equal(wrong_target, right_target))\nprint('input:', x, 'target:', right_target)",
+        "expected": "错误目标检查为 False；正确目标是 [2,7,1]，不是把每个 ID 数值加1。",
+        "check": {
+          "question": "为什么不能用 targets = inputs + 1 生成真实语言目标？",
+          "options": [
+            "张量不支持加法",
+            "词元编号顺序不等于文本先后顺序",
+            "目标必须是浮点数"
+          ],
+          "answer": 1,
+          "explanation": "正确目标来自原始序列的下一位置，而不是当前编号在数值上增加1。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "再检查不随语言质量改变的性质",
+        "minutes": 15,
+        "explanation": "第11课留下了因果性检查，第17课留下了参数更新检查，第19课留下了保存恢复检查，它们都不要求模型先会说流畅的话。现在把这些性质用于排错：未来变动影响了前缀，就检查掩码及维度；梯度为空，就沿计算图检查参数是否参与损失；梯度存在而参数不变，就检查优化器是否覆盖并更新了这些参数。工作台演示这些诊断入口。一次只针对一个被证据支持的假设修改，再重跑相同输入比较，避免修改很多设置后虽然现象消失，却不知道真正的原因。",
+        "code": "from run import run_lesson\nprint(run_lesson(20))",
+        "expected": "工作台输出形状、因果性或梯度相关检查结果，能将每项对应到先前课程。",
+        "check": {
+          "question": "梯度存在，但执行训练后参数完全没变，应优先检查什么？",
+          "options": [
+            "优化器是否包含该参数并执行 step",
+            "先把输入翻译成英文",
+            "把验证集并入训练集"
+          ],
+          "answer": 0,
+          "explanation": "梯度的存在只证明计算路径成立；参数还要被优化器管理并实际执行更新。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "pipeline",
+      "title": "输入 → 目标 → 形状 → 因果性 → 梯度 → 更新"
+    },
+    "reflection": "记录一个问题的最小输入、预期与实测结果；只写你已经有证据支持的原因。",
+    "next_preview": "下一课保留模型主体，改用明确类别标签做一次分类实验。"
+  },
+  "aiCache": {}
+}

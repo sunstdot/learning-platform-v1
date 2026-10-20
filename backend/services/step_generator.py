@@ -4,6 +4,7 @@ from typing import Any, AsyncGenerator
 
 from prompts.task_decomposition import get_task_decomposition_prompt
 from services.llm_client import stream_chat
+from services.course_refinement import BOOK_ID, load_original, build_refined_plan
 
 
 def extract_toc(book_data: dict) -> str:
@@ -95,6 +96,13 @@ async def generate_steps_stream(
 ) -> AsyncGenerator[dict[str, Any], None]:
     """Async generator that yields SSE event dicts for step generation."""
     try:
+        if book_data.get("book_id") == BOOK_ID:
+            course = load_original()
+            if "".join(goal.split()) == "".join(course["goal"].split()):
+                yield {"event": "status", "data": "正在载入原课程及内容优化..."}
+                yield {"event": "steps", "data": build_refined_plan()["steps"]}
+                yield {"event": "done", "data": ""}
+                return
         # Step 1: Extract TOC
         toc = extract_toc(book_data)
 

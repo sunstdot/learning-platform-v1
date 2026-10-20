@@ -1,0 +1,105 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "训练时整段文本都在内存里，怎样保证预测不偷看答案？",
+    "previous": "沿用第10课的分数矩阵和第7课的错位目标。",
+    "outcome": "能在 softmax 前屏蔽未来位置，并用前缀不变实验检查因果性。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_039",
+        "title": "3.5 使用因果注意力机制来屏蔽后续词",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+      },
+      {
+        "chunk_id": "chunk_040",
+        "title": "3.5.1 应用因果注意力掩码",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+      },
+      {
+        "chunk_id": "chunk_043",
+        "title": "Listing 3.3 A compact causal attention class",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "因果掩码",
+        "explanation": "将当前查询之后的位置屏蔽，使每个位置只能参考自己及更早的位置。",
+        "analogy": "",
+        "first_step": "step_11"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "下一词元预测",
+        "from_step": "step_1",
+        "reminder": "给定已有词元序列，为下一个词元计算候选分数。"
+      },
+      {
+        "name": "缩放点积注意力",
+        "from_step": "step_10",
+        "reminder": "将 QKᵀ 除以键维度的平方根，再经 softmax 后与 V 相乘。"
+      },
+      {
+        "name": "softmax",
+        "from_step": "step_9",
+        "reminder": "将一组实数转换为总和为1的非负权重的函数。"
+      },
+      {
+        "name": "滑动窗口",
+        "from_step": "step_7",
+        "reminder": "从连续词元序列中按固定长度和步幅截取训练片段。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 11",
+      "file": "run.py",
+      "focus": "改变后续词元，观察早期输出是否保持不变"
+    },
+    "sessions": [
+      {
+        "title": "先屏蔽，再归一化",
+        "minutes": 15,
+        "explanation": "训练窗口里已经包含后续词元，这是为了同时计算多个位置的目标。但某个位置预测下一个词元时，只能依据它自己和更早的信息。**因果掩码**把分数矩阵对角线以上的未来位置设为负无穷，再做 softmax，使那些位置权重为零。若先 softmax 再直接清零，剩余权重之和通常不足1，还需要重新归一化。下面用全零分数让结果容易预测：第一个位置只能看自己，第二个位置在前两个位置之间平均分配，第三个位置才可以参考三个位置。",
+        "code": "import torch\nscores = torch.zeros(3, 3)\nfuture = torch.triu(torch.ones(3, 3, dtype=torch.bool), diagonal=1)\nweights = scores.masked_fill(future, float('-inf')).softmax(dim=-1)\nprint(weights)\nprint(weights.sum(dim=-1))",
+        "expected": "三行分别为 [1,0,0]、[0.5,0.5,0]、约 [1/3,1/3,1/3]。",
+        "check": {
+          "question": "索引1处的查询可以参考哪些输入位置？",
+          "options": [
+            "仅索引2",
+            "索引0、1、2",
+            "索引0和1"
+          ],
+          "answer": 2,
+          "explanation": "因果掩码允许当前位置和更早的位置，不允许后续位置；索引从0开始。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "用修改未来验证实现",
+        "minutes": 15,
+        "explanation": "看到三角形图案还不足以证明模型正确使用了掩码。更直接的检查是准备两段相同前缀、不同后缀的输入，保持参数与其他条件一致，再比较前缀的输出。因果实现正确时，后缀变化不应影响前缀位置。工作台会执行这样的数值检查，比较应使用浮点容差，而不是凭肉眼看几个小数。这个性质只限制信息流向，不说明预测准确，也不意味着模型看不到过去。以后加上更多模块，还应保留同一项检查，以防在重排维度或拼接时破坏了因果边界。",
+        "code": "from run import run_lesson\nprint(run_lesson(11))",
+        "expected": "未来位置被屏蔽；修改后续输入后，前缀输出的差异在数值容差内。",
+        "check": {
+          "question": "若仅改最后一个词元就改变了第一个位置的输出，应先怀疑什么？",
+          "options": [
+            "未来信息泄漏或比较条件不一致",
+            "上下文长度太短，所以必然如此",
+            "模型已经学会长程推理"
+          ],
+          "answer": 0,
+          "explanation": "因果性要求第一个位置不依赖后续输入；先检查掩码方向、维度和实验是否控制一致。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "attention",
+      "title": "改变后续词元，观察早期输出是否保持不变"
+    },
+    "reflection": "选一个查询位置，列出它允许看见的索引与禁止看见的索引。",
+    "next_preview": "下一课同时计算多组因果注意力，并重新合并特征。"
+  },
+  "aiCache": {}
+}

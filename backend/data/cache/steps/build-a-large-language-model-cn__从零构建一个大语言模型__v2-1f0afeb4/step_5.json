@@ -1,0 +1,117 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "为什么模型不能直接拿文字做矩阵乘法？",
+    "previous": "第3课已经认识整数张量；现在给每个编号找到文本来源。",
+    "outcome": "能说明文本、词元与编号的区别，并发现简单词汇表的未知词问题。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_014",
+        "title": "2.2 文本分词",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      },
+      {
+        "chunk_id": "chunk_016",
+        "title": "2.3 将 tokens 转换为token IDs",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      },
+      {
+        "chunk_id": "chunk_018",
+        "title": "2.4 添加特殊上下文token",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "分词器",
+        "explanation": "按固定规则在文本与词元编号之间转换的组件。",
+        "analogy": "",
+        "first_step": "step_5"
+      },
+      {
+        "name": "词元编号",
+        "explanation": "词汇表中标识一个词元的整数索引，本身不表示语义大小。",
+        "analogy": "像目录里的编号：编号更大不代表内容更重要。",
+        "first_step": "step_5"
+      },
+      {
+        "name": "词汇表",
+        "explanation": "词元与编号的对应集合。",
+        "analogy": "",
+        "first_step": "step_5"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "词元",
+        "from_step": "step_1",
+        "reminder": "分词器处理文本时使用的基本单位，可以是字、子词或标点。"
+      },
+      {
+        "name": "张量",
+        "from_step": "step_3",
+        "reminder": "带有形状和数据类型的多维数值数组。"
+      },
+      {
+        "name": "数据类型",
+        "from_step": "step_3",
+        "reminder": "数值的存储类别，例如用于索引的整数和用于计算的浮点数。"
+      },
+      {
+        "name": "下一词元预测",
+        "from_step": "step_1",
+        "reminder": "给定已有词元序列，为下一个词元计算候选分数。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 5",
+      "file": "run.py",
+      "focus": "文字片段与整数 ID 一一对照"
+    },
+    "sessions": [
+      {
+        "title": "先建立最小词汇表",
+        "minutes": 15,
+        "explanation": "分词器先决定文本如何切成**词元**，再按词汇表把词元换成整数。下面暂时按空格拆分三个英文词，这是为了让规则可见，并不是最终模型的通用分词方案。编号可以像目录号一样理解：7并不比2更有意义，模型之后会另外学习它们的特征。编码和解码必须使用同一张表，否则相同编号会还原成不同文字。先比较词元列表与编号列表，注意顺序被保留；一个句子里重复的词元会重复使用同一个编号，不会每出现一次就创建新编号。",
+        "code": "vocab = {'we': 0, 'learn': 1, 'models': 2}\ntokens = 'we learn we'.split()\nids = [vocab[token] for token in tokens]\nprint(tokens, ids)\nreverse = {value: key for key, value in vocab.items()}\nprint(' '.join(reverse[index] for index in ids))",
+        "expected": "词元编号为 [0,1,0]，解码得到 we learn we。",
+        "check": {
+          "question": "同一词元再次出现时，编号应该怎样？",
+          "options": [
+            "沿用原编号",
+            "自动加1",
+            "按出现位置随机分配"
+          ],
+          "answer": 0,
+          "explanation": "固定词汇表让同一词元始终对应同一个 ID；位置信息另有机制处理。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "找出简单分词器的边界",
+        "minutes": 15,
+        "explanation": "如果输入包含词汇表中不存在的词，可以用专门的未知词元接住它，让程序继续运行。但这样会丢失那个词的具体拼写：两个不同新词可能都变成相同编号，解码自然不能恢复原文。按空格切分还有标点、连续空格和中文等问题，因此“能编码”不等于“适合所有文本”。本课工作台把简单分词作为对照，后续模型使用自己的固定编码方案。现在只需找到一次信息丢失发生在哪一步，下一课再看怎样用更细的单位组合，避免把所有陌生内容压成一个未知编号。",
+        "code": "vocab = {'we': 0, 'learn': 1, '<unk>': 2}\nfor text in ['we explore', 'we imagine']:\n    ids = [vocab.get(token, vocab['<unk>']) for token in text.split()]\n    print(text, ids)",
+        "expected": "不同输入都得到 [0,2]，无法从编号判断原来是哪一个陌生词。",
+        "check": {
+          "question": "为什么两句话会得到相同编号序列？",
+          "options": [
+            "模型学会了同义改写",
+            "未知词替换丢失了原词信息",
+            "编号自动包含完整拼写"
+          ],
+          "answer": 1,
+          "explanation": "两种词都落入同一个未知词元，编码阶段已经丢失区分它们的信息。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "tokens",
+      "title": "文字片段与整数 ID 一一对照"
+    },
+    "reflection": "保留一个让简单分词器无法原样还原的输入，并解释原因。",
+    "next_preview": "下一课用字节对编码处理比固定词表更丰富的文本。"
+  },
+  "aiCache": {}
+}

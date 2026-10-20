@@ -33,10 +33,13 @@ export default function StepNavigation({ steps, currentStepId, onStepSelect, loa
       {steps.map((step, idx) => {
         const isActive = step.step_id === currentStepId;
         return (
-          <div
+          <button
+            type="button"
+            aria-current={isActive ? "step" : undefined}
             key={step.step_id || idx}
             onClick={() => onStepSelect(step)}
             className={`step-card ${isActive ? "step-card--active" : ""}`}
+            style={{ width: "calc(100% - 24px)", font: "inherit", textAlign: "left" }}
           >
             <div className={`step-card__number ${isActive ? "" : ""}`}
               style={isActive ? {
@@ -68,7 +71,7 @@ export default function StepNavigation({ steps, currentStepId, onStepSelect, loa
                 <div className="step-card__objective">{step.objective}</div>
               )}
             </div>
-          </div>
+          </button>
         );
       })}
     </div>

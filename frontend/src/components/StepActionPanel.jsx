@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Button, Typography, Tag, Input, Spin } from "antd";
 import {
   PlayCircleOutlined,
@@ -18,6 +18,8 @@ import {
 } from "@ant-design/icons";
 import { chatWithModel } from "../api/client";
 import MarkdownContent from "./MarkdownContent";
+import ActionContent from "./ActionContent";
+import { actionChatContext, actionRefinement, initialActionLearning, updateActionLearning } from "../utils/actionLearning";
 
 const { Title, Text } = Typography;
 
@@ -144,185 +146,41 @@ function KnowledgeMapSection({ knowledgeMap }) {
 }
 
 // ─── Action Steps (Auto Pilot) — Stepper UI ───
-function AutoPilot({ actionSteps, knowledgeMap, stepTitle, stepObjective, autopilotCache, autopilotIdx, onAutopilotUpdate }) {
-  const [currentIdx, setCurrentIdx] = useState(autopilotIdx || 0);
-  const [aiContent, setAiContent] = useState(autopilotCache || {});
-  const [loadingIdx, setLoadingIdx] = useState(null);
-
-  const handleExplain = async (idx, action) => {
-    if (aiContent[idx]) return;
-    setLoadingIdx(idx);
-    try {
-      // 构建前序步骤上下文（第一步不添加）
-      let previousStepsContext = "";
-      if (idx > 0) {
-        const prevList = actionSteps
-          .slice(0, idx)
-          .map((s, i) => `步骤${i + 1}：${s.action}${s.detail ? ` — ${s.detail}` : ""}`)
-          .join("\n");
-        previousStepsContext = `学生已经按顺序完成了以下步骤，这些概念不需要从头解释：\n${prevList}\n\n讲解规则（重要）：\n- 涉及上面已学的概念时，用一句话简短提醒（例如："Q/K/V 你已经熟悉了，这里的区别是..."），然后直接进入新内容\n- 某个概念是这步首次出现的新知识，就完整展开，不因为追求简洁而省略\n- 重点始终放在"这步新增了什么，为什么要这样做"\n\n`;
-      }
-
-      const res = await chatWithModel(
-        `${previousStepsContext}请详细解释这个操作步骤，并且一定要适合零基础学习者阅读。
-
-请按下面结构回答：
-1. 先用一个生活化类比解释核心思想，不要一上来写公式。
-2. 用最少的专业词，把这一步到底要做什么讲清楚。
-3. 再把类比和专业术语一一对应起来。
-4. 给出一个很小的数字例子，逐步算出结果。
-5. 最后给出可运行代码，并用中文注释解释每一行。
-
-写作要求：
-- 遇到专业词，先用括号解释它是什么意思。
-- 公式可以出现，但必须放在通俗解释之后。
-- 不要假设我已经懂矩阵、softmax、mask、Q/K/V。
-- 输出要像老师在白板上一边画图一边讲，而不是论文说明。
-
-操作步骤：
-${action}`,
-        stepTitle,
-        stepObjective
-      );
-      const newContent = { ...aiContent, [idx]: res.answer };
-      setAiContent(newContent);
-      onAutopilotUpdate(newContent, idx);
-    } catch (err) {
-      const newContent = { ...aiContent, [idx]: "加载失败: " + err.message };
-      setAiContent(newContent);
-    } finally {
-      setLoadingIdx(null);
-    }
-  };
-
-  const goTo = (idx) => {
-    setCurrentIdx(idx);
-    onAutopilotUpdate(aiContent, idx);
-  };
-
-  if (!actionSteps || actionSteps.length === 0) return null;
-
-  const total = actionSteps.length;
+function AutoPilot({ actionSteps, knowledgeMap, learning, onLearningUpdate, contentProps }) {
+  if (!actionSteps?.length) return null;
+  const currentIdx = Math.min(learning.actionIndex, actionSteps.length - 1);
   const step = actionSteps[currentIdx];
+  const total = actionSteps.length;
   const isLast = currentIdx === total - 1;
+  const completed = learning.completedActions.includes(currentIdx);
+  const kmLookup = Object.fromEntries((knowledgeMap || []).map((item) => [item.id, item.name]));
+  const goTo = (index) => onLearningUpdate({ actionIndex: index });
+  const finish = () => onLearningUpdate({ actionIndex: Math.min(currentIdx + 1, total - 1), completedActions: [...new Set([...learning.completedActions, currentIdx])] });
 
-  // Build a quick lookup for knowledge names
-  const kmLookup = {};
-  (knowledgeMap || []).forEach((k) => { kmLookup[k.id] = k.name; });
-
-  return (
-    <div className="ap-stepper">
-      {/* ── Progress bar + counter ── */}
-      <div className="ap-stepper__topbar">
-        <div className="ap-progress-bar">
-          <div
-            className="ap-progress-bar__fill"
-            style={{ width: `${((currentIdx) / total) * 100}%` }}
-          />
-        </div>
-        <span className="ap-stepper__counter">{currentIdx + 1} / {total}</span>
-      </div>
-
-      {/* ── Step dots timeline ── */}
-      <div className="ap-dots">
-        {actionSteps.map((_, i) => (
-          <div
-            key={i}
-            className={`ap-dot ${i < currentIdx ? "ap-dot--done" : i === currentIdx ? "ap-dot--active" : "ap-dot--future"}`}
-            onClick={() => goTo(i)}
-            title={actionSteps[i].action}
-          >
-            {i < currentIdx ? <CheckCircleOutlined style={{ fontSize: 10 }} /> : i + 1}
-          </div>
-        ))}
-      </div>
-
-      {/* ── Current step card ── */}
-      <div className="ap-step-card">
-        {/* Step title */}
-        <div className="ap-step-card__title">
-          <div className="ap-step-num">{currentIdx + 1}</div>
-          <Text strong style={{ fontSize: 15, flex: 1, lineHeight: 1.4 }}>{step.action}</Text>
-        </div>
-
-        {/* Knowledge tags */}
-        {step.related_knowledge && step.related_knowledge.length > 0 && (
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>
-            {step.related_knowledge.map((kid) => (
-              <Tag key={kid} style={{ fontSize: 10, margin: 0 }} color="purple">
-                {kmLookup[kid] || kid}
-              </Tag>
-            ))}
-          </div>
-        )}
-
-        {/* Step detail content */}
-        {step.detail && (
-          <div className="ap-step-card__detail">
-            <MarkdownContent content={step.detail} />
-          </div>
-        )}
-
-        {/* ── AI 详细讲解 section ── */}
-        <div className="ap-step-card__ai">
-          {!aiContent[currentIdx] && loadingIdx !== currentIdx && (
-            <Button
-              icon={<RobotOutlined />}
-              onClick={() => handleExplain(currentIdx, step.action + (step.detail ? ": " + step.detail : ""))}
-              className="ap-explain-btn"
-            >
-              AI 详细讲解
-            </Button>
-          )}
-          {loadingIdx === currentIdx && (
-            <div className="ap-loading">
-              <Spin size="small" />
-              <Text style={{ color: "var(--td-text-muted)", fontSize: 13 }}>正在讲解...</Text>
-            </div>
-          )}
-          {aiContent[currentIdx] && (
-            <div className="ap-ai-box">
-              <div className="ap-ai-box__label">
-                <RobotOutlined style={{ color: "var(--td-primary)" }} /> AI 讲解
-              </div>
-              <div className="ap-ai-box__content">
-                <MarkdownContent content={aiContent[currentIdx]} />
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ── Navigation footer ── */}
-      <div className="ap-stepper__footer">
-        <Button
-          onClick={() => goTo(Math.max(0, currentIdx - 1))}
-          disabled={currentIdx === 0}
-          icon={<CaretRightOutlined style={{ transform: "rotate(180deg)" }} />}
-        >
-          上一步
-        </Button>
-
-        {!isLast ? (
-          <Button
-            type="primary"
-            icon={<ArrowRightOutlined />}
-            onClick={() => goTo(currentIdx + 1)}
-          >
-            下一步
-          </Button>
-        ) : (
-          <Tag color="success" style={{ padding: "4px 12px", fontSize: 13 }}>
-            <CheckCircleOutlined /> 全部完成
-          </Tag>
-        )}
-      </div>
+  return <div className="ap-stepper">
+    <div className="ap-stepper__topbar">
+      <div className="ap-progress-bar"><div className="ap-progress-bar__fill" style={{ width: `${learning.completedActions.length / total * 100}%` }} /></div>
+      <span className="ap-stepper__counter">{currentIdx + 1} / {total}</span>
     </div>
-  );
+    <div className="ap-dots">{actionSteps.map((item, index) => <button
+      type="button" key={index} className={`ap-dot ${index === currentIdx ? "ap-dot--active" : learning.completedActions.includes(index) ? "ap-dot--done" : "ap-dot--future"}`}
+      onClick={() => goTo(index)} title={item.action} aria-label={`第 ${index + 1} 小节：${item.action}`} aria-current={index === currentIdx ? "step" : undefined}
+    >{learning.completedActions.includes(index) ? <CheckCircleOutlined style={{ fontSize: 10 }} /> : index + 1}</button>)}</div>
+    <div className="ap-step-card">
+      <div className="ap-step-card__title"><div className="ap-step-num">{currentIdx + 1}</div><Text strong style={{ fontSize: 15, flex: 1, lineHeight: 1.4 }}>{step.action}</Text></div>
+      {step.related_knowledge?.length > 0 && <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>{step.related_knowledge.map((kid) => <Tag key={kid} style={{ fontSize: 10, margin: 0 }} color="purple">{kmLookup[kid] || kid}</Tag>)}</div>}
+      <ActionContent key={currentIdx} {...contentProps(currentIdx, step)} />
+    </div>
+    <div className="ap-stepper__footer">
+      <Button onClick={() => goTo(Math.max(0, currentIdx - 1))} disabled={currentIdx === 0} icon={<CaretRightOutlined style={{ transform: "rotate(180deg)" }} />}>上一步</Button>
+      {!isLast ? <Button type="primary" icon={<ArrowRightOutlined />} onClick={finish}>下一步</Button>
+        : <Button type={completed ? "default" : "primary"} icon={<CheckCircleOutlined />} onClick={finish}>{completed ? "本小节已记录为已读" : "记录本小节已读"}</Button>}
+    </div>
+  </div>;
 }
 
 // ─── Practice Section ───
-function PracticeSection({ practice }) {
+function PracticeSection({ practice, support }) {
   if (!practice || practice.length === 0) return null;
   const levelIcons = {
     "复现": "1",
@@ -362,6 +220,7 @@ function PracticeSection({ practice }) {
                     {p.hint}
                   </div>
                 )}
+                {support?.[String(i)]?.solution && <details className="action-refinement__details"><summary>参考操作与解释</summary><MarkdownContent content={support[String(i)].solution} /></details>}
               </div>
             </div>
           </div>
@@ -472,10 +331,12 @@ function DebugGuideSection({ debugGuide }) {
 }
 
 // ─── Exercise (unchanged) ───
-function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCacheUpdate }) {
+function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCacheUpdate, chatContext }) {
   const [answer, setAnswer] = useState(exerciseCache?.answer || "");
   const [feedback, setFeedback] = useState(exerciseCache?.feedback || null);
   const [loading, setLoading] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const handleSubmit = async () => {
     if (!answer.trim() || loading) return;
@@ -483,14 +344,15 @@ function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCache
     try {
       const res = await chatWithModel(
         `请评估我对这个知识点的理解是否正确，并给出反馈。\n\n步骤主题：${stepTitle}\n我的回答：${answer}`,
-        stepTitle, stepObjective
+        stepTitle, stepObjective, [], chatContext
       );
+      if (!alive.current) return;
       setFeedback(res.answer);
       onExerciseCacheUpdate({ answer, feedback: res.answer });
     } catch (err) {
-      setFeedback("评估失败: " + err.message);
+      if (alive.current) setFeedback("评估失败: " + err.message);
     } finally {
-      setLoading(false);
+      if (alive.current) setLoading(false);
     }
   };
 
@@ -505,7 +367,7 @@ function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCache
       </Text>
       <div style={{ display: "flex", gap: 8 }}>
         <Input.TextArea rows={2} placeholder={`用一句话描述：${stepTitle}`}
-          value={answer} onChange={(e) => setAnswer(e.target.value)} disabled={loading}
+          value={answer} onChange={(e) => { setAnswer(e.target.value); onExerciseCacheUpdate({ answer: e.target.value, feedback }); }} disabled={loading}
         />
         <Button type="primary" icon={<SendOutlined />} onClick={handleSubmit}
           loading={loading} style={{ alignSelf: "flex-end" }}
@@ -527,6 +389,7 @@ function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCache
 // Main Component
 // ═══════════════════════════════════════════
 export default function StepActionPanel({
+  bookId,
   currentStep,
   stepDetail,
   detailLoading,
@@ -538,9 +401,36 @@ export default function StepActionPanel({
   const [chatMessages, setChatMessages] = useState(aiCache?.chat || []);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
+  const [learning, setLearning] = useState(() => initialActionLearning(aiCache, stepDetail?.action_steps?.length));
+  const learningRef = useRef(learning);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  const chatContext = actionChatContext(bookId, currentStep.step_id, stepDetail?.content_version, learning);
+  const refinement = stepDetail?.refinement;
+  const updateLearning = (patch) => {
+    const previous = learningRef.current;
+    const next = updateActionLearning(previous, patch);
+    learningRef.current = next;
+    setLearning(next);
+    onAiCacheUpdate("learning", next);
+    onAiCacheUpdate("autopilotIdx", next.actionIndex);
+  };
+  const contentProps = (index, action) => ({
+    action, index, refinement: actionRefinement(refinement, index, action),
+    bookId, stepTitle: currentStep.title, stepObjective: currentStep.objective || "",
+    learning, onLearningUpdate: updateLearning,
+    savedExplanation: aiCache?.autopilot?.[index],
+    correctedExplanation: aiCache?.refinementExplanations?.[index],
+    onExplanationUpdate: (actionIndex, explanation) => onAiCacheUpdate("refinementExplanations", (previous) => ({ ...previous, [actionIndex]: explanation })),
+    chatContext,
+  });
+
 
   // New micro-course fields
-  const background = stepDetail?.background;
+  const background = refinement?.presentation === 'visual-first' ? null : stepDetail?.background;
   const knowledgeMap = stepDetail?.knowledge_map;
   const actionSteps = stepDetail?.action_steps;
   const practice = stepDetail?.practice;
@@ -559,16 +449,18 @@ export default function StepActionPanel({
     setChatInput("");
     setChatLoading(true);
     try {
-      const res = await chatWithModel(q, currentStep.title, currentStep.objective || "", chatMessages);
+      const res = await chatWithModel(q, currentStep.title, currentStep.objective || "", chatMessages, chatContext);
+      if (!alive.current) return;
       const finalMsgs = [...newMsgs, { role: "assistant", content: res.answer }];
       setChatMessages(finalMsgs);
       onAiCacheUpdate("chat", finalMsgs);
     } catch (err) {
+      if (!alive.current) return;
       const finalMsgs = [...newMsgs, { role: "assistant", content: "回答失败: " + err.message }];
       setChatMessages(finalMsgs);
       onAiCacheUpdate("chat", finalMsgs);
     } finally {
-      setChatLoading(false);
+      if (alive.current) setChatLoading(false);
     }
   };
 
@@ -616,29 +508,19 @@ export default function StepActionPanel({
               <RocketOutlined className="micro-section__icon" style={{ color: "var(--td-purple)" }} />
               <span>逐步操作</span>
             </div>
-            <AutoPilot
-              actionSteps={actionSteps}
-              knowledgeMap={knowledgeMap}
-              stepTitle={currentStep.title}
-              stepObjective={currentStep.objective || ""}
-              autopilotCache={aiCache?.autopilot || {}}
-              autopilotIdx={aiCache?.autopilotIdx || 0}
-              onAutopilotUpdate={(content, idx) => {
-                onAiCacheUpdate("autopilot", content);
-                onAiCacheUpdate("autopilotIdx", idx);
-              }}
-            />
+            <AutoPilot actionSteps={actionSteps} knowledgeMap={knowledgeMap} learning={learning} onLearningUpdate={updateLearning} contentProps={contentProps} />
           </div>
 
           <KnowledgeMapSection knowledgeMap={knowledgeMap} />
 
-          <PracticeSection practice={practice} />
+          <PracticeSection practice={practice} support={refinement?.practice_support} />
           <SelfTestSection selfTest={selfTest} />
           <DebugGuideSection debugGuide={debugGuide} />
 
           <StepExercise
             stepTitle={currentStep.title}
             stepObjective={currentStep.objective || ""}
+            chatContext={chatContext}
             exerciseCache={aiCache?.exercise || null}
             onExerciseCacheUpdate={(data) => onAiCacheUpdate("exercise", data)}
           />
@@ -684,24 +566,21 @@ export default function StepActionPanel({
                 <div className="num-circle num-circle--path" style={{ marginTop: 2 }}>{i + 1}</div>
                 <div style={{ flex: 1 }}>
                   <Text strong>{step.action}</Text>
-                  {step.detail && (
-                    <div style={{ color: "var(--td-text-secondary)", fontSize: 13, marginTop: 2, lineHeight: 1.6 }}>
-                      <MarkdownContent content={step.detail} />
-                    </div>
-                  )}
+                  <ActionContent {...contentProps(i, step)} />
                 </div>
               </div>
             ))}
           </div>
         )}
 
-        <PracticeSection practice={practice} />
+        <PracticeSection practice={practice} support={refinement?.practice_support} />
         <SelfTestSection selfTest={selfTest} />
         <DebugGuideSection debugGuide={debugGuide} />
 
         <StepExercise
           stepTitle={currentStep.title}
           stepObjective={currentStep.objective || ""}
+          chatContext={chatContext}
           exerciseCache={aiCache?.exercise || null}
           onExerciseCacheUpdate={(data) => onAiCacheUpdate("exercise", data)}
         />
@@ -741,6 +620,8 @@ export default function StepActionPanel({
           )}
         </div>
 
+        {refinement?.previous && <p style={{ fontSize: 12.5, color: "var(--td-text-secondary)", marginBottom: 14 }}>{refinement.previous}</p>}
+        {refinement?.concept_notes?.length > 0 && <details className="action-refinement__details"><summary>前置概念提醒</summary>{refinement.concept_notes.map((concept) => <p key={concept.name} style={{ fontSize: 12.5 }}><strong>{concept.name}</strong>（第 {concept.first_step?.replace("step_", "")} 课）：{concept.reminder}</p>)}</details>}
         {renderModeContent()}
 
         {/* Chat messages */}

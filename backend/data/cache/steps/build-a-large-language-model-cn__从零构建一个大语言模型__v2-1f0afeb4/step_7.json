@@ -1,0 +1,118 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "一段文字怎样提供许多次“预测下一个”的练习？",
+    "previous": "复用第5课的固定字符词表与第3课的批次形状；第6课的 BPE 是独立对照。",
+    "outcome": "能构造相差一个位置的输入/目标，并说明窗口长度与步幅的不同作用。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_021",
+        "title": "2.6 使用滑动窗口进行数据采样",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      },
+      {
+        "chunk_id": "chunk_022",
+        "title": "Listing 2.5 A dataset for batched inputs and targets",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      },
+      {
+        "chunk_id": "chunk_023",
+        "title": "Listing 2.6 A data loader to generate batches with input-with pairs",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "滑动窗口",
+        "explanation": "从连续词元序列中按固定长度和步幅截取训练片段。",
+        "analogy": "",
+        "first_step": "step_7"
+      },
+      {
+        "name": "上下文长度",
+        "explanation": "模型一次处理或保留的最多词元位置数。",
+        "analogy": "",
+        "first_step": "step_7"
+      },
+      {
+        "name": "步幅",
+        "explanation": "相邻窗口起点之间移动的词元数。",
+        "analogy": "",
+        "first_step": "step_7"
+      },
+      {
+        "name": "训练批次",
+        "explanation": "一次前向与更新中一起处理的若干训练样本。",
+        "analogy": "",
+        "first_step": "step_7"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "下一词元预测",
+        "from_step": "step_1",
+        "reminder": "给定已有词元序列，为下一个词元计算候选分数。"
+      },
+      {
+        "name": "词元编号",
+        "from_step": "step_5",
+        "reminder": "词汇表中标识一个词元的整数索引，本身不表示语义大小。"
+      },
+      {
+        "name": "形状",
+        "from_step": "step_3",
+        "reminder": "张量各个维度的长度；课程常用 B、T、D 表示批次、位置、特征数。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 7",
+      "file": "run.py",
+      "focus": "移动窗口时同时检查输入和目标的偏移"
+    },
+    "sessions": [
+      {
+        "title": "目标总在下一格",
+        "minutes": 15,
+        "explanation": "下一词元预测需要“已经看到的内容”和“紧接着的正确内容”。序列为 `[0,1,2,3,4]`，取前三个作为输入时，目标就是 `[1,2,3]`：每个位置都向后看一格。于是一个窗口同时提供多个训练位置。不要把输入直接复制为目标，否则训练的任务变成复述当前词元。完整窗口还需要额外一个词元来形成最后的目标，因此长度为3的窗口至少要读到4个连续词元。下面先打印两对窗口，逐列对照；数值只是教学编号，不对应本课运行出的真实语言预测。",
+        "code": "ids = list(range(7))\nlength = 3\nfor start in [0, 2]:\n    x = ids[start:start + length]\n    y = ids[start + 1:start + length + 1]\n    print('input:', x, 'target:', y)",
+        "expected": "打印 [0,1,2]→[1,2,3] 与 [2,3,4]→[3,4,5]。",
+        "check": {
+          "question": "输入 [2,3,4] 的正确目标是哪一个？",
+          "options": [
+            "[2,3,4]",
+            "[3,4,5]",
+            "[1,2,3]"
+          ],
+          "answer": 1,
+          "explanation": "每个输入位置都要预测下一个位置，因此目标整体偏移一个词元。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "窗口如何成为一批数据",
+        "minutes": 15,
+        "explanation": "窗口长度决定每条样本保留几个输入位置，步幅决定下一个窗口从哪里开始；二者是不同设置。长度相同而步幅变小，窗口通常更多、重叠更多，但单个窗口不会因此看到更远的文字。把多条等长窗口放在一起就得到训练批次，形状为 `[B,T]`。这次共同工程仍处理同一段小文本，你只观察输入和目标是否等长、是否错开一位。真实数据划分还要避免高度重叠的内容同时出现在训练集和验证集；第16课将沿这条边界检查泛化，而不是单凭训练数据的表现下结论。",
+        "code": "from run import run_lesson\nprint(run_lesson(7))",
+        "expected": "观察成对窗口与批次形状；确认目标与输入长度一致、内容错开一位。",
+        "check": {
+          "question": "在文本长度和窗口长度不变时，把步幅减小通常会怎样？",
+          "options": [
+            "增加窗口数量与重叠",
+            "自动增加单个窗口的上下文长度",
+            "把目标变成分类标签"
+          ],
+          "answer": 0,
+          "explanation": "步幅只控制起点移动距离；单个窗口长度仍由窗口长度设置决定。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "window",
+      "title": "移动窗口时同时检查输入和目标的偏移"
+    },
+    "reflection": "记录一个输入位置及其目标；用一句话解释它为什么不是同一位置的复制。",
+    "next_preview": "下一课保持窗口不变，把每个整数转成可以学习的特征。"
+  },
+  "aiCache": {}
+}

@@ -7,6 +7,8 @@ from typing import AsyncGenerator
 from services.llm_client import async_agent_chat, async_chat
 from prompts.content_orchestration import get_orchestration_prompt
 from prompts.learning_radar import get_learning_radar_prompt
+from services.curriculum import BOOK_ID, get_lesson
+from services.course_refinement import refined_lesson
 
 # ---------------------------------------------------------------------------
 # Recall priority mapping: step_type -> {layer: [content_types]}
@@ -515,6 +517,14 @@ async def generate_step_detail_stream(
 ) -> AsyncGenerator[dict, None]:
     """Async generator that yields SSE event dicts for step detail generation."""
     try:
+        if book_data.get("book_id") == BOOK_ID and step.get("content_version") == 3:
+            yield {"event": "result", "data": refined_lesson(step["step_id"])}
+            yield {"event": "done", "data": ""}
+            return
+        if book_data.get("book_id") == BOOK_ID and step.get("curriculum_version") == 2:
+            yield {"event": "result", "data": get_lesson(step["step_id"])}
+            yield {"event": "done", "data": ""}
+            return
         step_type = step.get("type", "concept")
         chunks = book_data.get("chunks", [])
         step_title = step.get("title", "")

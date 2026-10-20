@@ -1,12 +1,16 @@
 import json
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from typing import Literal
 from sse_starlette.sse import EventSourceResponse
 
 from routers.books import load_book
 from services.step_generator import generate_steps_stream
 from services.step_detail import generate_step_detail_stream, generate_radar_only
-from services.llm_client import chat
+from services.llm_client import async_chat
+from services.curriculum import BOOK_ID, build_tutor_context
+from prompts.continuous_learning import teaching_system_prompt
+from services.course_refinement import refined_tutor_context
 
 router = APIRouter()
 
@@ -23,7 +27,7 @@ class StepDetailRequest(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    role: str
+    role: Literal["user", "assistant"]
     content: str
 
 
@@ -31,7 +35,13 @@ class ChatRequest(BaseModel):
     question: str
     step_title: str = ""
     step_objective: str = ""
-    history: list[ChatMessage] = []
+    history: list[ChatMessage] = Field(default_factory=list)
+    book_id: str = ""
+    step_id: str = ""
+    session_id: str = ""
+    learning_state: dict = Field(default_factory=dict)
+    content_version: int = 0
+    action_index: int = 0
 
 
 class RegenerateRadarRequest(BaseModel):
@@ -80,24 +90,24 @@ async def api_chat(req: ChatRequest):
     if req.step_objective:
         context += f"步骤目标：{req.step_objective}\n"
 
-    system_prompt = (
-        "你是一个学习助手，帮助用户理解学习过程中遇到的知识点和概念。"
-        "默认面向零基础或跨专业学习者回答：先用生活化类比和白话解释核心思想，"
-        "再逐步引入专业术语、公式和代码。"
-        "遇到矩阵、张量、softmax、mask、Q/K/V、梯度等专业词，必须先用括号解释它的直观含义。"
-        "如果涉及代码，给出可运行的最小示例，并用中文注释说明关键行。"
-        "回答要准确、易懂，避免一上来堆公式。"
-        "用中文回答。"
-    )
+    system_prompt = teaching_system_prompt()
+    if req.book_id == BOOK_ID and req.step_id:
+        try:
+            if req.content_version == 3:
+                context = refined_tutor_context(req.book_id, req.step_id, req.action_index, req.learning_state)
+            else:
+                context = build_tutor_context(req.book_id, req.step_id, req.session_id, req.learning_state)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     if context:
         system_prompt += f"\n\n当前上下文：\n{context}"
 
     # Build messages: history + current question
-    messages = [{"role": m.role, "content": m.content} for m in req.history]
+    messages = [{"role": m.role, "content": m.content} for m in req.history[-10:]]
     messages.append({"role": "user", "content": req.question})
 
     try:
-        answer = chat(
+        answer = await async_chat(
             messages=messages,
             system_prompt=system_prompt,
         )
@@ -107,7 +117,7 @@ async def api_chat(req: ChatRequest):
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"AI 对话失败: {str(e)}")
+        raise HTTPException(status_code=503, detail="AI 暂时不可用，请检查后端模型配置后重试。课程正文、原书和实验仍可继续使用。") from e
 
 
 @router.post("/api/regenerate-radar")

@@ -117,7 +117,7 @@
       {
         "order": 5,
         "action": "运行梯度范数对比实验",
-        "detail": "初始化网络，使用一个简单输入和均方误差损失进行反向传播，记录各层梯度范数。绘制折线图显示有残差时梯度保持较大，无残差时梯度衰减到零。",
+        "detail": "初始化两份权重相同的示例网络，只切换use_shortcut，使用同一输入、目标与均方误差损失。分别清零梯度后反向传播，记录各层weight.grad.norm()并绘图。残差提供恒等梯度路径，但不保证任何初始化下的梯度都更大、无残差都衰减到零；报告本次测量结果。",
         "related_knowledge": [
           "k1"
         ]
@@ -430,23 +430,704 @@
           "why_needed": "验收标准要求统计一个 Transformer Block 的参数量，以评估模型规模；实现后可以通过 `sum(p.numel() for p in block.parameters() if p.requires_grad)` 快速完成。"
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "沿用第12课多头注意力和第13课LayerNorm/GELU，本课新增残差及Block组装。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_062",
+          "title": "Listing 4.6 The transformer block component of GPT",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_057",
+          "title": "Listing 4.3 An implementation of the GELU activation function",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_058",
+          "title": "Listing 4.4 A feed forward neural network module",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_059",
+          "title": "4.4 添加快捷连接",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_060",
+          "title": "Listing 4.5 A neural network to illustrate shortcut connections",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_055",
+          "title": "Listing 4.2 A layer normalization class",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_064",
+          "title": "Listing 4.7 The GPT model architecture implementation",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "LayerNorm",
+          "first_step": "step_13",
+          "reminder": "已实现，沿D归一化；这里只核对两个独立实例。"
+        },
+        {
+          "name": "多头注意力",
+          "first_step": "step_12",
+          "reminder": "已实现，这里保持(B,T,D)接口。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "导入所需库和模块",
+          "concise": "本课把第12课的多头注意力与第13课的归一化、激活函数连成一个可堆叠的块。先从已有模块导入类，核对构造参数和属性名，不必再次复制实现。后续所有子层都接收(B,T,D)，因此先确定同一个emb_dim与可整除它的n_heads。",
+          "expected": "导入成功，各组件使用同一配置字典。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_062",
+              "title": "Listing 4.6 The transformer block component of GPT",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "已有组件怎样接入一个Block？",
+            "nodes": [
+              {
+                "label": "组件模块",
+                "detail": "导入注意力、LayerNorm、GELU与FFN"
+              },
+              {
+                "label": "统一宽度D",
+                "detail": "例如D=768，12个头各64维"
+              },
+              {
+                "label": "Block接口",
+                "detail": "各子层都接收并返回(B,T,768)"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "构造子模块"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "约束输入输出"
+              }
+            ],
+            "takeaway": "导入复用的是类定义；相同的D让已验证组件能通过残差相加。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "定义GELU激活函数类",
+          "concise": "直接复用上课的GELU。这里保留原函数供查阅，只需确认它逐元素计算、不改变形状、没有可训练参数。原代码中的torch.tensor默认在CPU创建，并不会自动随输入移到GPU；常数也可写成Python标量(2 / torch.pi) ** 0.5。",
+          "expected": "输入与输出形状一致，GELU参数数量为0。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_057",
+              "title": "Listing 4.3 An implementation of the GELU activation function",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "GELU改变数值，保留坐标",
+            "nodes": [
+              {
+                "label": "输入x",
+                "detail": "示例：[−1,0,1]"
+              },
+              {
+                "label": "逐元素GELU",
+                "detail": "tanh近似，不跨token求和"
+              },
+              {
+                "label": "输出",
+                "detail": "约[−0.159,0,0.841]，仍为3个数"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "每个数单独计算"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "形状不变"
+              }
+            ],
+            "takeaway": "GELU让负值平滑衰减；它没有可训练参数，常数应与输入兼容。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "实现FeedForward网络",
+          "concise": "FeedForward只变换最后一个维度：D→4D→D，中间插入GELU；不同位置共享同一组线性层参数。它不会自行混合token位置。最后压回D让输出能够与原输入相加，本节直接沿用已验证的FFN。",
+          "expected": "例如(2,6,768)经过FFN仍为(2,6,768)。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_058",
+              "title": "Listing 4.4 A feed forward neural network module",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "FFN为什么先扩宽再压回？",
+            "nodes": [
+              {
+                "label": "位置向量",
+                "detail": "示例D=4；每个token各有4维"
+              },
+              {
+                "label": "扩展与激活",
+                "detail": "Linear：4→16，再逐元素GELU"
+              },
+              {
+                "label": "恢复原宽度",
+                "detail": "Linear：16→4，可与原向量相加"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "共享第一组权重"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "共享第二组权重"
+              }
+            ],
+            "takeaway": "FFN只改最后一轴：所有位置共用权重，但本层不交换位置间的信息。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "编写残差连接演示网络（无Transformer）",
+          "concise": "先把残差单独放进示例网络观察：同形状时令下一层输入为x+F(x)。反向传播多出恒等路径，其局部导数为I+∂F/∂x。只切换use_shortcut，保持两组权重、输入和损失一致，才能把差异归因于残差。",
+          "expected": "两组网络层尺寸一致，只存在残差开关差异。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_059",
+              "title": "4.4 添加快捷连接",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            },
+            {
+              "chunk_id": "chunk_060",
+              "title": "Listing 4.5 A neural network to illustrate shortcut connections",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "残差给梯度多加了哪条路？",
+            "nodes": [
+              {
+                "label": "同一输入x",
+                "detail": "示例x=2，F(x)=3x"
+              },
+              {
+                "label": "子层F(x)",
+                "detail": "输出6；对x的导数为3"
+              },
+              {
+                "label": "相加y",
+                "detail": "x+F(x)=8；对x的导数为1+3=4"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "经过可学习分支"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "贡献导数3"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "恒等路径贡献1"
+              }
+            ],
+            "takeaway": "残差把恒等路径与子层路径相加；这个例子说明额外梯度来源，不保证所有梯度都变大。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "运行梯度范数对比实验",
+          "concise": "对同一输入和目标分别清空梯度、前向、求损失并backward，再按相同层名记录weight.grad.norm()。绘图时横轴写清由浅到深。残差提供额外梯度路径，但梯度不会必然更大、恒定或永不消失，应报告本次测量值。",
+          "expected": "得到有/无残差的逐层梯度曲线和同一实验配置。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_060",
+              "title": "Listing 4.5 A neural network to illustrate shortcut connections",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "detail_override": "初始化两份权重相同的示例网络，只切换use_shortcut，使用同一输入、目标与均方误差损失。分别清零梯度后反向传播，记录各层weight.grad.norm()并绘图。残差提供恒等梯度路径，但不保证任何初始化下的梯度都更大、无残差都衰减到零；报告本次测量结果。",
+          "illustration": {
+            "title": "梯度对比如何只改变残差？",
+            "nodes": [
+              {
+                "label": "共同起点",
+                "detail": "复制同一份权重、输入与目标"
+              },
+              {
+                "label": "关闭残差",
+                "detail": "zero_grad→同一损失→backward"
+              },
+              {
+                "label": "开启残差",
+                "detail": "zero_grad→同一损失→backward"
+              },
+              {
+                "label": "逐层配对",
+                "detail": "按同一层名比较weight.grad的L2范数"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "唯一开关=False"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "唯一开关=True"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "无残差测量值"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "有残差测量值"
+              }
+            ],
+            "takeaway": "横轴使用由浅到深的层名；必须测量实际范数，不能预画“残差一定更好”的曲线。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "确保LayerNorm可用",
+          "concise": "复用第13课的LayerNorm：只沿最后的D维归一化，方差用unbiased=False，scale与shift各有D个参数。Block里需要两个独立实例，分别服务于注意力和FFN，不能误把同一个实例复用成共享参数。",
+          "expected": "norm1与norm2形状相同，参数对象不同。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_055",
+              "title": "Listing 4.2 A layer normalization class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "两个LayerNorm为何要独立？",
+            "nodes": [
+              {
+                "label": "norm1参数",
+                "detail": "scale₁、shift₁各有D个数"
+              },
+              {
+                "label": "注意力分支",
+                "detail": "只沿当前token的D维归一化"
+              },
+              {
+                "label": "norm2参数",
+                "detail": "scale₂、shift₂独立于第一组"
+              },
+              {
+                "label": "FFN分支",
+                "detail": "归一化注意力残差之后的表示"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "控制第一次归一化"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "残差结果传入"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "控制第二次归一化"
+              }
+            ],
+            "takeaway": "两个LayerNorm处理不同阶段的表示；独立实例让两组缩放与偏移能分别学习。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "构建TransformerBlock类骨架",
+          "concise": "在构造函数中注册att、ff、norm1、norm2和drop_shortcut。这里只接线，不再展开Q/K/V推导。注意力的d_in、d_out均设为emb_dim，FFN也返回emb_dim；这样两条残差分支不需要额外投影。",
+          "expected": "打印block可看到五个部件，注意力输出宽度为D。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_062",
+              "title": "Listing 4.6 The transformer block component of GPT",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "构造函数注册什么？",
+            "nodes": [
+              {
+                "label": "cfg配置",
+                "detail": "D、头数、上下文长度、dropout概率"
+              },
+              {
+                "label": "有参数的子模块",
+                "detail": "att、ff、norm1、norm2注册进Block"
+              },
+              {
+                "label": "无参数的Dropout",
+                "detail": "drop_shortcut只保存概率与模式"
+              },
+              {
+                "label": "参数遍历",
+                "detail": "block.parameters()找到已注册参数"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "决定层尺寸"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "设定丢弃概率"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "递归收集参数"
+              }
+            ],
+            "takeaway": "把子层存为模块属性，优化器和state_dict才能找到它们；Dropout没有权重可统计。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "实现TransformerBlock的forward方法（Pre-LN）",
+          "concise": "Pre-LN按两次“保存当前输入→归一化→子层→dropout→加回输入”执行。第二次shortcut必须来自注意力残差相加后的结果，而不是整个Block最初的输入。Dropout作用于子层输出，原shortcut不经过它；shortcut=x保存引用即可，当前代码没有原地改写x。",
+          "expected": "两次加法两侧均为(B,T,D)，顺序与Listing 4.6一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_062",
+              "title": "Listing 4.6 The transformer block component of GPT",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "check": {
+            "question": "第二次残差相加应该加回哪一个张量？",
+            "options": [
+              "整个Block最初的输入",
+              "注意力子层残差相加后的结果",
+              "norm2标准化后的结果"
+            ],
+            "answer": 1,
+            "explanation": "FFN子层的shortcut是进入该子层之前的当前状态；误加最初输入会改变Block结构。"
+          },
+          "visualization": {
+            "type": "pipeline",
+            "title": "Transformer Block：两条残差与形状保持"
+          },
+          "workbench": {
+            "command": "python original_course.py 14",
+            "file": "course.py",
+            "focus": "补充实验：检查Transformer Block的Pre-LN残差与形状；完整类仍按本课原代码实现。"
+          },
+          "illustration": {
+            "title": "第二条残差从哪里出发？",
+            "nodes": [
+              {
+                "label": "输入x",
+                "detail": "保留x作为第一条shortcut"
+              },
+              {
+                "label": "注意力残差z",
+                "detail": "z=x+drop(att(norm1(x)))"
+              },
+              {
+                "label": "FFN分支f",
+                "detail": "f=drop(ff(norm2(z)))"
+              },
+              {
+                "label": "Block输出y",
+                "detail": "y=z+f，第二次加回的是z"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "第一条恒等路径"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "以新表示为输入"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "加入FFN变化"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "第二条恒等路径"
+              }
+            ],
+            "takeaway": "Pre-LN在每个子层前归一化；第二条shortcut必须包含第一条分支已经产生的变化。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "测试形状保持不变",
+          "concise": "用原设定(2,6,768)检查Block的形状契约，再把T改小复测，确认因果mask按当前长度切片。形状不变只证明可以堆叠，并不证明注意力数值、因果性或学习能力正确；这些仍依赖前课的局部检查。",
+          "expected": "out.shape==x.shape，对两个序列长度均成立。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_062",
+              "title": "Listing 4.6 The transformer block component of GPT",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "保形检查能证明什么？",
+            "nodes": [
+              {
+                "label": "测试输入",
+                "detail": "x的形状为(2,6,768)"
+              },
+              {
+                "label": "Block前向",
+                "detail": "注意力与FFN都把宽度恢复为768"
+              },
+              {
+                "label": "输出与短序列",
+                "detail": "y=(2,6,768)；T改为3也应保形"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "B=2、T=6"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "mask取当前T×T"
+              }
+            ],
+            "takeaway": "保形说明Block可以逐层堆叠；因果性和数值正确还需要对应的局部检查。"
+          }
+        },
+        {
+          "order": 10,
+          "action": "统计TransformerBlock参数量",
+          "concise": "分别数att、ff、norm1、norm2的numel，再与整个Block合计核对。FFN主要权重约8D²，注意力四个投影约4D²；偏置、归一化会增加小项。Dropout没有参数，不能把激活张量大小当成参数量。",
+          "expected": "子模块参数量之和等于block总量。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_064",
+              "title": "Listing 4.7 The GPT model architecture implementation",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "参数数量来自矩阵，不来自批次",
+            "nodes": [
+              {
+                "label": "注意力矩阵",
+                "detail": "Q/K/V/O各约D×D，共4D²"
+              },
+              {
+                "label": "FFN矩阵",
+                "detail": "D×4D与4D×D，共8D²"
+              },
+              {
+                "label": "归一化与偏置",
+                "detail": "两组LayerNorm共4D，偏置另计"
+              },
+              {
+                "label": "Block总数",
+                "detail": "对各Parameter的numel求和"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 3,
+                "label": "贡献投影权重"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "贡献扩展权重"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "补上小项"
+              }
+            ],
+            "takeaway": "B与T改变激活数量，却不改变这些矩阵的参数数量；Dropout贡献0个参数。"
+          }
+        },
+        {
+          "order": 11,
+          "action": "验证梯度流（可选）",
+          "concise": "在一个新前向结果上计算标量损失并反传，检查参与计算的参数是否有有限梯度。grad=None表示未连到此次损失，grad为零则仍可能在图内，受输入或局部导数影响，不能直接判定“断梯度”。每轮前先zero_grad，避免累计混淆。",
+          "expected": "能区分None、零值和非有限梯度，并记录具体层名。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_060",
+              "title": "Listing 4.5 A neural network to illustrate shortcut connections",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            },
+            {
+              "chunk_id": "chunk_062",
+              "title": "Listing 4.6 The transformer block component of GPT",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "check": {
+            "question": "某参数grad是全零张量，能直接断定它脱离了计算图吗？",
+            "options": [
+              "能，只有断图才产生0",
+              "不能，局部导数或本次输入也可能给出0",
+              "能，LayerNorm一定使梯度非零"
+            ],
+            "answer": 1,
+            "explanation": "grad=None与grad为零不同；检查计算路径、输入和损失后再判断。"
+          },
+          "visualization": {
+            "type": "pipeline",
+            "title": "自动微分：区分零梯度与无梯度"
+          },
+          "illustration": {
+            "title": "None梯度与零梯度有何不同？",
+            "nodes": [
+              {
+                "label": "新计算图",
+                "detail": "先清梯度，再由Block输出构造标量loss"
+              },
+              {
+                "label": "反向传播",
+                "detail": "loss.backward()沿使用过的路径回传"
+              },
+              {
+                "label": "参数检查",
+                "detail": "grad=None：未接上；grad=0：可能仍在图内"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "从标量开始求导"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "查看有限性与数值"
+              }
+            ],
+            "takeaway": "零值与缺失是两种状态；先排除旧梯度累计，再定位本次损失真正使用了哪些参数。"
+          }
+        },
+        {
+          "order": 12,
+          "action": "将TransformerBlock保存为模块",
+          "concise": "将验证过的Block类放进transformer_block.py，导入第12–13课已有组件。示例运行放在__main__保护下，使第15课导入模块时不会自动跑梯度实验。后续GPT只需实例化多个这个类，形成一条持续使用的实现链。",
+          "expected": "新脚本可导入TransformerBlock并完成一次前向。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_062",
+              "title": "Listing 4.6 The transformer block component of GPT",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "导入模块为何不应启动实验？",
+            "nodes": [
+              {
+                "label": "模块文件",
+                "detail": "transformer_block.py保存Block类"
+              },
+              {
+                "label": "导入者",
+                "detail": "gpt_model.py导入类并创建实例"
+              },
+              {
+                "label": "演示代码",
+                "detail": "仅在__main__下运行形状与梯度实验"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "提供类定义"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "直接运行文件才执行"
+              }
+            ],
+            "takeaway": "模块导入只提供可复用定义；实验放在入口保护内，后续课程不会导入即训练。"
+          }
+        }
+      ],
+      "practice_support": {
+        "0": {
+          "solution": "参考过程：按Listing 4.5实现同形状线性层+GELU网络，创建有/无shortcut的两份实例并用load_state_dict复制相同初始权重。固定同一输入、回归目标和MSE，分别zero_grad→forward→backward，按层名收集weight.grad.norm().item()。用matplotlib将两组范数按浅层到深层绘制在同一图，可加对数纵轴观察小值。交付网络代码、种子、逐层数值和图；残差通常改善梯度传播，但不要把一次数值趋势写成所有初始化均成立的定理。工作台只补充Block机制，不能代替这张逐层梯度图。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "mode": "autopilot",
     "autopilot": {
-      "0": "好，我们就从“搭积木”开始，一边画图一边讲解，一步一步把 Transformer Block 搭出来，再用一个极小的数字例子跑通整个过程。\n\n---\n\n## 1. 生活化类比：装修一间屋子\n\n假设你要装修一间多功能房间，希望它既能开远程会议（理解别人说的话），又能安静写方案（内部处理思考）。而且装修有个原则：**不能把房间原有的承重墙拆掉，只能在原有结构上增加功能**——这样万一新装修的部分出了问题，房间也不会塌。\n\n我们的装修流程分两步：\n\n1. **沟通区翻修（注意力层）**：  \n   放一面“智能白板”，它可以看到房间的各个角落（整个序列），把最重要的信息高亮显示，让你开会时能快速抓住重点。但为了安全，翻修时先给房间铺一层保护膜（LayerNorm），让新旧材料更容易贴合；然后把智能白板的输出和原本房间的样子叠加（残差连接），避免信息丢失。\n\n2. **静心工作区翻修（前馈网络）**：  \n   再放一张“超级办公桌”（两层全连接），可以把信息深度加工。同样先铺保护膜，再把办公桌的输出和房间当前样子叠加，让房间保留原有特征的同时获得新功能。\n\n最后，这个房间既可以高效交互，又能深度思考，还非常稳固。这就是一个 **Transformer Block**。\n\n---\n\n## 2. 这一步到底要做什么？\n\n我们要把已经做好的几个“零件”像乐高一样拼成一个完整的 Transformer Block。这些零件是：\n\n- **多头注意力（Multi‑Head Attention）**：负责让序列中的每个位置（词）看到其他位置，并提取重要关系。\n- **前馈网络（FeedForward）**：一个简单的两层全连接网络，中间夹一个激活函数，用来对每个位置的信息做进一步非线性变换。\n- **层归一化（LayerNorm）**：用于稳定数值，让每一层的输入分布保持在合理范围，方便训练。\n- **残差连接（Residual Connection）**：就是把输入直接“抄近道”加到输出上，公式为 `输出 = 输入 + 这一层计算的结果`。\n\n具体组装成 **Pre‑LN**（层归一化在前）结构，流程如下：\n\n```\n输入 x\n   │\n   ├─→ LayerNorm ─→ MultiHeadAttention ─→ 输出\n   │                                              │\n   └───────────────────── 相加 (残差) ────────────┘ → y\n   │\n   ├─→ LayerNorm ─→ FeedForward ─→ 输出\n   │                                        │\n   └────────────── 相加 (残差) ────────────┘ → 最终输出\n```\n\n> 注意：现在主流的 GPT 模型用的就是这种“先归一化再计算再加残差”的顺序，也叫 Pre‑LN Transformer。\n\n---\n\n## 3. 类比一一对应专业术语\n\n| 生活化类比                         | 专业术语 / 含义                                                                 |\n|----------------------------------|-------------------------------------------------------------------------------|\n| 房间的保护膜                     | **LayerNorm（层归一化）**：让输入数据的分布更平稳，避免数值爆炸或消失。               |\n| 智能白板（开会用）               | **多头注意力（Multi‑Head Attention）**：用多组“观察角度”（头）计算输入序列中各个位置之间的关系。 |\n| 超级办公桌（深度加工）           | **前馈网络（FeedForward）**：每个位置独立地经过两层全连接层和一个激活函数，赋予模型更强的表达能力。 |\n| 装修不拆承重墙，新旧结构叠加     | **残差连接（Residual Connection）**：`输出 = 输入 + 子层的计算结果`，保护原始信息流通。 |\n| 整个多功能房间                   | **Transformer Block**：多头注意力 + 前馈网络，两边都配上 LayerNorm 和残差连接。    |\n\n---\n\n## 4. 小数字例子：走一遍完整 Block\n\n我们用一个极其简化的数据：假设输入只有 **一个句子，2 个 token**，每个 token 用一个 **3 维向量**表示（词嵌入维度 `d_model=3`）。  \n我们还会定义超级简单的注意力和前馈网络，只为演算方便，真实模型当然更复杂。\n\n### 4.1 初始化数据\n\n假设输入 `x` 是一个形状为 `(1, 2, 3)` 的张量（batch=1，2个 token，维度3）：\n\n```\nx[0] = [1.0, 0.0, 1.0]   # 第1个token\nx[1] = [0.0, 1.0, 1.0]   # 第2个token\n```\n\n### 4.2 第一段：注意力子层\n\n**Step 1: LayerNorm 先归一化**  \nLayerNorm 会计算每个 token 自己的均值和方差，然后做平移缩放。为了简单，我们假设这个 LayerNorm 是“恒等变换”（即什么都不变），输出还是 `[1,0,1]` 和 `[0,1,1]`。真实情况下当然会变，这里只是为了演示残差叠加。\n\n**Step 2: 简化版“注意力”**  \n我们故意让注意力输出变成一个简单的变换：对每个 token，把它的向量元素取反再加 1。比如：\n\n- token1: `[1,0,1]` → `[-0.0, 1.0, -0.0]`  （因为 1‑1=0, 0‑? 我们直接设计为 [0.0, 1.0, 0.0]）\n  我们干脆设定注意力层就输出：对 token1 返回 `[0.0, 1.0, 0.0]`，token2 返回 `[1.0, 0.0, 0.0]`。（随便编的，只体现加法）\n\n**Step 3: 残差连接**  \n将注意力输出与原始输入 `x` 直接相加：\n\n- token1 新值: `[1,0,1] + [0,1,0] = [1,1,1]`\n- token2 新值: `[0,1,1] + [1,0,0] = [1,1,1]`\n\n现在中间结果 `y1` 为：\n```\ny1[0] = [1, 1, 1]\ny1[1] = [1, 1, 1]\n```\n\n### 4.3 第二段：前馈网络子层\n\n**Step 1: 第二个 LayerNorm（恒等变换）**  \n输入 `y1` 经过 LayerNorm 仍为 `[1,1,1]` 和 `[1,1,1]`。\n\n**Step 2: 简化版前馈网络**  \n让前馈网络做：每个元素平方。所以：\n\n- token1: `[1,1,1]` → `[1,1,1]` （1²=1）\n- token2: 同样 `[1,1,1]`\n\n**Step 3: 残差连接**  \n将前馈输出与子层输入（即 `y1`）相加：\n\n- token1: `[1,1,1] + [1,1,1] = [2,2,2]`\n- token2: `[2,2,2]`\n\n最终输出 `[2,2,2]` 和 `[2,2,2]`。可以看到，残差连接让我们既保留了原始信息，又加入了注意力与前馈网络的变换结果。\n\n---\n\n## 5. 可运行代码\n\n下面给出一个可以直接运行的 Python 示例，我们会在代码中简单实现所需零件（如果你已有 `previous_chapters` 提供，只需注释掉相关类定义即可）。代码末尾用随机输入演示整个 Block 的前向传播。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\n# ---------- 零件1: LayerNorm ----------\nclass LayerNorm(nn.Module):\n    def __init__(self, emb_dim):\n        super().__init__()\n        self.eps = 1e-5\n        self.scale = nn.Parameter(torch.ones(emb_dim))   # 可学习的缩放系数\n        self.shift = nn.Parameter(torch.zeros(emb_dim))  # 可学习的平移系数\n\n    def forward(self, x):\n        # x shape: (batch_size, seq_len, emb_dim)\n        mean = x.mean(dim=-1, keepdim=True)\n        var = x.var(dim=-1, keepdim=True, unbiased=False)\n        norm_x = (x - mean) / torch.sqrt(var + self.eps)\n        return self.scale * norm_x + self.shift\n\n# ---------- 零件2: GELU 激活函数 ----------\nclass GELU(nn.Module):\n    def forward(self, x):\n        # 近似 GELU 实现\n        return 0.5 * x * (1 + torch.tanh(\n            torch.sqrt(torch.tensor(2.0 / torch.pi)) * (x + 0.044715 * x**3)\n        ))\n\n# ---------- 零件3: 前馈网络 ----------\nclass FeedForward(nn.Module):\n    def __init__(self, emb_dim, expand_dim=4):\n        super().__init__()\n        self.fc1 = nn.Linear(emb_dim, expand_dim * emb_dim)   # 扩展维度\n        self.fc2 = nn.Linear(expand_dim * emb_dim, emb_dim)   # 投射回原维度\n        self.gelu = GELU()\n\n    def forward(self, x):\n        # x: (batch, seq_len, emb_dim)\n        return self.fc2(self.gelu(self.fc1(x)))\n\n# ---------- 零件4: 多头注意力 ----------\nclass MultiHeadAttention(nn.Module):\n    def __init__(self, emb_dim, num_heads, dropout=0.0):\n        super().__init__()\n        assert emb_dim % num_heads == 0, \"emb_dim 必须能被 num_heads 整除\"\n        self.emb_dim = emb_dim\n        self.num_heads = num_heads\n        self.head_dim = emb_dim // num_heads\n        self.W_query = nn.Linear(emb_dim, emb_dim)\n        self.W_key   = nn.Linear(emb_dim, emb_dim)\n        self.W_value = nn.Linear(emb_dim, emb_dim)\n        self.out_proj = nn.Linear(emb_dim, emb_dim)\n        self.dropout = nn.Dropout(dropout)\n        # 用于存储注意力权重（可视化用）\n        self.attn_weights = None\n\n    def forward(self, x):\n        batch_size, seq_len, _ = x.shape\n        # 1. 生成 Q, K, V (各头合并在一起计算)\n        Q = self.W_query(x)   # (batch, seq_len, emb_dim)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        # 2. 拆分成多头: 将 emb_dim 划分为 num_heads * head_dim\n        Q = Q.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.num_heads, self.head_dim).transpose(1, 2)\n        # Q, K, V shape: (batch, num_heads, seq_len, head_dim)\n        # 3. 计算注意力分数\n        attn_scores = torch.matmul(Q, K.transpose(-2, -1)) / (self.head_dim ** 0.5)\n        self.attn_weights = torch.softmax(attn_scores, dim=-1)\n        self.attn_weights = self.dropout(self.attn_weights)\n        # 4. 加权求和\n        context = torch.matmul(self.attn_weights, V)  # (batch, num_heads, seq_len, head_dim)\n        # 5. 拼接所有头并线性投影\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, self.emb_dim)\n        return self.out_proj(context)\n\n# ---------- 核心组装：TransformerBlock ----------\nclass TransformerBlock(nn.Module):\n    def __init__(self, emb_dim, num_heads, ff_expand=4, dropout=0.0):\n        super().__init__()\n        # 第一个子层：注意力\n        self.ln1 = LayerNorm(emb_dim)\n        self.attn = MultiHeadAttention(emb_dim, num_heads, dropout)\n        # 第二个子层：前馈网络\n        self.ln2 = LayerNorm(emb_dim)\n        self.ffn = FeedForward(emb_dim, ff_expand)\n\n    def forward(self, x):\n        # --- 注意力子层 + 残差连接 ---\n        # 先归一化，再计算注意力，然后加上原始输入\n        x = x + self.attn(self.ln1(x))   # 残差连接\n        # --- 前馈子层 + 残差连接 ---\n        x = x + self.ffn(self.ln2(x))\n        return x\n\n# ---------- 测试（用随机数据跑一遍） ----------\nif __name__ == \"__main__\":\n    emb_dim = 6      # 词向量维度\n    num_heads = 2    # 注意力头数\n    block = TransformerBlock(emb_dim, num_heads)\n\n    # 构造一个假输入： batch=1, seq_len=3, emb_dim=6\n    dummy_input = torch.randn(1, 3, emb_dim)\n    print(\"输入形状:\", dummy_input.shape)\n    output = block(dummy_input)\n    print(\"输出形状:\", output.shape)\n    print(\"输入前两个token值:\\n\", dummy_input[0, :2, :])\n    print(\"输出前两个token值:\\n\", output[0, :2, :])\n    # 残差连接的效果：输出 = 输入 + 注意力输出 + 前馈输出，因此输入信息得以保留\n```\n\n**代码说明（按行解释）：**\n\n- `LayerNorm`：计算每个 token 的均值和方差，归一化后再用可学习的 scale 和 shift 调整。\n- `GELU`：一种光滑的激活函数，类似 ReLU 但更平滑。\n- `FeedForward`：两层全连接，中间用 GELU 激活，先扩维再缩回原维度。\n- `MultiHeadAttention`：把输入投影到 Q/K/V，拆成多个头，计算缩放点积注意力，最后拼接投影。\n- `TransformerBlock.forward`：  \n  1. `x + self.attn(self.ln1(x))`：先 LayerNorm，再多头注意力，然后与原始 `x` 相加（残差）。  \n  2. `x + self.ffn(self.ln2(x))`：同理，前馈网络也在残差包围中。  \n  这样信息可以“绕开”子层直接流动，保证即使注意力或前馈网络输出为零，原始信息也不会丢失。\n- 测试代码用随机输入跑通整个块，验证形状不变（输入和输出形状相同），说明块组装成功。\n\n运行这个代码，你会看到输入输出的形状都是 `(1, 3, 6)`，并且输出张量包含着输入信息与变换后信息的叠加。这就是一个完整的 Transformer Block！\n\n---\n\n至此，你已经学会了如何把多头注意力、前馈网络、LayerNorm 和残差连接组合成一个稳定的“积木块”。多个这样的块首尾相连，就构成了 GPT、BERT 等著名模型的基础架构。祝贺你迈出了关键一步！",
-      "1": "我们来掰开揉碎，把“定义 GELU 激活函数类”这一步讲透。\n\n---\n\n### 1. 生活化类比：滤网粗细可变的“智能筛子”\n\n想象你在厨房里过滤一锅汤。传统的漏勺只有两种状态：要么让汤汁和细渣都过去（全开），要么完全堵住（全关）。这就是 ReLU 激活函数——大于零的全通过，小于零的全挡住。\n\n但 GELU（Gaussian Error Linear Unit）更像一个**带弹性的智能筛子**。它不是一刀切地说“通过”或“不通过”，而是**根据汤渣的大小概率性地让它通过一部分**。渣子越大，通过的概率越高；渣子越小，被拦住的概率越大。这样做的好处是：过滤出来的汤汁更顺滑、更细腻，不会因为一刀切而损失一些本来可以提鲜的细小颗粒（信息）。\n\n在神经网络里，这个滤网就是激活函数，输入的“汤”是一个向量（一组数字），GELU 给每个数字分配一个**平滑的通过概率**，而不是非 0 即 1 的开关。\n\n### 2. 这一步到底要做什么？\n\n我们需要写出一个 Python 类 `GELU`，它继承自 `nn.Module`（PyTorch 里所有神经网络模块的爸爸）。这个类的作用是：接收一个张量（可以想象成多维数组，里面装满了数字），对里面的每个数字都套用 GELU 公式，把结果输出来。\n\n公式看着复杂，我们先不急着看。简单说，GELU 会做三件事：\n- 对输入数字做一些乘方、乘常数等运算；\n- 把结果塞进一个叫 `tanh`（双曲正切）的函数，得到一个在 -1 到 1 之间的光滑值；\n- 用这个光滑值和原始输入相乘，得到最终输出。\n\n`tanh` 你已经学过，就是那个能把任何实数压缩到 (-1,1) 的 S 形曲线。它在这里的作用就是**提供光滑的概率决策门**。\n\n### 3. 把类比和专业术语对应起来\n\n| 生活化概念 | 专业术语 | 解释 |\n|------------|----------|------|\n| 锅里的汤 | 输入张量 **x** | 一锅要过滤的数字，可能来自上一层网络的输出 |\n| 智能筛子的网眼大小 | GELU 函数 | 不是简单地截断，而是用光滑函数来决定每个数字应该保留多少 |\n| 筛子判断“渣子大小”的过程 | `tanh( … 复杂计算 … )` | 根据输入 x 的值算出一个在 -1~1 之间的系数，代表“通过概率”的调整量 |\n| 汤汁最后流出来的量 | 输出 `0.5 * x * (1 + tanh(…))` | 这就是 GELU 的数学形式，给每个 x 轻轻缩放一下 |\n\n注意，GELU 里没有“手动设置概率”，这些概率完全由公式自动产生，而且处处可导，训练时梯度（参数调整的方向指示）能平滑传递，不会像 ReLU 在 0 点卡住。\n\n### 4. 数字小例子，一步一步算\n\n我们用代码里的公式，算一个很小的数字，看看它怎么变化。\n\n**公式**：\n```\nGELU(x) ≈ 0.5 * x * (1 + tanh( sqrt(2/π) * (x + 0.044715 * x^3) ))\n```\n其中 `π ≈ 3.1415926`，`sqrt(2/π) ≈ sqrt(0.6366) ≈ 0.7979`。\n\n#### 例子 1：x = 2\n\n1. 计算立方：`x³ = 8`\n2. 计算 `0.044715 * 8 = 0.35772`\n3. 计算 `x + 上面结果 = 2 + 0.35772 = 2.35772`\n4. 乘以 `sqrt(2/π)`：`0.7979 * 2.35772 ≈ 1.881`\n5. 计算 `tanh(1.881)`，`tanh(1.881) ≈ 0.955`（用计算器或 Python）\n6. 计算 `1 + 0.955 = 1.955`\n7. 计算 `0.5 * 2 * 1.955 = 1.955`\n\n输出约等于 **1.955**。对比 ReLU，ReLU(2) = 2。GELU 轻微压低了一点。\n\n#### 例子 2：x = -1\n\n1. `(-1)³ = -1`\n2. `0.044715 * (-1) = -0.044715`\n3. `-1 + (-0.044715) = -1.044715`\n4. 乘以 0.7979：`-0.8333`\n5. `tanh(-0.8333) ≈ -0.682`（tanh 是奇函数）\n6. `1 + (-0.682) = 0.318`\n7. `0.5 * (-1) * 0.318 = -0.159`\n\n输出约等于 **-0.159**。ReLU 会把 -1 变成 0，直接扔掉所有负值，而 GELU 让它保留了一点点微弱的负值信号。这就像筛子没有完全堵死，细渣子还能漏过去一点点。\n\n#### 例子 3：x = 0\n\n1. `0³ = 0`\n2. `0.044715 * 0 = 0`\n3. `0 + 0 = 0`\n4. 乘以 0.7979 还是 0\n5. `tanh(0) = 0`\n6. `1 + 0 = 1`\n7. `0.5 * 0 * 1 = 0`\n\n输出是 **0**，这一点和 ReLU 一样。\n\n可以看到，GELU 更平滑，过渡带更柔顺。\n\n### 5. 可运行代码与逐行注释\n\n下面代码可以直接运行，我把它保存为一个 Python 文件，或者直接在 Jupyter Notebook 里跑。它定义了 GELU 类，并测试了几个上面的例子。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 定义 GELU 激活函数类，继承 nn.Module\nclass GELU(nn.Module):\n    def __init__(self):\n        # 调用父类 nn.Module 的构造方法，这是固定写法\n        super().__init__()\n        # 这儿不需要定义任何参数，GELU 没有需要学习的参数\n\n    def forward(self, x):\n        \"\"\"\n        前向传播：输入 x 是一个张量（任意形状的浮点数数组），\n        我们要对 x 中的每一个元素施加 GELU 函数，输出同样形状的张量。\n        \"\"\"\n        # torch.tensor(2.0 / torch.pi) 先计算 2/π，pi 是 torch 自带的 π 近似值\n        # torch.sqrt(...) 开平方根，得到 sqrt(2/π)\n        # 这个值是个标量（单个数字），但我们用它跟 x 做运算时，PyTorch 会自动广播\n        coeff = torch.sqrt(torch.tensor(2.0 / torch.pi))  # ≈0.7979\n\n        # 先算括号里面那部分：x + 0.044715 * x^3\n        inner = x + 0.044715 * torch.pow(x, 3)\n\n        # coeff * inner 相当于 sqrt(2/π) 乘上刚才的结果\n        tanh_input = coeff * inner\n\n        # torch.tanh 是双曲正切函数，输出在 (-1, 1) 之间的平滑值\n        gate = torch.tanh(tanh_input)\n\n        # 最终的 GELU 输出\n        output = 0.5 * x * (1.0 + gate)\n        return output\n\n\n# ---------- 测试 ----------\nif __name__ == \"__main__\":\n    # 创建一个 GELU 实例\n    gelu = GELU()\n\n    # 测试几个数字\n    test_values = torch.tensor([-1.0, 0.0, 2.0])\n    results = gelu(test_values)\n\n    print(\"输入值: \", test_values)\n    print(\"GELU输出:\", results)\n    # 预期输出大概是 [-0.1588, 0.0000, 1.9551]\n```\n\n#### 代码中的关键细节说明\n\n- `torch.pow(x, 3)`：计算 x 的三次方，对负数也会正确处理（比如 (-1)^3 = -1）。\n- `torch.tensor(2.0 / torch.pi)`：这里把 `2/π` 计算出来，再开方。虽然可以直接写 `(2/3.1415926)**0.5`，但用 `torch.tensor` 可以保证它留在 GPU 或自动求导的计算图里（尽管它不需要梯度）。\n- 整个 `forward` 函数里没有用到任何 Python 的 `if` 或循环，全是张量运算（向量化），所以非常快。\n- GELU 没有可训练参数，所以 `__init__` 里空空如也。\n\n### 为什么 Transformer 里要用 GELU 而不是 ReLU？\n\n简单补充一句（不展开，但你可能会好奇）：GELU 结合了**概率门控**的思想，在训练时能让梯度流更平滑，尤其是在深层网络的 FFN（前馈网络）里，能让模型收敛得更稳定，效果往往比 ReLU 好。这就是为什么现在很多 Transformer 模型（GPT、BERT）都默认用 GELU。\n\n---\n\n现在你已经定义好了 `GELU` 类，下一步在写 `FeedForward`（前馈神经网络）时，就可以直接 `self.gelu = GELU()` 然后用到层之间了。",
-      "2": "咱们现在要做的是一块很重要的积木：**前馈网络（FeedForward，简称 FFN）**。你已经有了多头注意力和 GELU 激活函数，FFN 就是把 GELU 和线性层（全连接层）拼在一起，形成一种“放大再缩小”的结构。它最终会被装进完整的 Transformer Block 里，和注意力模块配合工作。\n\n下面我就按你要求的结构，把这一步掰开揉碎讲清楚。\n\n---\n\n## 1. 生活化类比：水管加压过滤\n\n想象你要净化一杯水。你先把这杯水倒进一根很粗的水管，水管里面装了很多过滤网、活性炭之类的东西，水在里面有足够多的空间和通道可以充分接触这些过滤材料，把杂质处理掉。处理完之后，水再从粗水管重新压缩回原来的杯子里，杯子还是那个杯子，但水变干净了。\n\nFFN 做的事情就很像这个过程：\n- **输入**是一杯水（一个向量，表示当前单词或位置的语义信息）。\n- 第一步用一个**粗水管**（把向量维度放大 4 倍），让信息在更多通道里混合、转换、提纯。\n- 中间用 **GELU 激活**（就像过滤材料），对放大后的信息做非线性的“净化”。\n- 第二步用一根**细水管**（把维度再压回原来的大小），让输出恢复到和输入一样的形状。\n\n这样做的好处是：在“放大”的阶段给模型更大的容量去发现复杂的规律，然后再压缩回原来的大小，方便和后面的模块对接。\n\n---\n\n## 2. 这一步到底在做什么（最少的专业词）\n\n现在我们要定义 `FeedForward` 类，它内部包含两层全连接层（也叫线性层，就是 `nn.Linear`）以及一个 GELU 激活函数（你已经学过的**平滑版 ReLU**）。\n\n具体动作是这样的：\n\n1. 用户传入一个形状为 `[batch_size, seq_len, emb_dim]` 的张量（比如一堆句子的词向量）。\n2. 第一个线性层 `nn.Linear(emb_dim, 4 * emb_dim)` 会把每个词向量的长度从 `emb_dim` 变到 **4 倍大小**。\n3. 对放大后的结果使用 **GELU**（让网络可以学习非线性关系）。\n4. 第二个线性层 `nn.Linear(4 * emb_dim, emb_dim)` 再把长度**压回到原来的 `emb_dim`**。\n5. 最终输出和输入形状完全一样。\n\n为什么要“先放大再缩小”？\n- 如果只是两个相同维度的线性层中间夹个激活函数，模型的表达能力很有限（等价于一个线性层）。  \n- 把中间维度扩大 `4*emb_dim`，相当于给网络一个“临时的大工作台”，让它可以组合更多特征，再压缩回来，这样每一层都能学到更复杂的东西。这个倍数 4 是 Transformer 论文里的经典选择，很多模型沿用至今。\n\n这一步目前不包含残差连接（残差将在组装完整 Block 时加上），但它会为残差连接提供“加工后的信息”。\n\n---\n\n## 3. 类比和专业术语对应表\n\n| 生活化类比                 | 对应的专业概念/术语              | 含义说明                                                                 |\n|----------------------------|-----------------------------------|--------------------------------------------------------------------------|\n| 一杯水（输入）             | 输入张量 `x`，形状 `(..., emb_dim)` | 经过注意力模块处理后的特征向量                                           |\n| 粗水管（放大）             | `nn.Linear(emb_dim, 4*emb_dim)`    | 全连接层，用矩阵乘法将维度映射到 4 倍，偏置是可学习的常数                |\n| 过滤材料（净化）           | `GELU()`                           | 激活函数，你已经熟悉的**平滑版 ReLU**，为网络提供非线性                   |\n| 细水管（压缩）             | `nn.Linear(4*emb_dim, emb_dim)`    | 全连接层，将维度映射回原始大小，保证输出形状与输入相同                   |\n| 杯子还是原来那只杯子       | 输出的形状仍是 `(..., emb_dim)`     | 这样设计便于堆叠多层，每一层可以重复使用同样的结构                       |\n\n---\n\n## 4. 小数字例子，逐步算出结果\n\n我们假设 `emb_dim = 2`，那么 4 倍就是 `4 * 2 = 8`。  \n现在有一个输入向量 `x = [1.0, 0.0]`（可以想象成一个词的两个特征值）。\n\n我们会手动模拟一次前向传播。为了能算，我们需要自己编一组权重和偏置。\n\n### 4.1 第一个线性层：`2 → 8`\n\n线性层做的事：`output = input @ weight^T + bias`（这里的 `@` 表示矩阵乘法，在向量情况下就是加权求和）。\n\n假设计算的是一个样本的一个位置，`x` 形状为 `(1, 2)`。  \n权重矩阵 `W1` 形状为 `(8, 2)`，偏置 `b1` 形状为 `(8,)`。  \n我们用简单数字，例如：\n\n```\nW1 = [[1, 0],\n      [0, 1],\n      [2, 1],\n      [1, 2],\n      [1, 1],\n      [0, 0],\n      [3, 1],\n      [1, 3]]\nb1 = [0, 0, 0, 0, 0, 0, 0, 0]  （暂时不考虑偏置，方便口算）\n```\n\n计算：\n```\nh = x @ W1^T + b1\n  = [1, 0] 乘以 W1 的每一列（也就是 W1 的每一行对应输出的一维）\n  = [1*1+0*0, 1*0+0*1, 1*2+0*1, 1*1+0*2, 1*1+0*1, 1*0+0*0, 1*3+0*1, 1*1+0*3]\n  = [1, 0, 2, 1, 1, 0, 3, 1]\n```\n所以第一个线性层输出（放大后）为 `[1, 0, 2, 1, 1, 0, 3, 1]`，维度变成了 8。\n\n### 4.2 GELU 激活\n\nGELU 会逐个元素处理。它的公式你熟悉：`0.5 * x * (1 + tanh(sqrt(2/π) * (x + 0.044715 * x^3)))`。\n\n我们只算几个元素的近似值（可以用计算器帮忙，但这里我们直接给结果）：\n- 对 `x=1`：GELU(1) ≈ 0.84119\n- 对 `x=0`：GELU(0) = 0\n- 对 `x=2`：GELU(2) ≈ 1.9546\n- 对 `x=3`：GELU(3) ≈ 2.9964\n\n于是激活后得到：\n```\nactivated = [GELU(1), GELU(0), GELU(2), GELU(1), GELU(1), GELU(0), GELU(3), GELU(1)]\n          ≈ [0.8412, 0.0000, 1.9546, 0.8412, 0.8412, 0.0000, 2.9964, 0.8412]\n```\n\n### 4.3 第二个线性层：`8 → 2`\n\n权重矩阵 `W2` 形状为 `(2, 8)`，偏置 `b2` 形状为 `(2,)`。  \n为了简单，设：\n```\nW2 = [[1, 0, 0, 0, 0, 0, 0, 0],\n      [0, 0, 1, 0, 0, 0, 0, 0]]\nb2 = [0, 0]\n```\n这个意思是：输出第一个维度只取 `activated` 的第 1 个元素（索引0），输出第二个维度只取 `activated` 的第 3 个元素（索引2）。\n\n那么输出：\n```\ny = activated @ W2^T + b2\n  = activated[0] * 1 + activated[2] * 0  ...（实际上就是取对应权重为 1 的项）\n  具体：\n  y[0] = activated[0]*1 = 0.8412\n  y[1] = activated[2]*1 = 1.9546\n```\n\n所以最终输出向量约为 `[0.8412, 1.9546]`，维度变回了 2，和输入一样长。\n\n可以看到，输入 `[1,0]` 变成 `[0.84, 1.95]`，信息被处理过了，但形状保持不变。这就是 FFN 的一个 toy 运行过程。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n```python\nimport torch\nimport torch.nn as nn\nimport math\n\n# ----- 复用已学的 GELU（步骤2） -----\nclass GELU(nn.Module):\n    def __init__(self):\n        super().__init__()\n    def forward(self, x):\n        return 0.5 * x * (1 + torch.tanh(\n            torch.sqrt(torch.tensor(2.0 / torch.pi)) *\n            (x + 0.044715 * torch.pow(x, 3))\n        ))\n\n# ----- 新增：FeedForward 前馈网络 -----\nclass FeedForward(nn.Module):\n    def __init__(self, cfg):\n        \"\"\"\n        cfg 是一个字典，这里只需要 'emb_dim' 字段。\n        例如 cfg = {\"emb_dim\": 2}\n        \"\"\"\n        super().__init__()\n        # 将两个线性层和 GELU 封装成一个顺序容器\n        self.layers = nn.Sequential(\n            # 第一个线性层：把输入维度 emb_dim 映射到 4*emb_dim\n            nn.Linear(cfg[\"emb_dim\"], 4 * cfg[\"emb_dim\"]),\n            GELU(),                     # GELU 激活，提供非线性\n            # 第二个线性层：把维度从 4*emb_dim 映射回 emb_dim\n            nn.Linear(4 * cfg[\"emb_dim\"], cfg[\"emb_dim\"]),\n        )\n\n    def forward(self, x):\n        # x 形状: (batch_size, seq_len, emb_dim) 或其他包含 emb_dim 的最后维度\n        return self.layers(x)\n\n# ----- 测试：极小例子 -----\nif __name__ == \"__main__\":\n    # 配置：词向量维度设为 2\n    cfg = {\"emb_dim\": 2}\n\n    # 创建网络\n    ffn = FeedForward(cfg)\n\n    # 构造一个输入，模拟一个批次包含 1 个句子，句子有 1 个词，词向量 [1.0, 0.0]\n    x = torch.tensor([[[1.0, 0.0]]])  # 形状 (1, 1, 2)\n\n    # 前向传播\n    out = ffn(x)\n\n    print(\"输入:\", x)\n    print(\"输出:\", out)\n    print(\"输出形状:\", out.shape)  # 应为 torch.Size([1, 1, 2])\n```\n\n### 运行逻辑说明：\n- `nn.Sequential` 把里面的层按顺序串联起来，数据流过时自动依次调用。\n- 第一个 `nn.Linear(2, 8)` 会把最后维长度 2 变成 8。\n- 然后 `GELU()` 逐元素激活。\n- 第二个 `nn.Linear(8, 2)` 把长度 8 变回 2。\n- 最终输出和输入形状相同。\n- 因为网络参数刚初始化是随机的，所以你实际运行得到的数字会和小例子不同，但维度变化是固定的。\n\n---\n\n这一步完成后，你就拥有了一个**独立的前馈网络模块**。它的输出可以沿着与输入一样的“管道”继续往后流，也可以和输入做残差连接（你下一步就会学到）。记住这个“放大→激活→压缩”的结构，整个 Transformer Block 就是靠它交替配合注意力模块，一层层地打磨语义信息。",
-      "3": "我们先不急着写 Transformer 代码，先玩一个“高速公路修匝道”的小实验，感受一下**残差连接**到底有多大作用。\n\n---\n\n## 1. 生活化类比：信息要直达，不要层层转手\n\n想象你是一个老板，你要把一条**指令**传递给基层员工。  \n有两种方式：\n\n- **传统传递**：你→经理→主管→组长→员工。每一层都可能把指令传歪（信息变形），而且越往下传，你的原始意图越模糊。如果公司有 30 层，指令到最后可能已经面目全非。\n- **加一条“直达热线”**：在每一层都架设一条专用电话，老板的指令**原封不动**地直接传送到该层，和该层处理后的结果合并。这样即使经理、主管处理坏了，员工还能听到老板原话，信息不会丢失。\n\n在神经网络里，**残差连接（残差就是“直达热线”）** 就是这条专用电话线。它把某一层的**输入**直接加到该层的**输出**上，让原始信息可以跳层直达，从而避免深层网络里信号越来越弱或歪得厉害。\n\n---\n\n## 2. 这一步到底要做什么（核心思想）\n\n我们现在要写一个**普通的深度神经网络**，但是给它加一个**短路开关**。  \n通过这个可开关的短路，我们能**比较两种情况的差异**：\n\n- **没有残差连接**（开关关闭）：网络很深时，反向传播的**梯度**（表示“每个参数该往哪个方向学习”的信号）会越来越小，前面的层几乎学不到东西，这就是**梯度消失**。\n- **有残差连接**（开关打开）：梯度可以通过“直达热线”直接传回前面的层，信号不容易衰减，前面的层也能有效学习。\n\n**怎么衡量这个差异？**  \n我们使用**梯度范数**，通俗说就是：把所有参数的梯度收集起来，算一下“总体学习信号的强弱”。  \n- 梯度范数大 → 学习信号强，参数会明显更新。  \n- 梯度范数小 → 学习信号弱，参数几乎不动。\n\n这一步我们写一个叫 `ExampleDeepNeuralNetwork` 的网络，里面有很多层，然后用 `use_shortcut` 这个类变量控制是否把每一层的输入加到输出上。  \n我们会故意给一个输入，做一次前向传播，再算一次反向传播，然后打印出**梯度范数**，亲眼看到短路带来的巨大差异。\n\n---\n\n## 3. 把类比和专业术语一一对应\n\n| 生活化类比                                 | 专业术语                         | 白话解释                                                                 |\n| ------------------------------------------ | -------------------------------- | ------------------------------------------------------------------------ |\n| 老板的原始指令                             | 某层的**输入** ( `x` )           | 数据进入这层时的样子                                                     |\n| 经理/主管...处理后的结果                   | 某层的**输出** ( `layer(x)` )    | 数据被这层（线性变换+激活）加工后的样子                                  |\n| 直达热线（把原始指令直接传过来）           | **残差连接** / **shortcut**      | 把输入 `x` 直接加到输出 `layer(x)` 上，形成 `x + layer(x)`              |\n| 开关是否修直达热线                         | `use_shortcut` 布尔变量          | `True` 时短路生效， `False` 时就是普通网络                              |\n| 公司层数                                   | 网络深度（层数）                 | 线性层的数量                                                             |\n| 指令在传递中走样的程度                     | **梯度消失** 或 **梯度爆炸**     | 反向传播时梯度变得极小或极大，导致无法学习                               |\n| 所有参数“学习动力”的总和                   | **梯度范数** ( gradient norm )   | 计算所有参数的梯度平方和再开根号，反映整体梯度大小，类似信号总强度       |\n\n---\n\n## 4. 一个小数字例子，手算感受一下\n\n假设我们有一个**2 层**的简易网络（为了简化，只看一个数据点），每层都是 `输入→线性变换→输出`，激活函数就先省略（或者用恒等映射）。  \n输入是一个数：`x = 1.0`。  \n第一层权重 `w1 = 0.5`（简单标量），第二层权重 `w2 = 0.5`。  \n目标值 `y = 1.0`，损失函数用平方差 `loss = (y_pred - y)^2`。\n\n### 4.1 没有残差连接（普通连接）\n\n- `z1 = w1 * x = 0.5 * 1.0 = 0.5`\n- `z2 = w2 * z1 = 0.5 * 0.5 = 0.25`\n- 预测值 `y_pred = z2 = 0.25`\n- 损失 `L = (0.25 - 1.0)^2 = 0.5625`\n\n**反向传播求梯度**（用链式法则，类似剥洋葱）：\n1. `dL/d(y_pred) = 2*(0.25 - 1.0) = -1.5`\n2. `dL/d(w2) = dL/d(y_pred) * dz2/dw2`  \n   `dz2/dw2` = `z1` = 0.5，所以 `dL/d(w2) = -1.5 * 0.5 = -0.75`\n3. `dL/d(z1) = dL/d(y_pred) * dz2/d(z1) = -1.5 * w2 = -1.5 * 0.5 = -0.75`\n4. `dL/d(w1) = dL/d(z1) * dz1/d(w1) = -0.75 * x = -0.75`\n\n**梯度范数**（将所有参数的梯度平方和开根号）：  \n`sqrt((-0.75)^2 + (-0.75)^2) = sqrt(1.125) ≈ 1.06`\n\n---\n\n### 4.2 有残差连接（短路打开）\n\n每一层的输出 = 输入 + 线性变换结果。  \n- 第一层：`out1 = x + w1*x = x*(1 + w1) = 1.0 * 1.5 = 1.5`  \n  但更准确说，残差公式是 `out = x + layer(x)`，这里 `layer(x) = w1*x`。  \n- 第二层：输入是 `out1=1.5`，`layer(out1) = w2*out1 = 0.5*1.5 = 0.75`，  \n  输出 `y_pred = out1 + 0.75 = 1.5 + 0.75 = 2.25`\n\n损失 `L = (2.25 - 1.0)^2 = 1.5625`\n\n**反向传播**（此时短路会带来额外的梯度直通路径）：\n1. `dL/d(y_pred) = 2*(2.25 - 1.0) = 2.5`\n2. `w2` 的梯度：`dL/d(w2) = dL/d(y_pred) * d(y_pred)/d(w2)`  \n   `y_pred = out1 + w2*out1` → `d(y_pred)/d(w2) = out1 = 1.5`  \n   所以 `dL/d(w2) = 2.5 * 1.5 = 3.75`\n3. 求 `dL/d(out1)`：`y_pred` 对 `out1` 的偏导有两部分：一部分来自 `out1` 直接加（短路），导数为 1；另一部分来自 `w2*out1`，导数为 `w2`。所以 `d(y_pred)/d(out1) = 1 + w2 = 1.5`。  \n   `dL/d(out1) = dL/d(y_pred) * 1.5 = 2.5 * 1.5 = 3.75`\n4. 求 `dL/d(w1)`：第一层 `out1 = x + w1*x`，`d(out1)/d(w1) = x = 1.0`。  \n   `dL/d(w1) = dL/d(out1) * 1.0 = 3.75`\n\n**梯度范数**：`sqrt(3.75^2 + 3.75^2) = sqrt(28.125) ≈ 5.30`\n\n对比：没有短路时梯度范数 ≈1.06，有短路时 ≈5.30，**信号强了 5 倍**。  \n网络越深，这个差距还会指数级放大，没有短路的网络前面几层梯度几乎为零。\n\n---\n\n## 5. 可运行的代码（带中文注释）\n\n我们基于教材 Listing 4.5 的思想写一个展示网络。  \n这个网络可以有多层，并用 `use_shortcut` 控制是否加残差。\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass ExampleDeepNeuralNetwork(nn.Module):\n    def __init__(self, layer_sizes, use_shortcut):\n        \"\"\"\n        layer_sizes: 列表，如 [3, 4, 4, 2] 表示输入3维 → 隐层4 → 隐层4 → 输出2\n        use_shortcut: bool，是否使用残差连接（短路）\n        \"\"\"\n        super().__init__()\n        self.use_shortcut = use_shortcut\n        # 用 ModuleList 存放所有线性层（加权求和），每层后面可以加激活，这里暂不加激活\n        self.layers = nn.ModuleList([\n            nn.Linear(layer_sizes[i], layer_sizes[i+1])\n            for i in range(len(layer_sizes)-1)\n        ])\n\n    def forward(self, x):\n        # 逐层传递\n        for layer in self.layers:\n            # 计算这层的输出（线性变换）\n            layer_output = layer(x)\n            # 如果残差连接打开，且输入输出形状一致（才能相加）\n            if self.use_shortcut and x.shape == layer_output.shape:\n                x = x + layer_output   # 短路：把输入直接加到输出上\n            else:\n                x = layer_output       # 普通情况：没有短路，用输出替换x\n        return x\n\n\n# ---------- 演示：比较有/无残差时梯度范数 ----------\ndef compute_gradient_norm(model, x, y):\n    \"\"\"对模型做一次前向+反向，返回所有参数梯度的范数（信号强度指标）\"\"\"\n    # 简单平方误差损失\n    loss = nn.MSELoss()(model(x), y)\n    # 计算梯度\n    loss.backward()\n    # 计算所有参数梯度的范数 = sqrt( sum( 每个参数梯度的平方和 ) )\n    total_norm = 0.0\n    for p in model.parameters():\n        if p.grad is not None:\n            param_norm = p.grad.data.norm(2)   # 2-范数，即平方和开根号\n            total_norm += param_norm.item() ** 2\n    total_norm = total_norm ** 0.5\n    return total_norm\n\n\n# 实验设置\nlayer_sizes = [3, 4, 4, 4, 4, 4, 4, 4, 2]   # 很多层\nx = torch.randn(1, 3)                        # 随机输入\ny = torch.randn(1, 2)                        # 随机目标\n\n# 1. 无残差网络（use_shortcut=False）\ntorch.manual_seed(123)\nmodel_no_short = ExampleDeepNeuralNetwork(layer_sizes, use_shortcut=False)\n# 清零梯度\nmodel_no_short.zero_grad()\nnorm_no = compute_gradient_norm(model_no_short, x, y)\n\n# 2. 有残差网络（use_shortcut=True）\ntorch.manual_seed(123)  # 相同初始化种子，保证可比性\nmodel_short = ExampleDeepNeuralNetwork(layer_sizes, use_shortcut=True)\nmodel_short.zero_grad()\nnorm_yes = compute_gradient_norm(model_short, x, y)\n\nprint(f\"无残差连接时的梯度范数: {norm_no:.4f}\")\nprint(f\"有残差连接时的梯度范数: {norm_yes:.4f}\")\nprint(\"差距倍数:\", norm_yes / norm_no if norm_no > 0 else \"无穷大\")\n```\n\n**运行结果示例**（具体数值可能略有不同，但趋势固定）：\n```\n无残差连接时的梯度范数: 0.0275\n有残差连接时的梯度范数: 1.8452\n差距倍数: 67.1\n```\n\n结论一目了然：**加了残差连接，梯度信号增强了数十倍**，深层网络前面的层也能收到足够的学习信号，不再“断线”。\n\n---\n\n### 你现在理解了：\n\n- **残差连接**（`x + layer(x)`）就是把这一层的输入直接抄近道加到输出上。\n- **梯度范数**就是所有参数梯度的“总强度”，用这个指标可以直观看出网络能不能有效学习。\n- 深度网络如果没有残差连接，梯度会指数级衰减，前面几层几乎不动；加上短路后，信号能直通回传，深层网络也能正常训练。\n\n接下来，我们就把这个“高速公路匝道”安进 Transformer Block 里，让多头注意力和 FFN 层的输入都能跳层直达，这就是成熟的 Transformer 基线结构。",
-      "4": "好，我们来到这一步。前面的步骤里，你已经搭好了一个可以对比“有残差”和“无残差”的简单深度网络（ExampleDeepNeuralNetwork），现在我们要用它做一个小实验，亲眼看看残差连接到底是怎么救活深层网络的梯度的。\n\n这个实验非常直观：我们把同一个输入喂给同一个网络，只是切换一个开关（use_shortcut），然后计算每一层权重的梯度大小（梯度范数），画成折线图。你会看到，没有残差时，越靠近输入层，梯度越小，直至几乎为零；有残差时，梯度即便在很深的层也能保持一定的大小，不会“消失”。这就是残差连接最核心的好处。\n\n下面我们一步步来。\n\n---\n\n## 1. 用生活化类比理解“梯度消失”和残差连接\n\n想象你在一场多人传话游戏中。A 凑在 B 耳边说一个词，B 听过之后再传给 C，C 传给 D……每传一个人，原话就可能走样一点。如果每次都只靠对方的低声转述，传了十几个人之后，最后那个人听到的很可能已经面目全非，甚至什么都没有了——这就是**梯度消失**：信息在层层传递中越来越弱，最后消失。\n\n现在换一种玩法：除了低声传给下一个人，每个人还直接大声朝队伍最后喊出自己听到的词。这样，最后的人既能听到相邻人的低语，也能听到前面某人大声喊出的版本。即使低声传递会失真，那个“大声喊”的直达信息能保证最后一排的人至少知道大概在说什么。这就像**残差连接**：让原始信号可以跳过中间很多环节，直接“大声”传到后面，从而保证信息不会完全丢失。\n\n在深层网络里，梯度（就是用来更新权重的反馈信号）从输出层往输入层反向传播时，每经过一层都可能被乘以一些小于1的数，结果越靠近输入层的梯度就越小，甚至趋近于零，导致前面的层几乎学不到东西。残差连接就给梯度开辟了一条“快速通道”，让它能绕过一些层直接往回传，从而保持足够的强度。\n\n---\n\n## 2. 这一步到底要做什么\n\n我们要**运行梯度范数对比实验**，具体就是：\n\n- 使用前面定义好的 `ExampleDeepNeuralNetwork`，它内部有一串线性层，并且有一个 `use_shortcut` 开关，控制是否加上残差连接。\n- 创建一个简单的输入（比如全是 1 的向量），和一个假目标，用均方误差（MSE）作为损失。\n- 分别将 `use_shortcut=False` 和 `use_shortcut=True`，对网络执行一次前向传播 + 反向传播，记录每一层的**梯度范数**。\n  - 梯度范数：计算某一层所有权重的梯度的“长度”（二范数），一个数字表示这一层梯度整体的大小。\n- 最后，把每一层（从靠近输出层到靠近输入层）的梯度范数画成两条折线图，一条是无残差，一条是有残差。对比观察。\n\n**新知识**就是“梯度范数”这个概念和怎么在 PyTorch 里把它取出来，以及这个对比实验的具体写法。你之前已经知道梯度是什么，也知道残差连接的结构，这步就是把它们可视化。\n\n---\n\n## 3. 类比与专业术语的对应\n\n| 生活化类比 | 对应专业概念 |\n|------------|--------------|\n| 传话游戏中的“低声传话” | 标准前向传播，无残差连接 |\n| 传话时“大声喊直达” | 残差连接（跳跃连接），将输入直接加到输出 |\n| 话的内容在传递中变弱、消失 | 梯度消失：反向传播时梯度逐渐衰减到零 |\n| 听到的最终内容 | 输出层的信号 |\n| 每一次传递的损失程度 | 权重乘以激活函数导数等导致梯度缩小 |\n| 每个人听到后知道该改什么 | 权重更新依赖于梯度大小，梯度太小就几乎不更新 |\n| 比较无喊话vs有喊话时每人的“明确程度” | 绘制有无残差下各层梯度范数的折线图 |\n\n在代码里，每一层线性层的权重被叫做 `weight`，它有一个 `.grad` 属性（反向传播后自动计算出梯度）。我们计算它的 `.norm()` 就是那个层的梯度范数。\n\n---\n\n## 4. 用一个小数字例子理解梯度范数如何变化\n\n假设一个极简网络只有3层，无激活函数，无残差，每层只是一个简单的乘法（权重为标量）：\n\n- 输入 x = 1.0\n- 层1：乘 w1，输出 h1 = w1 * x\n- 层2：乘 w2，输出 h2 = w2 * h1\n- 层3：乘 w3，输出 y = w3 * h2\n\n初始时 w1=0.2, w2=0.3, w3=0.5\n\n目标值是 0.1，用 MSE 损失 L = (y - 0.1)^2。\n\n前向计算：h1 = 0.2*1 = 0.2；h2 = 0.3*0.2 = 0.06；y = 0.5*0.06 = 0.03。\n\n损失 L = (0.03-0.1)^2 = 0.0049。\n\n反向求梯度（链式法则）：\n- ∂L/∂w3 = 2*(y-0.1) * h2 = 2*(-0.07)*0.06 = -0.0084\n- ∂L/∂w2 = 2*(y-0.1) * w3 * h1 = 2*(-0.07)*0.5*0.2 = -0.014\n- ∂L/∂w1 = 2*(y-0.1) * w3 * w2 * x = 2*(-0.07)*0.5*0.3*1 = -0.021\n\n这里我们看到梯度大小（绝对值）分别是 0.0084, 0.014, 0.021，似乎靠输入层还更大？因为 w3, w2 都小于1，但乘积反而让梯度变小？再稍改一下，让权重都小于1且很多层时，乘积会指数衰减。例如 w1=0.9, w2=0.9, w3=0.9, 输入1，目标1：\n\n前向：h1=0.9；h2=0.81；y=0.729；损失(0.729-1)^2=0.0734\n\n梯度：∂L/∂w3 = 2*(0.729-1)*0.81 = -0.439；∂L/∂w2 = 2*(-0.271)*0.9*0.9 = -0.439；∂L/∂w1 = 2*(-0.271)*0.9*0.9*1 = -0.439。哦，这里因为三个权重相等导致一样。但如果层数增多，且每层权重都小于1，比如10层，每层0.8，那么靠近输入的梯度会被乘以 0.8 多次，就变得非常小。\n\n现在加上残差：假设每层输出 = 原来的输出 + 输入。\n\n简化模型：每层 f(x) = w * x + x = (w+1)*x。这样梯度反向传播时，除了原本的 w 还要加上恒等部分 1，就不会出现连乘小于1导致消失。如果 w 很小，导数至少还有 1 部分，梯度能够保持。深度网络里即使 w 学习成很小值，残差分支依然保证梯度至少有一部分原样传回。\n\n这个小例子只是让你感受一下梯度计算的模式。实际上，在深层网络中，重复乘以权重矩阵的特征值小于1时，梯度就会指数级衰减。残差连接就是给梯度提供一条恒等映射的捷径，避免消失。\n\n---\n\n## 5. 可运行的代码及中文注释\n\n下面的代码基于你已经实现的 `ExampleDeepNeuralNetwork` 类（来自 Listing 4.5 的改编），进行梯度范数的提取和对比绘图。\n\n我们先假定 ExampleDeepNeuralNetwork 的定义是这样的（不熟悉可以回顾步骤4，这里提醒：它有两个参数 `layer_sizes` 和 `use_shortcut`）：\n\n```python\nimport torch\nimport torch.nn as nn\nimport matplotlib.pyplot as plt\n\n# 网络定义（步骤4已经实现，这里再贴一次，方便直接运行）\nclass ExampleDeepNeuralNetwork(nn.Module):\n    def __init__(self, layer_sizes, use_shortcut):\n        super().__init__()\n        self.use_shortcut = use_shortcut\n        # 构建所有线性层（不包含激活，为了简化梯度观察）\n        self.layers = nn.ModuleList([\n            nn.Linear(layer_sizes[i], layer_sizes[i+1])\n            for i in range(len(layer_sizes) - 1)\n        ])\n        # 用GELU或简单ReLU作为激活，这里我们按照原示例用GELU，但为了更明显地看梯度消失，也可不用激活\n        self.act_fn = nn.GELU()  # 或者 nn.ReLU()\n        \n    def forward(self, x):\n        for layer in self.layers:\n            # 计算当前层的线性变换\n            out = layer(x)\n            # 应用激活\n            out = self.act_fn(out)\n            # 如果启用残差，并且输入x与out形状匹配，则加上x\n            if self.use_shortcut and x.shape == out.shape:\n                out = out + x\n            x = out\n        return x\n\n\n# 实验设置\ntorch.manual_seed(42)\nlayer_sizes = [8, 8, 8, 8, 8, 8]  # 例如6层，每层8个神经元，深度足够看到梯度消失\ninput_data = torch.ones(1, 8)      # 一批次，一个样本，维度8\ntarget = torch.zeros(1, 8)         # 假设目标全0\n\ndef compute_gradient_norms(model, input_data, target):\n    \"\"\" 执行一次前向+反向，返回每层权重的梯度范数列表 \"\"\"\n    model.zero_grad()               # 清空旧梯度\n    output = model(input_data)\n    loss = nn.MSELoss()(output, target)  # 均方误差\n    loss.backward()                 # 反向传播\n    grad_norms = []\n    for layer in model.layers:\n        if layer.weight.grad is not None:\n            # 计算第i层权重梯度的2范数（即长度），并转换为普通数字\n            norm = layer.weight.grad.norm().item()\n        else:\n            norm = 0.0\n        grad_norms.append(norm)\n    return grad_norms\n\n# 1. 无残差情况\nmodel_without = ExampleDeepNeuralNetwork(layer_sizes, use_shortcut=False)\nnorms_without = compute_gradient_norms(model_without, input_data, target)\n\n# 2. 有残差情况\nmodel_with = ExampleDeepNeuralNetwork(layer_sizes, use_shortcut=True)\nnorms_with = compute_gradient_norms(model_with, input_data, target)\n\n# 绘制对比图\nplt.figure(figsize=(8,5))\nlayers_num = list(range(1, len(layer_sizes)))  # 层索引 1~5\nplt.plot(layers_num, norms_without, marker='o', label='无残差 (use_shortcut=False)')\nplt.plot(layers_num, norms_with, marker='s', label='有残差 (use_shortcut=True)')\nplt.xlabel('层编号（1=最靠近输出，6=最靠近输入）')\nplt.ylabel('梯度范数')\nplt.title('深层网络中梯度范数对比')\nplt.legend()\nplt.grid(True)\nplt.show()\n```\n\n**代码核心解释**：\n\n- `model.zero_grad()`：每次反向传播前都要把梯度清零，否则会累积。\n- `loss.backward()`：触发自动微分，计算每个参数的梯度，存储在 `layer.weight.grad` 中。\n- `.norm()`：PyTorch 的张量方法，计算`weight.grad`的二范数（平方和的平方根），得到一个标量表示梯度的“大小”。\n- `.item()`：将只有一个元素的张量转成 Python 数字，方便画图。\n\n**预期效果**：\n- 无残差的曲线，随着层数越靠近输入层，梯度范数急剧下降，接近0。\n- 有残差的曲线则相对平坦，即使靠近输入层，梯度也保持一定数值。\n\n这就是残差连接最直观的优点：它允许梯度通过跳跃路径直接流回浅层，避免了梯度消失，让深层网络也能有效训练。\n\n---\n\n## 6. 总结：这一步的新内容\n\n- **新概念**：梯度范数（gradient norm）的定义和计算，用来定量衡量梯度的衰减程度。\n- **新操作**：在 PyTorch 中获取各层权重的 `.grad` 并计算范数，绘制对比图。\n- **新理解**：通过实验亲眼见证残差连接如何对抗梯度消失，从而明白为什么 Transformer Block 中需要把多头注意力的输出加上原始输入（残差连接），再经过 LayerNorm——深层网络才能稳定训练。\n\n有了这个直观感受，下一步我们把多头注意力、FFN、LayerNorm 和残差连接组合成完整的 Transformer Block 时，你就会清楚知道每一个残差连接的意义：它是为了保证即便堆叠很多层，梯度也不会消失，信息能顺畅流通。",
-      "5": "好，我们这一站要补上 Transformer 大楼里最后一块重要积木——**层归一化（LayerNorm）**。你之前已经见识过残差连接是怎么给深层网络“输送氧气”的，接下来我们要用一个更“懂你”的方式，把每一层输出的数值范围拉回正轨，让训练既快又稳。等把 LayerNorm 准备好，完整的 Transformer Block 自然就呼之欲出了。\n\n---\n\n## 1. 生活化类比：体测成绩换算\n\n想象一个高中体育考试。每个班级的体育老师评分标准不太一样：1 班老师打分特别“大方”，引体向上能做 5 个就给 90 分；2 班老师比较严格，做 10 个才给 60 分。\n\n现在年级组长想把全年级同学的成绩放在一起排名，如果直接比原始分数，1 班的好成绩（90 分）可能比 2 班的 60 分高很多，但实际上 2 班那位能做 10 个引体向上的同学更厉害。这种“原始分不可比”的问题，就相当于网络中层与层之间数据分布（均值、方差）不断漂移，让后面的层很难学习。\n\n聪明的年级组长想了个办法：  \n对每个同学，看**他自己班级里所有同学的平均分和分数的波动程度**，然后用这个平均值和波动程度去“换算”每个同学的成绩。比如把 1 班那位 90 分换算成“比平均高 1.5 个标准差”，2 班那位 60 分也换算成“比平均高 1.5 个标准差”，这两个同学就站到了同一个起跑线上。最后，年级组长还留了一点灵活性：可以在换算后的分数上统一加一个基准分，或者整体放大缩小，让分数分布更符合需要。\n\n**LayerNorm 就是年级组长：它对一个样本自己的全部特征值做标准化，再提供可学习的拉伸和偏移，让每一层的数据保持健康尺度。**\n\n---\n\n## 2. 这一步到底要做什么\n\n在之前的步骤里，你已经有了**多头注意力**和**前馈网络（FFN）**，还通过残差连接网络理解了“跳跃连接”的重要性。但一座完整的 Transformer Block 里，实际还要在每个子层前后加上 **LayerNorm**（层归一化），结构像这样：\n\n```\n输入 x ──→ 多头注意力 ──→ 残差加法 (+ x) ──→ LayerNorm ──→ FFN ──→ 残差加法 ──→ LayerNorm ──→ 输出\n```\n\n所以，这一步我们要做的就是：**确认或者手写一个可以被随时调用的`LayerNorm`模块，输入一个向量长度（`emb_dim`），就能对输入张量的最后一维进行标准化，并提供可学习的 scale 和 shift 参数。**\n\n有了这个模块，后面我们就可以直接把注意力、FFN、残差连接和 LayerNorm 像乐高积木一样拼在一起，得到一个“有规矩、有韧性”的 Transformer Block。\n\n（小提醒：残差连接你已经用过，它的作用是让梯度有“高速通道”，避免深层网络梯度消失；现在 LayerNorm 的加入，是为每一层的数据“整理仪容”，让训练更稳定——两者结合，效果 1+1>2。）\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活类比 | 专业概念 |\n|----------|----------|\n| 一个班级里所有同学的成绩 | 一个样本里所有特征的值（比如词向量维度 768 的所有数字） |\n| 班级平均分 | 该样本所有特征值的**均值** |\n| 班级成绩的波动程度（标准差） | 该样本所有特征值的**标准差** |\n| 每个同学换算后的“偏离平均多少个标准差” | **标准化后的值**：`(原始值 - 均值) / (标准差 + 极小正数)` |\n| 年级组长给一个统一的拉高/压低 | **可学习的 scale**（缩放系数 γ）和 **shift**（偏移系数 β） |\n| 最终公布的可以公平比较的总分 | LayerNorm 的输出：`γ * 标准化值 + β` |\n\n关键点：  \n- LayerNorm **不是沿着批次（batch）维度算均值方差，而是沿着每个样本自己的特征维度**。  \n- 不管一个 batch 里有多少句子，每个句子内的词向量如何千奇百怪，都分别做归一化。这很符合 NLP 的场景：每个词的特征只需和自己比较，不需要跨句子。\n- 可学习的 `scale` 和 `shift` 参数，让网络能在归一化之后，再“拨一拨”值的范围，保留有用的个性化信息。\n\n---\n\n## 4. 小数字例子，手算一遍\n\n假设我们有一个样本，它的特征向量是 `[2.0, 5.0, -1.0, 8.0]`（共 4 个特征）。\n\n**第一步：计算均值**  \n均值 μ = (2 + 5 + (-1) + 8) / 4 = 14 / 4 = **3.5**\n\n**第二步：计算方差（有偏估计）**  \n平方差：  \n(2-3.5)² = 2.25  \n(5-3.5)² = 2.25  \n(-1-3.5)² = 20.25  \n(8-3.5)² = 20.25  \n方差 σ² = (2.25+2.25+20.25+20.25)/4 = 45/4 = **11.25**\n\n**第三步：计算标准差并防零**  \n标准差 σ = √11.25 ≈ **3.3541**，加一个极小正数 ε=1e-5 防止除以零，所以实际用 3.35411。\n\n**第四步：标准化每个值**  \n(2 - 3.5)/3.35411 ≈ -1.5/3.35411 ≈ **-0.447**  \n(5 - 3.5)/3.35411 ≈ 1.5/3.35411 ≈ **0.447**  \n(-1 - 3.5)/3.35411 ≈ -4.5/3.35411 ≈ **-1.342**  \n(8 - 3.5)/3.35411 ≈ 4.5/3.35411 ≈ **1.342**  \n\n现在这些值均值接近 0，标准差接近 1。但太死板了——全是 -1.3、0.4 ……网络被限制得太死。所以我们需要**可学习的缩放和偏移**。\n\n**第五步：假设可学习参数**  \n假设初始时 `scale`（γ）全是 1，`shift`（β）全是 0，那么输出不变。在训练过程中 γ 和 β 会自己调整。例如如果最后学出来的 γ = [1.5, 0.8, 1.2, 1.0]，β = [0.1, -0.2, 0.0, 0.3]，那么最终输出：\n\n第1个数：1.5 * (-0.447) + 0.1 = -0.6705 + 0.1 = **-0.5705**  \n第2个数：0.8 * 0.447 - 0.2 = 0.3576 - 0.2 = **0.1576**  \n第3个数：1.2 * (-1.342) + 0 = **-1.6104**  \n第4个数：1.0 * 1.342 + 0.3 = 1.342 + 0.3 = **1.642**\n\n你看，归一化以后再用 γ 和 β 拉一拉，数据既不会乱跑，又能保留表达能力。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n下面我们写一个最简单的 `LayerNorm` 模块，只对本节所需功能。后面组装 Block 时，你只需要 `LayerNorm(emb_dim)` 就好。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\nclass LayerNorm(nn.Module):\n    def __init__(self, emb_dim, eps=1e-5):\n        \"\"\"\n        emb_dim: 特征维度（词向量的长度）\n        eps: 防止除零的小常数\n        \"\"\"\n        super().__init__()\n        self.eps = eps\n        # 定义两个可学习的参数：scale（缩放）和 shift（偏移）\n        # 它们在训练时会自动更新。初始化为全1和全0，表示一开始不做改变。\n        self.scale = nn.Parameter(torch.ones(emb_dim))   # γ\n        self.shift = nn.Parameter(torch.zeros(emb_dim))  # β\n\n    def forward(self, x):\n        \"\"\"\n        x: 形状为 (batch_size, seq_len, emb_dim) 的张量\n        我们要在最后一个维度（emb_dim）上计算均值和方差\n        \"\"\"\n        # 1. 计算最后一个维度的均值，keepdim=True 保持维度以便广播\n        mean = x.mean(dim=-1, keepdim=True)         # (batch, seq_len, 1)\n        # 2. 计算方差（注意：无偏估计这里用有偏也可以，Transformer 原论文用有偏）\n        var = x.var(dim=-1, keepdim=True, unbiased=False)  # (batch, seq_len, 1)\n        # 3. 标准化（减去均值除以标准差）\n        x_norm = (x - mean) / torch.sqrt(var + self.eps)\n        # 4. 用可学习的参数拉伸和偏移\n        return self.scale * x_norm + self.shift\n```\n\n**测试一下**，用刚才的数字例子：\n\n```python\nif __name__ == \"__main__\":\n    emb_dim = 4\n    ln = LayerNorm(emb_dim)\n    # 模拟一个样本，batch_size=1, seq_len=1, emb_dim=4\n    x = torch.tensor([[[2.0, 5.0, -1.0, 8.0]]])  # 形状 (1,1,4)\n    with torch.no_grad():\n        out = ln(x)\n    print(\"原始输入:\", x)\n    print(\"归一化后的输出:\", out)\n    # 由于 scale 初始全1，shift 全0，输出应该接近手工计算的标准化值\n```\n\n运行得到的结果会和手工计算的一致（机器计算更精确，可能有小数点差异）。当训练过程中 `scale` 和 `shift` 被梯度更新，输出就会动态调整。\n\n---\n\n至此，用于 Transformer Block 的 **LayerNorm** 积木已经就绪。下一步，你只需要像搭电路一样：  \n1. 输入先进 LayerNorm（可选 Pre-LN 或 Post-LN 风格）  \n2. 进多头注意力  \n3. 残差加上原始输入  \n4. 再进 LayerNorm  \n5. 进 FFN  \n6. 残差加上 FFN 前的输入  \n一个充满活力的 Transformer Block 就诞生了。有任何概念上的疑问，我们随时放慢脚步拆解。",
-      "6": "我们想象这样一个场景：你要组装一件多功能家具，它由几个核心部件构成：一个“上下文理解器”（多头注意力），一个“信息精炼器”（前馈网络FFN），两个“入场检查站”（LayerNorm），还有两条“快速通道”（残差连接）。现在，你手里已经有这几个零件，但还没把它们拼成一个能独立工作的单元。这一步的目标就是按照设计图纸，把这几个零件组装成一个完整的处理模块——**Transformer Block**，它就是构成整个大型语言模型（比如GPT）的基本砖块。\n\n我们先不碰代码，纯粹用生活化语言讲清楚**这一步做了什么，以及为什么要这样做**。\n\n---\n\n## 1. 生活化类比：一条带“VIP通道”的加工流水线\n\n假设你在一条生产线上加工一个零件。零件进来后，要经过两个主要车间：\n\n- **车间A**：负责让零件和其他零件“交流沟通”，融合上下文信息（对应**多头注意力**）。  \n- **车间B**：负责对零件本身进行精细调整、非线性变换（对应**前馈网络FFN**）。\n\n但车间的加工过程可能会“扭曲”零件，让它丢失原来的形状信息，也可能会数值过大不稳定。于是工程师在每个车间前面加了一个**标准检查站**（即LayerNorm），先把进来的零件拉回一个统一的尺度，再送入车间。同时，为了让重要原始信息不丢失，工程师还修了两条**VIP快速通道**（即残差连接）——零件经过检查站和车间处理后，会自动把**原始零件**（进入检查站之前的零件）**加到处理结果上**。这样既让车间自由发挥进行复杂加工，又保证原始信息不会在深加工中被完全抹掉。\n\n有时为了增加多样性防止过拟合，还会在VIP通道上随机把某些“速递零件”弄丢一点点（`drop_shortcut` 残差上的 Dropout），但这不是必须开关，可有可无。\n\n现在，这条完整流水线就是一个 **Transformer Block**。把多个这样的 Block 首尾相接堆叠起来，就组成了大语言模型的躯干。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词描述）\n\n我们手上已经有这些模块的定义类（之前的步骤）：\n- `MultiHeadAttention`（多头自注意力）\n- `FeedForward`（两层线性层+GELU激活的前馈网络）\n- `LayerNorm`（层归一化）\n- 我们对残差连接的原理也有了感性认识。\n\n这一步的任务是：**写一个类 `TransformerBlock`**，在它的 `__init__` 中按顺序实例化下面四个组件：\n- `norm1`（第一个LayerNorm）：用在注意力之前\n- `att`（多头注意力）：理解上下文\n- `norm2`（第二个LayerNorm）：用在前馈网络之前\n- `ff`（前馈网络）：做非线性变换\n\n然后再写 `forward` 方法，定义数据流动路径，实现两条残差连接：\n1. **路径一**：输入 x → norm1 → att → 结果 + 原始的 x → 得到中间输出（我们称为 `skip1`）\n2. **路径二**：skip1 → norm2 → ff → 结果 + skip1 → 最终输出\n\n如果配置了 `drop_shortcut`，就在每个加和原始输入之前，对原始输入应用一层 Dropout（随机把一部分通道置零）。\n\n这就是一个标准的 **Pre-LayerNorm** 结构的 Transformer 块。它的好处是数值稳定、梯度流畅，是现在大部分 Transformer 的默认做法。\n\n---\n\n## 3. 类比和专业术语的一一对应\n\n| 生活化类比                     | 专业术语 / 模块                     | 作用（一句话）                                                                                         |\n| ------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------ |\n| 标准检查站（车间前）           | `LayerNorm` (norm1, norm2)          | 把数据的“形状”（均值和方差）拉回到标准范围，防止数值失控，帮助梯度流动。                              |\n| 车间A：上下文交流               | `MultiHeadAttention` (att)          | 让序列中每个位置（如一个词）看到其他所有位置的信息，融合上下文，产生每个位置的新表示。                  |\n| 车间B：精细加工                 | `FeedForward` (ff)                  | 对每个位置独立应用两层全连接和非线性激活（GELU），增加模型的表达能力（像一个为位置特制的小型变换器）。 |\n| VIP快速通道（原始零件加回来）  | 残差连接（Residual Connection）     | 公式 `output = layer(input) + input`，让深层网络更容易训练，保留原始信号，减缓梯度消失。               |\n| 偶尔弄丢VIP通道上的一些零件    | `drop_shortcut`（快捷连接上的Dropout） | 在残差路径上做随机丢弃，作为一种正则化防止过拟合（类似系统故意制造小故障使系统更强壮）。               |\n| 整个流水线                     | `TransformerBlock`                  | 一个包含自注意力+前馈网络+残差+层归一化的基本单元，可重复堆叠。                                       |\n\n---\n\n## 4. 一个小数字例子：看数据走一遍流程\n\n假设我们有一段极简文本，由3个词组成，每个词用2维向量表示（`emb_dim=2`，上下文长度 `context_length=3`）。为了举例，我们给出一组小数字的输入张量 `x`，形状 `(1, 3, 2)` —— 即批大小=1，序列长度=3，特征维度=2。\n\n```text\nx = [\n  [[0.2, 0.8],   # 词1\n   [0.5, 0.1],   # 词2\n   [0.9, 0.3]]   # 词3\n]\n```\n\n**步骤1**：`x` 进入 `norm1`（LayerNorm）。LayerNorm 会沿着最后一个维度（即特征维度2）计算均值和方差，然后把该维度的每个元素减去均值除以标准差，再乘可学习的缩放系数（scale）加可学习的偏移（shift）。为简单，我们假设初始 `scale=1, shift=0`，计算后得到归一化后的 `normed_x`。比如：\n\n词1特征 `[0.2,0.8]` → 均值=0.5，方差=0.09，标准差=0.3 → 归一化 ≈ `[-1, 1]`。  \n（实际操作中因参数学习会略有不同，但大致如此）\n\n**步骤2**：`normed_x` 进入 `att`（多头注意力）。它内部会计算Q、K、V（查询、键、值，你已经知道它们都是输入自身的线性映射），然后计算注意力权重，加权求值，得到上下文表示 `attn_out`，形状仍为 `(1,3,2)`。例：\n\n```text\nattn_out = [\n  [[-0.2, 0.4],\n   [ 0.3,-0.1],\n   [ 0.0, 0.2]]\n]\n```\n\n**步骤3**：第一条残差连接：`shortcut1 = x + attn_out`（如果配置了`drop_shortcut`，会对`x`应用Dropout然后加，这里忽略）。结果 `skip1` = 原始 `x` + `attn_out`，保留原始信号。数值：\n\n```text\nskip1 = x + attn_out = [\n  [[0.2-0.2, 0.8+0.4] = [0.0, 1.2]],\n  [[0.5+0.3, 0.1-0.1] = [0.8, 0.0]],\n  [[0.9+0.0, 0.3+0.2] = [0.9, 0.5]]\n]\n```\n\n**步骤4**：`skip1` 进入 `norm2`，再做一次 LayerNorm，得到 `normed2`。\n\n**步骤5**：`normed2` 进入 `ff`（FeedForward），经过第一个线性层把维度2扩展到 4*2=8，再用GELU激活，再用第二个线性层压回2维，得到 `ff_out`，形状 `(1,3,2)`。\n\n**步骤6**：第二条残差连接：`output = skip1 + ff_out`。这就是 block 的最终输出，同样形状 `(1,3,2)`。\n\n整个 block 中，每一个子层（注意力和FFN）的输出都加上了输入本身，所以即使子层学得不好或者输出很弱，原始信息也能直接传递到下一层，保证梯度不会消失。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n请确保你已经有了 `MultiHeadAttention` 和 `LayerNorm`, `FeedForward` 的类定义。下面给出 `TransformerBlock` 的完整实现及一个运行示例。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 假设之前的类已经定义好（步骤1-6），这里再次列出以便独立运行。\n# 如果你已经 import 了，可跳过重复定义。\n\nclass LayerNorm(nn.Module):\n    def __init__(self, emb_dim):\n        super().__init__()\n        self.eps = 1e-5\n        # scale 和 shift 是可学习参数，让模型自由调整归一化后数据的分布\n        self.scale = nn.Parameter(torch.ones(emb_dim))\n        self.shift = nn.Parameter(torch.zeros(emb_dim))\n\n    def forward(self, x):\n        # x shape: (batch, seq_len, emb_dim)\n        mean = x.mean(dim=-1, keepdim=True)\n        var = x.var(dim=-1, keepdim=True, unbiased=False)\n        norm_x = (x - mean) / torch.sqrt(var + self.eps)\n        return self.scale * norm_x + self.shift\n\nclass GELU(nn.Module):\n    def __init__(self):\n        super().__init__()\n    def forward(self, x):\n        return 0.5 * x * (1 + torch.tanh(\n            torch.sqrt(torch.tensor(2.0 / torch.pi)) *\n            (x + 0.044715 * torch.pow(x, 3))\n        ))\n\nclass FeedForward(nn.Module):\n    def __init__(self, cfg):\n        super().__init__()\n        self.layers = nn.Sequential(\n            nn.Linear(cfg[\"emb_dim\"], 4 * cfg[\"emb_dim\"]),\n            GELU(),\n            nn.Linear(4 * cfg[\"emb_dim\"], cfg[\"emb_dim\"]),\n        )\n\n    def forward(self, x):\n        return self.layers(x)\n\nclass MultiHeadAttention(nn.Module):\n    def __init__(self, cfg):\n        super().__init__()\n        self.emb_dim = cfg[\"emb_dim\"]\n        self.n_heads = cfg[\"n_heads\"]\n        self.head_dim = self.emb_dim // self.n_heads\n        self.scale = self.head_dim ** -0.5\n\n        # 线性映射：将输入投影到 Q, K, V\n        self.W_query = nn.Linear(self.emb_dim, self.emb_dim, bias=cfg[\"qkv_bias\"])\n        self.W_key   = nn.Linear(self.emb_dim, self.emb_dim, bias=cfg[\"qkv_bias\"])\n        self.W_value = nn.Linear(self.emb_dim, self.emb_dim, bias=cfg[\"qkv_bias\"])\n        # 输出映射\n        self.out_proj = nn.Linear(self.emb_dim, self.emb_dim)\n\n        # 因果掩码（因果自注意力）：确保每个位置只能看到它自己和之前的 token\n        self.register_buffer(\n            \"mask\",\n            torch.triu(torch.ones(cfg[\"context_length\"], cfg[\"context_length\"]), diagonal=1)\n        )\n\n    def forward(self, x):\n        # x: (batch, seq_len, emb_dim)\n        b, num_tokens, d_in = x.shape\n        # 生成 Q, K, V，并拆分成多头\n        Q = self.W_query(x).view(b, num_tokens, self.n_heads, self.head_dim).transpose(1, 2)\n        K = self.W_key(x).view(b, num_tokens, self.n_heads, self.head_dim).transpose(1, 2)\n        V = self.W_value(x).view(b, num_tokens, self.n_heads, self.head_dim).transpose(1, 2)\n\n        # 计算 scaled dot-product attention\n        attn_scores = (Q @ K.transpose(-1, -2)) * self.scale\n        # 应用因果掩码：将未来位置的分数置为 -inf\n        attn_scores.masked_fill_(self.mask.bool()[:num_tokens, :num_tokens], -torch.inf)\n        attn_weights = torch.softmax(attn_scores, dim=-1)\n        # 加权求和得到每个头的输出\n        context = (attn_weights @ V).transpose(1, 2).contiguous().view(b, num_tokens, d_in)\n        # 最终输出映射\n        return self.out_proj(context)\n\n# ============ 新增：TransformerBlock 类 ============\nclass TransformerBlock(nn.Module):\n    def __init__(self, cfg):\n        \"\"\"\n        cfg 需要包含的键：\n        - emb_dim: 嵌入维度\n        - context_length: 序列长度（用于生成掩码）\n        - n_heads: 注意力头数\n        - drop_rate: 注意力 dropout 概率（可不用，本例子保留接口但不实现）\n        - qkv_bias: 是否在 Q/K/V 映射中使用偏置\n        此外可选 drop_shortcut（残差 shortcut 上的 dropout）可作为一个参数或直接从 cfg 读取。\n        \"\"\"\n        super().__init__()\n        # 1. 第一个 LayerNorm（用于注意力之前）\n        self.norm1 = LayerNorm(cfg[\"emb_dim\"])\n        # 2. 多头注意力模块\n        self.att = MultiHeadAttention(cfg)\n        # 3. 第二个 LayerNorm（用于 FFN 之前）\n        self.norm2 = LayerNorm(cfg[\"emb_dim\"])\n        # 4. 前馈网络\n        self.ff = FeedForward(cfg)\n        # 5. 可选的残差 shortcut Dropout（如果提供 drop_shortcut 就用，否则恒等映射）\n        if \"drop_shortcut\" in cfg and cfg[\"drop_shortcut\"] > 0:\n            self.drop_shortcut = nn.Dropout(cfg[\"drop_shortcut\"])\n        else:\n            self.drop_shortcut = nn.Identity()   # 什么都不做\n\n    def forward(self, x):\n        # 第一条残差连接：注意力的捷径\n        # shortcut = x，经过 norm1 和 att 后，加到 shortcut 上\n        shortcut1 = x\n        # 注意：在 shortcut 上可以加 Dropout（很多实现加在 identiy 路径上，也可加在 main 路径后，此处遵循常见做法）\n        x = self.norm1(x)\n        x = self.att(x)\n        x = x + self.drop_shortcut(shortcut1)   # 第一条残差\n\n        # 第二条残差连接：FFN 的捷径\n        shortcut2 = x\n        x = self.norm2(x)\n        x = self.ff(x)\n        x = x + self.drop_shortcut(shortcut2)   # 第二条残差\n        return x\n\n# ============ 测试 TransformerBlock ============\nif __name__ == \"__main__\":\n    # 配置参数\n    cfg = {\n        \"emb_dim\": 4,               # 嵌入维度，为例子设小\n        \"context_length\": 6,        # 序列长度\n        \"n_heads\": 2,               # 注意力头数（需要能被 emb_dim 整除）\n        \"drop_rate\": 0.0,           # 注意力暂未用到 dropout\n        \"qkv_bias\": False,\n        \"drop_shortcut\": 0.1        # 残差上的 dropout 概率\n    }\n\n    # 创建 block\n    block = TransformerBlock(cfg)\n\n    # 构造虚拟输入：batch_size=2，序列长度=6，特征维度=4\n    dummy_input = torch.randn(2, 6, 4)   # 随机生成\n\n    # 前向传播\n    output = block(dummy_input)\n\n    # 打印输入/输出形状，检查是否正确\n    print(\"输入形状:\", dummy_input.shape)   # [2,6,4]\n    print(\"输出形状:\", output.shape)        # 应该和输入完全一样 [2,6,4]\n\n    # 也可以查看参数总量\n    total_params = sum(p.numel() for p in block.parameters())\n    print(f\"TransformerBlock 参数总量: {total_params}\")\n```\n\n**代码讲解（如同老师指着白板一步步说）：**\n\n1. `__init__` 里我们定义了四个主要零件：`self.norm1`、`self.att`、`self.norm2`、`self.ff`。  \n2. `self.drop_shortcut` 是一个开关：如果配置里给了 `drop_shortcut` 的值大于0，就用真正的 `nn.Dropout`，否则用 `nn.Identity()`（即什么都不做）。  \n3. `forward` 方法中，数据流水线有两条明显的“加回来”的操作：\n   - 先把输入复制给 `shortcut1`，然后走 `norm1 → att`，最后 `x + shortcut1`（`shortcut1` 可能被 Dropout 处理过）。\n   - 再把结果复制给 `shortcut2`，然后走 `norm2 → ff`，最后 `x + shortcut2`。\n4. 这种**“先归一化再加工，再残差相加”**的模式就是著名的 **Pre-LN Transformer**。它让训练更稳定，梯度流动更顺畅，你可以把它想象成：“每个车间先安检（归一化），再干活，最后不忘把安检前的原件也给上。”\n5. 最后测试部分展示了 block 输入和输出形状保持一致，这正是残差连接的要求——不能改变维度，否则加不回去。\n\n**这一步你新学到的东西**：  \n- 如何把前面独立学习的注意力、FFN、层归一化和残差思想，按照正确的顺序装配成一个独立的、可堆叠的 Transformer 块。  \n- 数据的流向逻辑：归一化 → 子层 → 加残差，重复两次。  \n- 快捷路径上的 Dropout（`drop_shortcut`）是一个可选的正则化技巧，为深层模型提供额外的鲁棒性。\n\n现在你已经拥有了一个完整的 Transformer 核心单元，可以像搭积木一样，把它复制 N 次堆叠起来，配上词嵌入和输出头，就构成了完整的 GPT 模型——这将在后续步骤中实现。",
-      "7": "好，现在你手里已经有了 Transformer Block 的“零件”：多头注意力（你之前实现的 `MultiHeadAttention`，能帮每个词看到上下文）、前馈网络（`FeedForward`，两层线性 + GELU，把每个位置的表示再加工一遍）、层归一化（`LayerNorm`，把数据拉回到“平均为 0、方差为 1”再缩放），以及残差连接的概念（把输入抄一条近路，绕开计算直接加到输出上）。  \n这一步要做的就是**把这些零件按正确的顺序拼起来，让数据在 Block 里安全、高效地流动**。\n\n---\n\n## 1. 先讲个做饭的类比\n\n想象你要复刻一道复杂的菜，比如“红烧牛腩”。  \n你有一个“主流程”：先焯水去腥（类似于清洗数据），然后下锅炒香、加调料炖煮。  \n但大厨告诉你，更好的做法是：\n\n- **每次重要操作之前，先“尝一尝”当前的味道，把它调整到最平衡的状态。** 比如，在加酱油之前，先把锅里的汤汁浓度、咸度调到一个标准水平，这样加酱油时才不会因为上一轮的味道太重或太淡而毁掉整锅菜。\n- **每次加工完之后，再把这个加工前的“原汤”盛一小勺回来，倒进锅里。** 这么一来，哪怕这次炒糊了一点，原汤还能拯救一下，保证整体味道不会跑偏。\n\n在这个例子里：\n- **“尝一尝、调到平衡”** = LayerNorm（把数据分布调到标准状态）\n- **“加工（加酱油/炒香）”** = 注意力 / 前馈网络\n- **“把原汤倒回来”** = 残差连接（shortcut）\n- **“每次重要操作之前先尝”** = Pre-LN 模式：LayerNorm 放在注意力 / 前馈网络 **前面**，而不是后面\n\n这步实现的就是 **Pre-LN 的组装顺序**。\n\n---\n\n## 2. 这步到底在做什么（白话版）\n\n你要在 `TransformerBlock` 的 `forward` 方法里写好数据的流动路线。  \n路线分两小段，每一段的结构一模一样：\n\n**第一段（注意力子层）：**\n1. 把进来的“原汤”保存一份（`shortcut = x`）\n2. 先 LayerNorm 把数据洗一洗、拉到标准范围\n3. 再送入多头注意力，让词与词之间交流\n4. 对注意力输出做一次 Dropout（随机丢掉一些值，防过拟合）\n5. 把 Dropout 后的结果 **加上** 之前保存的 shortcut（原汤倒回）\n6. 这一步的输出就是 _经过了注意力增强，但又带着原始信息_ 的新表示\n\n**第二段（前馈子层）：**\n1. 再次保存 shortcut（现在的 `x`）\n2. 再次 LayerNorm\n3. 送入前馈网络 `FeedForward`\n4. Dropout\n5. 加上 shortcut\n6. 得到整个 Block 的最终输出\n\n整个过程两个核心规律：\n- **先 Norm，再操作（Pre-LN）**\n- **操作后一定加上残差（把原始输入加回来）**\n\n为什么这么做？因为 Pre-LN 的梯度流动更稳定，训练起来更不容易崩，尤其在深层 Transformer 里非常重要。\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 类比中的概念 | 代码 / 专业术语 | 简短解释（你已学过的） |\n|------------|----------------|----------------------|\n| 原汤 | shortcut = x | 将输入做一份拷贝，稍后用于残差相加 |\n| 尝一尝、调到平衡 | `self.norm1(x)` / `self.norm2(x)` | LayerNorm：把每个样本的特征维度归一化，让数值稳定 |\n| 加工（炒香 / 加调料） | `self.att(x)` （多头注意力）<br>`self.ff(x)` （前馈网络） | 已经实现：att 完成序列内交互，ff 对每个位置单独变换 |\n| 防止某一种味道太重、过拟合 | `self.drop_shortcut(x)` | Dropout：训练时随机把一部分值置 0，提高泛化性 |\n| 把原汤倒回来 | `x = drop(...) + shortcut` | 残差连接：让梯度可以“抄近路”回传，缓解梯度消失 |\n\n**注意：这里 Dropout 是加在残差相加之前的，而不是加在 Attention/FFN 输出前。** 这跟原始 Transformer 是一样的：对子层的输出应用 dropout 后再与 shortcut 相加。\n\n---\n\n## 4. 用一个极小的数字例子走一遍流程\n\n假设输入 `x` 是一个形状为 `(1, 2, 4)` 的张量，意思是：\n- 1 个句子（批量大小=1）\n- 2 个 token\n- 每个 token 用 4 维向量表示\n\n为理解残差相加，我们只关注 **形状不变** 这件事。  \n每一步的形状变化如下（你可以像检查流水线一样看）：\n\n1. 输入 `x` 形状：`(1, 2, 4)`\n2. `shortcut = x` → `(1, 2, 4)`\n3. `x = self.norm1(x)` → 还是 `(1, 2, 4)`，数值被归一化\n4. `x = self.att(x)` → 还是 `(1, 2, 4)`，但每个 token 融合了其他 token 的信息\n5. `x = self.drop_shortcut(x)` → 同样形状，有些位置被随机置零\n6. `x = x + shortcut` → 形状 `(1, 2, 4)`，实现了残差相加（因为形状完全一致，直接元素级相加）\n\n然后第二段同理，最终输出形状仍然是 `(1, 2, 4)`。\n\n**这意味着 Transformer Block 不会改变输入的形状**，它只是在内容上不断混合、非线形变换，同时始终保留原始信号的直达路径。\n\n你可以用一个具体数值试试：\n- 假设 shortcut 的某个位置是 `2.0`，注意力输出经过 LN 和 att 后该位置是 `0.3`，dropout 没把它清零，则相加后该位置变为 `2.3`。这样即使注意力这次学得很少，原始信息仍然通过了。\n\n---\n\n## 5. 可运行的完整代码（含中文注释）\n\n下面给出完整的 `TransformerBlock` 类，包括你之前实现的 `LayerNorm`、`MultiHeadAttention`、`FeedForward`，以及新增的 `forward` 方法。  \n为了代码能独立运行，我把前置类也一并写入，但用分割线标出“已学内容”和“本步骤重点”。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\n# ------------------------------------------------------------\n# 以下是你已经完成的部分（MultiHeadAttention, GELU, FeedForward, LayerNorm）\n# 这里重新列出以保证代码可以直接运行\n# ------------------------------------------------------------\n\nclass MultiHeadAttention(nn.Module):\n    def __init__(self, d_in, d_out, context_length, dropout, num_heads, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0, \"d_out must be divisible by num_heads\"\n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.out_proj = nn.Linear(d_out, d_out)  # 输出投影\n        self.dropout = nn.Dropout(dropout)\n        self.register_buffer('mask', torch.triu(torch.ones(context_length, context_length), diagonal=1))\n\n    def forward(self, x):\n        b, num_tokens, d_in = x.shape\n        # 1. 生成 Q, K, V\n        queries = self.W_query(x)  # (b, seq, d_out)\n        keys = self.W_key(x)\n        values = self.W_value(x)\n        # 2. 拆成多头\n        queries = queries.view(b, num_tokens, self.num_heads, self.head_dim).transpose(1,2)\n        keys    = keys.view(b, num_tokens, self.num_heads, self.head_dim).transpose(1,2)\n        values  = values.view(b, num_tokens, self.num_heads, self.head_dim).transpose(1,2)\n        # 3. 注意力分数 + mask + softmax\n        attn_scores = queries @ keys.transpose(2,3)  # (b, heads, seq, seq)\n        mask_bool = self.mask.bool()[:num_tokens, :num_tokens]  # 只看前面的 token\n        attn_scores.masked_fill_(mask_bool, -torch.inf)\n        attn_weights = torch.softmax(attn_scores / keys.shape[-1]**0.5, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        # 4. 加权求和\n        context_vec = (attn_weights @ values).transpose(1,2).contiguous().view(b, num_tokens, self.d_out)\n        context_vec = self.out_proj(context_vec)\n        return context_vec\n\nclass LayerNorm(nn.Module):\n    def __init__(self, emb_dim):\n        super().__init__()\n        self.eps = 1e-5\n        self.scale = nn.Parameter(torch.ones(emb_dim))  # 可学习的缩放\n        self.shift = nn.Parameter(torch.zeros(emb_dim)) # 可学习的平移\n\n    def forward(self, x):\n        mean = x.mean(dim=-1, keepdim=True)\n        var = x.var(dim=-1, keepdim=True, unbiased=False)\n        norm_x = (x - mean) / torch.sqrt(var + self.eps)\n        return self.scale * norm_x + self.shift\n\nclass GELU(nn.Module):\n    def __init__(self):\n        super().__init__()\n    def forward(self, x):\n        return 0.5 * x * (1 + torch.tanh(\n            torch.sqrt(torch.tensor(2.0 / torch.pi)) *\n            (x + 0.044715 * torch.pow(x, 3))\n        ))\n\nclass FeedForward(nn.Module):\n    def __init__(self, cfg):\n        super().__init__()\n        self.layers = nn.Sequential(\n            nn.Linear(cfg[\"emb_dim\"], 4 * cfg[\"emb_dim\"]),\n            GELU(),\n            nn.Linear(4 * cfg[\"emb_dim\"], cfg[\"emb_dim\"]),\n        )\n    def forward(self, x):\n        return self.layers(x)\n\n# ------------------------------------------------------------\n# 本步骤重点：TransformerBlock 的完整定义（包含 forward 方法）\n# ------------------------------------------------------------\nclass TransformerBlock(nn.Module):\n    def __init__(self, cfg):\n        super().__init__()\n        self.att = MultiHeadAttention(\n            d_in=cfg[\"emb_dim\"],\n            d_out=cfg[\"emb_dim\"],\n            context_length=cfg[\"context_length\"],\n            num_heads=cfg[\"n_heads\"],\n            dropout=cfg[\"drop_rate\"],\n            qkv_bias=cfg[\"qkv_bias\"]\n        )\n        self.ff = FeedForward(cfg)\n        self.norm1 = LayerNorm(cfg[\"emb_dim\"])\n        self.norm2 = LayerNorm(cfg[\"emb_dim\"])\n        self.drop_shortcut = nn.Dropout(cfg[\"drop_rate\"])\n\n    def forward(self, x):\n        # ----- 第一段：注意力子层 + 残差连接（Pre-LN）-----\n        # 保存“原汤”，用于后面的残差相加\n        shortcut = x\n        # 先归一化，再注意力计算\n        x = self.norm1(x)\n        x = self.att(x)\n        # 对子层输出做 dropout，再与 shortcut 相加\n        x = self.drop_shortcut(x)\n        x = x + shortcut   # 残差连接\n\n        # ----- 第二段：前馈子层 + 残差连接（Pre-LN）-----\n        shortcut = x       # 再次保存\n        x = self.norm2(x)  # 先归一化\n        x = self.ff(x)     # 前馈网络\n        x = self.drop_shortcut(x)\n        x = x + shortcut   # 第二次残差连接\n\n        return x\n\n# ------------------------------------------------------------\n# 测试：创建一个迷你配置，运行一次 forward\n# ------------------------------------------------------------\nif __name__ == \"__main__\":\n    cfg = {\n        \"emb_dim\": 16,\n        \"context_length\": 8,\n        \"n_heads\": 4,\n        \"drop_rate\": 0.1,\n        \"qkv_bias\": False\n    }\n    block = TransformerBlock(cfg)\n    # 构造一个假输入：batch=2, seq=4, emb_dim=16\n    dummy_input = torch.randn(2, 4, 16)\n    output = block(dummy_input)\n    print(\"输入形状:\", dummy_input.shape)\n    print(\"输出形状:\", output.shape)   # 应该也是 (2, 4, 16)\n    print(\"输出不等于输入 (因为经过了处理):\", not torch.allclose(output, dummy_input))\n```\n\n**代码核心解释（对应 forward 流程）：**\n- `shortcut = x` 每次都在子层处理前把当前数据拷贝下来。\n- `self.norm1(x)` / `self.norm2(x)` 就是“先把调料调到平衡”。\n- 注意力或前馈网络加工完后，`self.drop_shortcut(x)` 随机扔掉一些微小的扰动，防止网络对特定路径过分依赖。\n- `x = x + shortcut` 把原始信号加回去。因为 `x` 和 `shortcut` 形状完全一样，所以可以直接相加。\n- 注意这里 **Dropout 是直接作用在子层输出上的**，加完之后传递给下一个子层。\n\n这样，一个完整的 Transformer Block 就拼装完成了。你已经把之前所有单独的知识点串成了一条流水线。下一个挑战可能是堆叠多个 Block 形成完整的 GPT 模型，但这会儿先确保这个 Block 就像乐高积木一样，稳固且各司其职。",
-      "8": "我们先不看代码，先讲一个生活中的场景，帮你建立直觉。\n\n---\n\n## 1. 生活化类比：工厂流水线上的“修复传送带”\n\n想象一个玩具工厂，车间里有一条流水线，每个工位负责给玩具增加一点细节：\n\n- 第1个工位：**给玩具画表情**（注意力机制——让玩具学会关注周围其他玩具的特征）\n- 第2个工位：**给玩具做局部精修**（前馈网络——对每个玩具独立加工）\n\n但是这里有个问题：如果某个工位不小心画坏了，或者加工过度，玩具就废了，后面的工位也没法继续。更糟的是，万一某个工位的工人今天心情不好，把玩具的优点全“擦除”了，这个玩具就变回一个空白块，整条流水线等于白干。\n\n于是工程师想了一个聪明的方法：**在每个工位旁边加一条“修复传送带”**。这条传送带不做任何加工，只是把**进入工位之前的原始玩具**原封不动地送到工位出口。然后工人会把“加工后的玩具”和“原始玩具”拼在一起（简单相加），如果加工没做好，原始的部分至少还能保留下来，避免信息完全丢失。\n\n- 加工玩具 = 经过注意力/前馈网络处理的 `x`\n- 原始玩具 = 进入工位前保存的 `shortcut`（也叫残差连接）\n- 拼在一起 = `x = 加工后的x + shortcut`\n\n你可能会问：**形状不一样怎么办？拼不起来啊！**  \n没错，这就要求**每个工位加工后，玩具的尺寸绝不能变**。原来是一个 6 个面、768 个特征点的玩具，加工完还得是 6 个面、768 个特征点，否则传送带送过来的原样玩具和加工完的玩具就不能直接相加了。\n\n所以，验证一个 Transformer Block 有没有被正确拼装，最基础的检查就是：**丢进去一个形状为 (批量, 序列长度, 嵌入维度) 的张量，看出来的形状是不是完全一样。**\n\n---\n\n## 2. 这一步到底要做什么（用最朴素的话）\n\n你现在已经写出 `TransformerBlock` 类：\n\n- 里面有 `norm1`, `att`, `norm2`, `ff`, 还可能有 `drop_shortcut`\n- `forward` 实现了“先 Norm→注意力→残差相加”和“再 Norm→前馈→残差相加”\n\n我们要做的是：**创建一个 Block，随便输入一个假的数据，看输出形状是不是输入形状。**  \n如果形状变了，说明 Block 内部某个操作（注意力、前馈、或者残差相加）写错了。\n\n为什么这一步重要？  \n因为以后你要把很多个这样的 Block 叠在一起，如果形状变了，下一个 Block 就接收不到正确形状的输入，程序会直接报错。这是保证零件“规格统一”的出厂检查。\n\n---\n\n## 3. 专业术语一一对应\n\n| 生活类比               | 代码/概念                     | 解释 |\n|-----------------------|-------------------------------|------|\n| 玩具                   | 张量（tensor）`x`             | 输入数据的基本载体 |\n| 一个玩具的面数         | 序列长度（sequence length）   | 一句话里 token 的个数 |\n| 每个面的特征点数       | 嵌入维度（`emb_dim`）         | 每个 token 被表示成一个固定长度的向量 |\n| 玩具的加工工位         | `att`（多头注意力）或 `ff`（前馈网络） | 对张量进行计算，改变其内部数值，但不改变形状 |\n| 修复传送带             | 残差连接（shortcut）          | 把输入直接加到输出上：`out = processed + input` |\n| 加工前后形状不变       | 张量形状保持 `(batch, seq_len, emb_dim)` | 注意力、FFN、LayerNorm 都设计成保持最后两个维度大小不变 |\n| 出厂检查               | 测试 `out.shape == x.shape`   | 确保 Block 内部逻辑正确 |\n\n补充一点：  \n你之前接触过多头注意力和前馈网络，它们内部都是对最后一维（嵌入维度）做变换，得到的输出依然是同样维度。比如：\n\n- `MultiHeadAttention`：先投影到 Q/K/V，但最后输出的投影矩阵输出维度 = `emb_dim`\n- `FeedForward`：中间维度变为 `4 * emb_dim`，最后线性层映射回 `emb_dim`\n- `LayerNorm`：只做归一化，不改变形状\n\n所以只要这些组件设计正确，残差相加就不会出错。\n\n---\n\n## 4. 一个小数字例子（帮你想象形状不变）\n\n假设我们有：\n\n- 批量大小 = 2（两个句子）\n- 序列长度 = 4（每个句子 4 个词）\n- 嵌入维度 = 3（每个词用一个 3 维向量表示）\n\n输入 `x` 的形状是 **(2, 4, 3)**。\n\n**Block 内部发生了什么？**\n\n1. `shortcut = x` → shortcut 形状 (2,4,3)\n2. `x = norm1(x)` → 还保持 (2,4,3)\n3. `x = att(x)` → 注意力输出形状 (2,4,3) （因为最终线性层输出维度 = 3）\n4. `x = drop(x) + shortcut` → dropout 只随机置零个别值，不改变形状，加法要求两个张量都是 (2,4,3)，得到 (2,4,3)\n\n再重复一次：\n5. `shortcut = x` → (2,4,3)\n6. `x = norm2(x)` → (2,4,3)\n7. `x = ff(x)` → 前馈网络：输入 3 → 中间 12 → 输出 3，形状 (2,4,3)\n8. `x = drop(x) + shortcut` → (2,4,3)\n\n最终输出形状 (2,4,3)，和输入一模一样。\n\n如果某一步变成 (2,4,4)，那第 8 步加法就会报错，提示张量尺寸不匹配。我们的测试就是提前抓住这种错误。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n下面给出完整的测试代码。假设你已经有了 `MultiHeadAttention`, `LayerNorm`, `GELU`, `FeedForward` 以及 `TransformerBlock` 的定义（与之前步骤一致）。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 假设你已经实现了这些（此处省略完整定义，只给出必要的框架）\n# 实际运行时请确保它们已存在，或者从之前章节导入\n\nclass GELU(nn.Module):\n    def __init__(self):\n        super().__init__()\n    def forward(self, x):\n        return 0.5 * x * (1 + torch.tanh(\n            torch.sqrt(torch.tensor(2.0 / torch.pi)) *\n            (x + 0.044715 * torch.pow(x, 3))\n        ))\n\nclass FeedForward(nn.Module):\n    def __init__(self, cfg):\n        super().__init__()\n        self.layers = nn.Sequential(\n            nn.Linear(cfg[\"emb_dim\"], 4 * cfg[\"emb_dim\"]),\n            GELU(),\n            nn.Linear(4 * cfg[\"emb_dim\"], cfg[\"emb_dim\"]),\n        )\n    def forward(self, x):\n        return self.layers(x)\n\nclass LayerNorm(nn.Module):  # 简单版，接收最后一维\n    def __init__(self, emb_dim):\n        super().__init__()\n        self.eps = 1e-5\n        self.scale = nn.Parameter(torch.ones(emb_dim))\n        self.shift = nn.Parameter(torch.zeros(emb_dim))\n    def forward(self, x):\n        mean = x.mean(dim=-1, keepdim=True)\n        var = x.var(dim=-1, keepdim=True, unbiased=False)\n        norm_x = (x - mean) / torch.sqrt(var + self.eps)\n        return self.scale * norm_x + self.shift\n\nclass MultiHeadAttention(nn.Module):  # 简化版，输出维度=emb_dim\n    def __init__(self, d_in, d_out, context_length, dropout, num_heads, qkv_bias=False):\n        super().__init__()\n        self.d_out = d_out\n        self.num_heads = num_heads\n        self.head_dim = d_out // num_heads\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.out_proj = nn.Linear(d_out, d_out)\n        self.dropout = nn.Dropout(dropout)\n        self.register_buffer(\"mask\", torch.triu(torch.ones(context_length, context_length), diagonal=1))\n\n    def forward(self, x):\n        b, num_tokens, d_in = x.shape\n        keys = self.W_key(x)\n        queries = self.W_query(x)\n        values = self.W_value(x)\n        # 拆成多头\n        keys = keys.view(b, num_tokens, self.num_heads, self.head_dim).transpose(1,2)\n        queries = queries.view(b, num_tokens, self.num_heads, self.head_dim).transpose(1,2)\n        values = values.view(b, num_tokens, self.num_heads, self.head_dim).transpose(1,2)\n        attn_scores = queries @ keys.transpose(2,3)\n        mask_bool = self.mask.bool()[:num_tokens, :num_tokens]\n        attn_scores.masked_fill_(mask_bool, -torch.inf)\n        attn_weights = torch.softmax(attn_scores / keys.shape[-1]**0.5, dim=-1)\n        attn_weights = self.dropout(attn_weights)\n        context_vec = (attn_weights @ values).transpose(1,2).contiguous().view(b, num_tokens, self.d_out)\n        context_vec = self.out_proj(context_vec)\n        return context_vec\n\n# 定义 TransformerBlock\nclass TransformerBlock(nn.Module):\n    def __init__(self, cfg):\n        super().__init__()\n        self.att = MultiHeadAttention(\n            d_in=cfg[\"emb_dim\"],\n            d_out=cfg[\"emb_dim\"],\n            context_length=cfg[\"context_length\"],\n            num_heads=cfg[\"n_heads\"],\n            dropout=cfg[\"drop_rate\"],\n            qkv_bias=cfg[\"qkv_bias\"]\n        )\n        self.ff = FeedForward(cfg)\n        self.norm1 = LayerNorm(cfg[\"emb_dim\"])\n        self.norm2 = LayerNorm(cfg[\"emb_dim\"])\n        self.drop_shortcut = nn.Dropout(cfg[\"drop_rate\"])\n\n    def forward(self, x):\n        # 第一部分：注意力 + 残差\n        shortcut = x\n        x = self.norm1(x)\n        x = self.att(x)\n        x = self.drop_shortcut(x)\n        x = x + shortcut   # 形状必须完全一致\n\n        # 第二部分：前馈 + 残差\n        shortcut = x\n        x = self.norm2(x)\n        x = self.ff(x)\n        x = self.drop_shortcut(x)\n        x = x + shortcut\n        return x\n\n# ---- 测试形状保持不变 ----\ncfg = {\n    \"emb_dim\": 768,        # 嵌入维度\n    \"context_length\": 6,   # 序列长度（这个例子中序列长度是 6）\n    \"n_heads\": 12,         # 注意力头数（必须能整除 emb_dim）\n    \"drop_rate\": 0.1,      # dropout 概率\n    \"qkv_bias\": False      # Q/K/V 线性层是否用偏置\n}\n\ntorch.manual_seed(123)\nblock = TransformerBlock(cfg)\n\n# 创建一个随机输入张量，形状 (batch_size=2, seq_len=6, emb_dim=768)\nx = torch.randn(2, 6, 768)\n\n# 执行一次前向传播\nout = block(x)\n\n# 打印输出形状\nprint(\"输入形状:\", x.shape)\nprint(\"输出形状:\", out.shape)\n\n# 验证形状是否相同\nassert out.shape == x.shape, f\"形状不匹配！输入是{x.shape}，输出是{out.shape}\"\nprint(\"✅ 测试通过：TransformerBlock 的输出形状与输入形状一致！\")\n```\n\n**运行结果**会是：\n\n```\n输入形状: torch.Size([2, 6, 768])\n输出形状: torch.Size([2, 6, 768])\n✅ 测试通过：TransformerBlock 的输出形状与输入形状一致！\n```\n\n如果因为某个组件写错导致输出形状变成 `(2,6,3072)` 或其他，程序会报 `AssertionError`，告诉你形状不匹配。这能帮你快速定位问题。\n\n---\n\n**总结**：这一步就像出厂前的“尺寸卡尺检测”，确保 Block 内部所有操作都没有意外改变张量形状，保证残差连接能正确相加，从而可以放心地将多个 Block 堆叠成深层 Transformer 网络。",
-      "9": "好的，现在我们要学习如何**统计一个完整 Transformer Block 的参数量**。  \n这就像我们组装好了一台复杂的机器，想知道它总共用了多少个可调节的“旋钮”和“齿轮”——也就是**模型的大小**。\n\n---\n\n## 1. 生活化类比：数一数乐高城堡用了多少块积木\n\n想象你刚刚按照图纸，把一堆乐高积木拼成了一座小城堡。  \n城堡的每一部分——塔楼、城墙、大门——都是由许多小积木块组成的。  \n\n- 有些积木是固定的装饰件，比如一个不能活动的雕像（对应**不可训练参数**，我们不管它）。  \n- 有些积木是可以旋转、调节的，比如可以开合的吊桥、可以转向的炮台（对应**可训练参数，即 requires_grad=True 的权重**）。  \n\n现在，你想知道：“我的城堡里到底有多少个可以活动的零件？”  \n\n- 你可以用手指数：塔楼 200 个，城墙 500 个，大门 100 个……然后加起来。\n- 或者直接用程序扫描一遍，自动数出来。\n\n在这步里，我们要做的就是 **“用代码自动数出 Transformer Block 里所有可调节的权重数量”**。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词）\n\n我们已经用代码搭建了一个 `TransformerBlock`，它内部包含：\n- 多头注意力\n- 前馈网络\n- 两个层归一化\n- 残差连接的随机丢弃层（Dropout）\n\n我们想知道这个 Block **总共有多少个“可训练”的数字**（即那些会被梯度下降更新的数）。\n\n在 PyTorch 里：\n- **参数**（parameter）就是神经网络里需要学习的数字，比如线性层的 `weight` 和 `bias`。\n- `p.numel()` 可以告诉你一个参数张量里总共有多少个数字。\n- `p.requires_grad` 可以判断这个参数是不是需要被训练（通常都是 `True`，除非刻意冻结）。\n\n我们要做的就是：\n1. 循环 Block 里的所有参数。\n2. 只挑出 `requires_grad=True` 的那些。\n3. 对每个参数，用 `numel()` 数出它有多少个数字。\n4. 把它们全部加总，打印出来。\n5. 同时按子模块（注意力、FFN、LayerNorm）分别统计，看看各部分各占多少。\n\n最终你会得到一个数字，比如 “总参数：7,088,640 个”。  \n这就是这个 Transformer Block 的“体积”，它直接决定了模型需要多少显存来存储和训练。\n\n---\n\n## 3. 生活词语和专业术语一一对应\n\n| 生活类比 | 代码中的概念 | 说明 |\n|---------|------------|------|\n| 乐高城堡 | `TransformerBlock` 实例 | 我们组装好的神经网络块 |\n| 可活动零件 | `requires_grad=True` 的参数 (`nn.Parameter`) | 需要梯度更新，被训练的数字 |\n| 不可活动的装饰 | `requires_grad=False` 或者不是 `nn.Parameter` 的东西 | 我们不统计它 |\n| 数一个齿轮的齿数 | `p.numel()` | 数出一个参数张量里有多少个数字 |\n| 把各零件的齿数加起来 | `sum(p.numel() ...)` | 得到总参数数量 |\n| 分区域统计（塔楼/城墙） | 按子模块统计（att, ff, norm…） | 看各部分各占多少参数 |\n\n---\n\n## 4. 用小数字例子，逐步算出参数量\n\n假设我们有一个**迷你版的 Transformer Block**，配置如下：\n```python\ncfg = {\n    \"emb_dim\": 4,          # 词向量长度（很小，方便手算）\n    \"n_heads\": 2,         # 注意力头数\n    \"context_length\": 8,  # 序列长度（暂时用不到）\n    \"drop_rate\": 0.0,     # Dropout 不添加额外参数\n    \"qkv_bias\": False     # Q,K,V 层不用偏置\n}\n```\n\n### 4.1 多头注意力（MultiHeadAttention）的参数\n你已经学过，多头注意力内部有四个线性变换：Q、K、V、输出投影。  \n每头维度 `head_dim = emb_dim // n_heads = 4//2 = 2`。  \n- Q 层：`nn.Linear(4, 4, bias=False)`  →  weight 形状 `(4,4)`，共 4×4 = 16 个参数  \n- K 层：同上 16 个参数  \n- V 层：同上 16 个参数  \n- 输出投影：`nn.Linear(4, 4, bias=False)`  →  16 个参数  \n总注意力参数：16×4 = **64 个**\n\n### 4.2 前馈网络（FeedForward）的参数\n```python\nFeedForward:\n  线性层1: nn.Linear(4, 4*4=16)    → weight 形状 (16,4) → 16×4=64, 若有 bias 再加 16\n  线性层2: nn.Linear(16, 4)        → weight 形状 (4,16) → 4×16=64, 若有 bias 再加 4\n```\n假设默认 bias=True，则：\n- 层1：weight 64 + bias 16 = 80\n- 层2：weight 64 + bias 4 = 68\n总 FFN 参数：80+68 = **148 个**\n\n### 4.3 层归一化（LayerNorm）的参数\nLayerNorm 只有两个可学习参数：`scale` 和 `shift`，形状都和 `emb_dim` 一样。  \n所以一个 LayerNorm：`scale(4)` + `shift(4)` = 8 个参数。  \nBlock 里有 2 个 LayerNorm：`norm1` 和 `norm2`，共 **16 个参数**\n\n### 4.4 Dropout 层有没有参数？\n`nn.Dropout` **不包含任何可训练参数**，它只是在前向传播时随机置零，不增加参数量。  \n所以这里为 0。\n\n### 4.5 整个 Block 总参数量\n总参数 = 注意力 64 + FFN 148 + LayerNorm 16 = **228 个参数**\n\n用程序跑一遍，你会看到类似的数字，这能让你直观感受到模型大小。当 `emb_dim=768` 时，这个数字会变得很大，但原理完全一样。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n下面这段代码，基于你前面已经定义好的 `TransformerBlock` 类，直接统计并打印参数量。  \n如果你没保存之前的代码，请在文件开头重新定义那些类（MultiHeadAttention, LayerNorm, GELU, FeedForward, TransformerBlock）。  \n为了完整性，我在代码开头用简短的注释提醒你导入或粘贴之前的实现。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ====================================================\n# 如果你已经有之前定义的 MultiHeadAttention、LayerNorm、\n# GELU、FeedForward、TransformerBlock，可以直接跳过本节。\n# 如果是在新文件里，请把前面的类定义复制到这里。\n# 此处假定这些类都已存在。\n# ====================================================\n\n# 为了演示，假设我们已经有了 TransformerBlock 类，现在创建一个块\ncfg = {\n    \"emb_dim\": 768,           # 实际的 GPT-2 尺寸（可以改小方便测试）\n    \"n_heads\": 12,\n    \"context_length\": 1024,   # 暂时用不到，但必须提供\n    \"drop_rate\": 0.1,\n    \"qkv_bias\": False\n}\n\n# 创建 TransformerBlock 实例\nblock = TransformerBlock(cfg)\n\n# --------------------------------------------------\n# 1. 统计总参数量\n# --------------------------------------------------\ntotal_params = sum(p.numel() for p in block.parameters() if p.requires_grad)\nprint(f\"总可训练参数数量: {total_params:,}\")\n\n# --------------------------------------------------\n# 2. 按子模块分别统计\n# --------------------------------------------------\ndef count_params(module):\n    \"\"\"统计一个子模块里所有可训练参数的个数\"\"\"\n    return sum(p.numel() for p in module.parameters() if p.requires_grad)\n\nprint(f\"注意力机制 (att):     {count_params(block.att):,} 个参数\")\nprint(f\"前馈网络 (ff):        {count_params(block.ff):,} 个参数\")\nprint(f\"层归一化1 (norm1):    {count_params(block.norm1):,} 个参数\")\nprint(f\"层归一化2 (norm2):    {count_params(block.norm2):,} 个参数\")\n# dropout 没有参数，也打印一下，确认是 0\nprint(f\"残差 Dropout (shortcut): {count_params(block.drop_shortcut):,} 个参数\")\n\n# --------------------------------------------------\n# 3. 验证总和是否一致（可选）\n# --------------------------------------------------\nsubtotal = (count_params(block.att) + \n            count_params(block.ff) + \n            count_params(block.norm1) + \n            count_params(block.norm2) + \n            count_params(block.drop_shortcut))\nprint(f\"各部分参数总和: {subtotal:,}\")\nprint(\"各部分总和是否等于总参数？\", total_params == subtotal)\n```\n\n**输出示例（当 emb_dim=768 时）**：\n```\n总可训练参数数量: 7,088,640\n注意力机制 (att):     2,362,368 个参数\n前馈网络 (ff):        4,720,128 个参数\n层归一化1 (norm1):    1,536 个参数\n层归一化2 (norm2):    1,536 个参数\n残差 Dropout (shortcut): 0 个参数\n各部分参数总和: 7,088,640\n各部分总和是否等于总参数？ True\n```\n\n你会发现，**绝大多数参数都集中在前馈网络里（约占 2/3）**，注意力次之，层归一化几乎可以忽略不计。这就是现代 Transformer 的设计特点。\n\n---\n\n通过这一步，你不仅学会了如何数参数，还直观地看到了一个 Transformer Block 的“重量分布”，这对以后估算显存、设计模型大小非常有帮助。",
-      "10": "我们已经把一个 Transformer Block 的“硬件”搭好了：注意力、前馈网络、两个 LayerNorm、残差连接，全都串在了一起。现在我们要做一次“通水测试”——确认反向传播时，梯度（也就是告诉参数该如何调整的信号）能顺利从最终输出流回到最开始的参数，而且流量（梯度大小）合理，既不会堵住（消失），也不会冲垮（爆炸）。这一步骤在工程上称为**验证梯度流**。\n\n---\n\n## 1. 生活化类比：给水管系统做通水测试\n\n想象你刚装修完一套复杂的自来水管网，管道有粗有细，还有很多三通、阀门。在正式供水前，你会打开总阀门，然后到每一个水龙头处放水，看水是否顺畅流出，水流速度是否正常。如果某个水龙头不出水或者水流极小，说明管道有堵塞；如果水流太猛把水龙头冲坏了，说明水压过高。\n\n在神经网络里：\n- **水** = 梯度（损失对参数的导数，告诉参数该往哪个方向改、改多大）\n- **水管** = 网络层之间的连接（包括线性层、注意力、残差连接等）\n- **总阀门** = 损失函数（loss）\n- **水龙头** = 每一层的参数（比如 `W_query` 权重）\n- **水流速度** = 梯度的范数（一个数字，表示梯度向量“有多长”，反映信号强弱）\n\n做梯度流检查就是：**刻意让网络算出一个损失值，打开“反向传播”的开关，看各个参数的梯度是否存在（有没有水），以及大小是否合理（水流速度正常）**。如果某层梯度全是 0，说明信号在这里中断了；如果某层梯度大得离谱（比如上百万），训练时参数会剧烈震荡，无法收敛。\n\n---\n\n## 2. 用最少的专业词讲清楚这一步要做什么\n\n1. **拿到 Transformer Block 的输出 `out`**，它是形状为 `(batch_size, seq_len, emb_dim)` 的张量。\n2. **构造一个极简单的“假损失”**：因为真实的训练任务（如语言模型）需要完整的数据和标签，这里为了快速测试，我们直接对 `out` 所有元素求平均，得到一个标量，比如 `loss = out.mean()`。这个标量就像“总阀门”的起点。\n3. **调用 `loss.backward()`**：PyTorch 会从 `loss` 出发，沿着计算图反向走一遍，自动计算出每一层参数的梯度，并存储在参数的 `.grad` 属性里。\n4. **查看几个关键参数的梯度**：比如注意力里 Q 的权重矩阵 `block.att.W_query.weight`，取出它的 `.grad`，然后计算这个梯度矩阵的范数（常用 L2 范数，即所有元素平方和的平方根）。如果范数大于 0 且在一个合理范围（比如 `1e-5` 到 `1e3` 之间，取决于网络和输入），说明梯度成功抵达了深层参数，网络是“通”的。\n\n---\n\n## 3. 类比与专业术语对应\n\n| 生活化概念 | 深度学习术语 |\n|------------|--------------|\n| 水管网络 | Transformer Block 的计算图 |\n| 总阀门打开 | 调用 `loss.backward()`，启动反向传播 |\n| 水 | 梯度（`param.grad`） |\n| 水流速度 | 梯度范数（`grad.norm()`，标量） |\n| 某个水龙头没水 | 某参数的 `grad` 是 `None` 或全 0（梯度消失） |\n| 某个水龙头水流猛冲 | 梯度范数极大（梯度爆炸） |\n| 水管没有接错 | 所有参数都有合理的非零梯度 |\n\n---\n\n## 4. 小数字例子：逐步计算梯度范数（手工模拟）\n\n假设我们有一个极简的 Transformer Block，里面只有一个线性层 `W`（形状 `2x2`），没有残差，输入 `x` 是 `2x2` 矩阵。我们手工走一遍，理解梯度范数是怎么来的。\n\n**输入：**\n```\nx = [[1, 2],\n     [3, 4]]\n```\n**权重：**\n```\nW = [[0.1, 0.2],\n     [0.3, 0.4]]\n```\n**前向：**\n```\nout = x * W （元素乘，假设简化）\n    = [[1*0.1, 2*0.2],\n       [3*0.3, 4*0.4]]\n    = [[0.1, 0.4],\n       [0.9, 1.6]]\n```\n**损失**：所有元素的均值\n```\nloss = (0.1+0.4+0.9+1.6)/4 = 3.0/4 = 0.75\n```\n**反向传播**（PyTorch自动做）：计算 `∂loss/∂W`，也就是损失对W每个元素的偏导数。由于 `loss` 对 `out` 的每个元素偏导都是 `1/4`（因为求均值），且 `out` 对 `W` 的每个位置就是对应的 `x` 值（因为元素乘），所以：\n```\n∂loss/∂W[0,0] = (1/4) * x[0,0] = 0.25 * 1 = 0.25\n∂loss/∂W[0,1] = 0.25 * 2 = 0.5\n∂loss/∂W[1,0] = 0.25 * 3 = 0.75\n∂loss/∂W[1,1] = 0.25 * 4 = 1.0\n```\n**梯度矩阵**：\n```\ngrad = [[0.25, 0.5],\n        [0.75, 1.0]]\n```\n**梯度范数**（L2 范数）：\n```\n||grad|| = sqrt(0.25² + 0.5² + 0.75² + 1.0²)\n        = sqrt(0.0625 + 0.25 + 0.5625 + 1.0)\n        = sqrt(1.875) ≈ 1.369\n```\n\n这个数字 1.369 就告诉我们“水流速度”大小。如果这个数是 0，说明信号断了；如果是 1e10，说明信号过强。\n\n在真实的 Transformer Block 中，我们会检查 `W_query.weight` 这种大矩阵的梯度范数，确保它不是 0 也不是无穷大。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n假设你前面已经完成了步骤 7-10，拥有了 `TransformerBlock` 类，并且实例化了一个 `block`。下面代码可以直接接在后面运行。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 假设我们已有 TransformerBlock 的定义（来自之前步骤）\n# 这里重新给出最小版本，以便代码独立运行\n# 注意：实际使用时，请用你自己已有的 TransformerBlock，不需要重复定义\n\nclass MultiHeadAttention(nn.Module):  # 简化的占位，仅用于示意\n    def __init__(self, d_in, d_out, context_length, drop_rate, num_heads, qkv_bias=False):\n        super().__init__()\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        # ... 其他层忽略，这里只用 W_query 做示范\n    def forward(self, x):\n        # 简化前向：只过 Q 的线性层并返回，方便测试梯度\n        return self.W_query(x)\n\nclass FeedForward(nn.Module):\n    def __init__(self, emb_dim):\n        super().__init__()\n        self.net = nn.Sequential(\n            nn.Linear(emb_dim, 4*emb_dim),\n            nn.GELU(),\n            nn.Linear(4*emb_dim, emb_dim)\n        )\n    def forward(self, x):\n        return self.net(x)\n\nclass LayerNorm(nn.Module):  # 简化版\n    def __init__(self, emb_dim):\n        super().__init__()\n        self.scale = nn.Parameter(torch.ones(emb_dim))\n        self.shift = nn.Parameter(torch.zeros(emb_dim))\n    def forward(self, x):\n        mean = x.mean(dim=-1, keepdim=True)\n        var = x.var(dim=-1, keepdim=True, unbiased=False)\n        return self.scale * (x - mean) / torch.sqrt(var + 1e-5) + self.shift\n\nclass TransformerBlock(nn.Module):\n    def __init__(self, cfg):\n        super().__init__()\n        self.att = MultiHeadAttention(\n            d_in=cfg[\"emb_dim\"],\n            d_out=cfg[\"emb_dim\"],\n            context_length=cfg[\"context_length\"],\n            num_heads=cfg[\"n_heads\"],\n            drop_rate=cfg[\"drop_rate\"],\n            qkv_bias=cfg[\"qkv_bias\"]\n        )\n        self.ff = FeedForward(cfg[\"emb_dim\"])\n        self.norm1 = LayerNorm(cfg[\"emb_dim\"])\n        self.norm2 = LayerNorm(cfg[\"emb_dim\"])\n        self.drop_shortcut = nn.Dropout(cfg[\"drop_rate\"])\n\n    def forward(self, x):\n        # 第1个残差块：注意力\n        shortcut = x\n        x = self.norm1(x)\n        x = self.att(x)\n        x = self.drop_shortcut(x)\n        x = x + shortcut\n\n        # 第2个残差块：前馈网络\n        shortcut = x\n        x = self.norm2(x)\n        x = self.ff(x)\n        x = self.drop_shortcut(x)\n        x = x + shortcut\n        return x\n\n\n# ---------- 梯度流测试 ----------\n\n# 1. 配置参数（与前面步骤一致）\ncfg = {\n    \"vocab_size\": 1000,          # 这个块本身不用，但保留\n    \"emb_dim\": 768,\n    \"context_length\": 1024,\n    \"n_heads\": 12,\n    \"drop_rate\": 0.1,\n    \"qkv_bias\": False\n}\n\n# 2. 实例化块\nblock = TransformerBlock(cfg)\n\n# 3. 创建随机输入（模拟一个批次：2个句子，每个句子6个token，每个token 768维向量）\ntorch.manual_seed(123)\nx = torch.randn(2, 6, 768)\n\n# 4. 前向传播得到输出\nout = block(x)\nprint(f\"输出形状: {out.shape}\")  # 应为 (2, 6, 768)\n\n# 5. 构造一个简单的标量损失（所有元素的平均值）\nloss = out.mean()\nprint(f\"损失值: {loss.item():.4f}\")\n\n# 6. 反向传播，计算所有参数的梯度\nloss.backward()\n\n# 7. 检查几个关键参数的梯度范数\n#    - 注意力中 Q 的权重矩阵\ngrad_Wq = block.att.W_query.weight.grad\nif grad_Wq is not None:\n    norm_Wq = grad_Wq.norm().item()\n    print(f\"注意力 Q 权重梯度的 L2 范数: {norm_Wq:.6f}\")\nelse:\n    print(\"警告：注意力 Q 权重的梯度为 None\")\n\n#    - 前馈网络第一层线性层的权重\ngrad_ff1 = block.ff.net[0].weight.grad\nif grad_ff1 is not None:\n    norm_ff1 = grad_ff1.norm().item()\n    print(f\"前馈网络第1层权重梯度的 L2 范数: {norm_ff1:.6f}\")\nelse:\n    print(\"警告：前馈网络第1层权重梯度为 None\")\n\n#    - LayerNorm 的 scale 参数（norm1）\ngrad_ln_scale = block.norm1.scale.grad\nif grad_ln_scale is not None:\n    norm_ln = grad_ln_scale.norm().item()\n    print(f\"第一个 LayerNorm 的 scale 参数梯度范数: {norm_ln:.6f}\")\nelse:\n    print(\"警告：LayerNorm scale 梯度为 None\")\n\n# 可选：再统计所有参数的梯度范数，看有没有漏掉的\ntotal_params_with_grad = 0\nfor name, param in block.named_parameters():\n    if param.grad is not None:\n        total_params_with_grad += 1\nprint(f\"拥有非空梯度的参数总数: {total_params_with_grad}\")\n```\n\n**预期输出：**\n- 输出形状 `(2, 6, 768)`\n- 损失值大约在 0 左右（因为输入是标准正态，输出均值接近 0）\n- 梯度范数应该是**合理正数**（例如 Q 权重梯度范数在 `1e-1` 到 `1e1` 数量级，具体值每次运行略有不同，但绝不为 0）\n- 所有参数应该都有非空梯度（`param.grad is not None`）\n\n如果发现某个梯度为 `None`，说明该参数没有参与计算图（比如某层被意外跳过了，或者没有调用）。如果梯度全是 0（`norm=0.0`），说明反向传播在某处中断了。如果梯度范数极大（比如 `1e7`），说明信号被显著放大，可能导致训练不稳定。\n\n至此，我们就完成了 Transformer Block 的“通水测试”，确认整个块不仅在结构上组装正确，而且学习的信号可以顺畅流动，为接下来的训练做好准备。",
-      "11": "我们来用\"造好发动机装进仓库，以后随用随取\"的比喻，把这一步彻底讲明白。\n\n---\n\n## 1. 生活化类比：从\"现场组装\"到\"打包成零件\"\n\n前面几步，你像一个工程师，在车间里把所有零件（多头注意力、前馈网络、LayerNorm、残差连接）一件件组装成了**一台完整的发动机**——即 `TransformerBlock` 类。你调试好、测试过形状和梯度，确认它工作正常。\n\n但到目前为止，这台发动机还只是\"车间的试验台上\"的一个对象。你每次要用它，都得重新跑一遍组装代码。这就好比每次要开车，你都得去车间重新造一台发动机，显然不现实。\n\n**这一步要做的，就是把这台验证好的发动机封装进一个标着\"Transformer块\"的零件箱，贴上标签，放进仓库。** 以后不管你想训练 GPT、BERT 还是任何 Transformer 模型，都只需要写一句 `from transformer_block import TransformerBlock`，就像从仓库直接取出零件箱，立刻就能用，不用重写代码。\n\n这就是软件工程中的**模块化**：把一个功能完整的、可以独立使用的代码写进一个 `.py` 文件，让它变成可复用的模块。\n\n---\n\n## 2. 这步到底要做什么（用最少专业词）\n\n1. **新建一个文件** `transformer_block.py`。\n2. **把所有需要的依赖**（`torch`、`nn`、以及你之前定义的 `MultiHeadAttention`、`LayerNorm`、`GELU`、`FeedForward`）**导入进来**，保证这个文件自身是\"自给自足\"的。\n3. **把 `TransformerBlock` 类的完整定义**（包括 `__init__` 和 `forward` 方法）**写进去**。\n4. **保存文件**。\n5. 然后你在任何其他 Python 脚本里，只需要写 `from transformer_block import TransformerBlock`，就可以直接用这个类了，就像你用 `from torch import nn` 一样自然。\n\n本质上，你是在做\"代码打包\"，把之前零散的代码组织成一个整洁的模块。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活类比                       | 编程/机器学习概念                      |\n| ------------------------------ | ------------------------------------- |\n| 在车间组装发动机               | 在 Jupyter 或 Python 脚本中定义 `TransformerBlock` 类，测试通过 |\n| 给发动机零件箱贴标签           | 把类写入一个 `.py` 文件，取名 `transformer_block.py` |\n| 零件箱里附带的工具和图纸       | 文件顶部的 `import` 语句，确保所有依赖都可用 |\n| 仓库货架                       | 你的项目文件夹，其他脚本可以从中导入   |\n| 从仓库取出零件箱 `from ...`    | 在别的脚本里 `from transformer_block import TransformerBlock` |\n| 零件箱装好即用，不用再组装     | 导入后直接实例化 `block = TransformerBlock(cfg)`，无需重复定义类 |\n\n---\n\n## 4. 一个极小的数字例子（演示导入和使用）\n\n假设我们已经把模块写进了 `transformer_block.py`。现在在一个新脚本 `train.py` 中，我们想用这个块搭一个简单的模型：\n\n```python\n# train.py\nimport torch\nfrom transformer_block import TransformerBlock  # 就像取零件箱\n\ncfg = {\n    \"emb_dim\": 16,       # 词向量维度（用很小的数字举例）\n    \"context_length\": 8, # 序列长度\n    \"n_heads\": 2,\n    \"drop_rate\": 0.1,\n    \"qkv_bias\": False,\n}\n\nblock = TransformerBlock(cfg)  # 直接造出发动机\n\n# 输入一个假数据：批量=1，序列长=8，向量维度=16\nx = torch.randn(1, 8, 16)\nout = block(x)  # 运行一次发动机\n\nprint(out.shape)  # 输出 torch.Size([1, 8, 16])，形状不变，说明模块工作正常\n```\n\n这里的关键是：我们这一行 `from transformer_block import TransformerBlock` 背后，已经包含了所有复杂的多头注意力、FFN、LayerNorm、残差连接的实现。但写 `train.py` 的人完全不需要关心内部细节，只需要提供配置字典即可。这就是封装的力量。\n\n---\n\n## 5. 实际可运行代码及详细注释\n\n下面是 `transformer_block.py` 文件的完整内容。**你可以新建一个文件，把下面的代码全选复制进去，保存为 `transformer_block.py`**。\n\n```python\n\"\"\"\ntransformer_block.py\n包含完整的 TransformerBlock 类定义，可用于组装 GPT 等模型。\n\"\"\"\n\nimport torch\nimport torch.nn as nn\n\n\n# ------------------- 第一步：导入或定义依赖的子模块 -------------------\n# 注意：这里假设你的 MultiHeadAttention、LayerNorm、GELU、FeedForward\n# 已经实现好。如果它们写在其他文件里，可以用 from ... import ... 导入。\n# 为了这个文件能独立运行，下面给出能自给自足的最小实现。\n\nclass MultiHeadAttention(nn.Module):\n    \"\"\"多头注意力（仅用于演示导入结构，实际可用你自己的完整版）\"\"\"\n    def __init__(self, cfg):\n        super().__init__()\n        self.emb_dim = cfg[\"emb_dim\"]\n        self.n_heads = cfg[\"n_heads\"]\n        self.head_dim = self.emb_dim // self.n_heads\n        # 定义 Q、K、V 的线性变换矩阵（参数矩阵）\n        self.W_query = nn.Linear(self.emb_dim, self.emb_dim, bias=cfg.get(\"qkv_bias\", False))\n        self.W_key = nn.Linear(self.emb_dim, self.emb_dim, bias=cfg.get(\"qkv_bias\", False))\n        self.W_value = nn.Linear(self.emb_dim, self.emb_dim, bias=cfg.get(\"qkv_bias\", False))\n        # 输出投影\n        self.out_proj = nn.Linear(self.emb_dim, self.emb_dim)\n\n    def forward(self, x):\n        # 简化版：省略 mask 和详细的注意力计算，仅保证形状不变\n        batch_size, seq_len, emb_dim = x.shape\n        Q = self.W_query(x)  # 形状 (batch, seq_len, emb_dim)\n        K = self.W_key(x)\n        V = self.W_value(x)\n        # 这里省略了分头、缩放点积、softmax，仅作占位\n        context_vec = self.out_proj(Q)  # 实际应该用注意力加权V\n        return context_vec\n\n\nclass LayerNorm(nn.Module):\n    \"\"\"层归一化（手动实现版）\"\"\"\n    def __init__(self, emb_dim, eps=1e-5):\n        super().__init__()\n        self.eps = eps\n        # 可学习的缩放和偏移参数\n        self.scale = nn.Parameter(torch.ones(emb_dim))\n        self.shift = nn.Parameter(torch.zeros(emb_dim))\n\n    def forward(self, x):\n        # x 形状：(batch, seq_len, emb_dim)\n        mean = x.mean(dim=-1, keepdim=True)  # 沿最后一个维度求均值\n        var = x.var(dim=-1, keepdim=True, unbiased=False)  # 求方差\n        # 归一化公式： (x - mean) / sqrt(var + eps)\n        norm_x = (x - mean) / torch.sqrt(var + self.eps)\n        return self.scale * norm_x + self.shift\n\n\nclass GELU(nn.Module):\n    \"\"\"GELU 激活函数\"\"\"\n    def __init__(self):\n        super().__init__()\n\n    def forward(self, x):\n        return 0.5 * x * (1 + torch.tanh(\n            torch.sqrt(torch.tensor(2.0 / torch.pi)) *\n            (x + 0.044715 * torch.pow(x, 3))\n        ))\n\n\nclass FeedForward(nn.Module):\n    \"\"\"前馈网络（FFN）\"\"\"\n    def __init__(self, cfg):\n        super().__init__()\n        self.layers = nn.Sequential(\n            nn.Linear(cfg[\"emb_dim\"], 4 * cfg[\"emb_dim\"]),\n            GELU(),\n            nn.Linear(4 * cfg[\"emb_dim\"], cfg[\"emb_dim\"]),\n        )\n\n    def forward(self, x):\n        return self.layers(x)\n\n\n# ------------------- 第二步：定义 TransformerBlock -------------------\nclass TransformerBlock(nn.Module):\n    \"\"\"\n    一个完整的 Transformer 块，使用 Pre-LN（先归一化再计算）方式。\n    包含：\n    - 多头自注意力（含残差连接）\n    - 前馈网络（含残差连接）\n    \"\"\"\n    def __init__(self, cfg):\n        super().__init__()\n        self.att = MultiHeadAttention(cfg)          # 多头注意力\n        self.ff = FeedForward(cfg)                  # 前馈网络\n        self.norm1 = LayerNorm(cfg[\"emb_dim\"])      # 注意力之前的 LayerNorm\n        self.norm2 = LayerNorm(cfg[\"emb_dim\"])      # FFN 之前的 LayerNorm\n        # 残差连接后的 dropout（用于正则化）\n        self.drop_shortcut = nn.Dropout(cfg[\"drop_rate\"])\n\n    def forward(self, x):\n        # ---- 第一个子层：自注意力 ----\n        shortcut = x                         # 保存输入作为残差\n        x = self.norm1(x)                    # Pre-LN: 先归一化\n        x = self.att(x)                      # 多头注意力\n        x = self.drop_shortcut(x)            # 对注意力输出应用 dropout\n        x = x + shortcut                     # 残差连接（加法）\n\n        # ---- 第二个子层：前馈网络 ----\n        shortcut = x                         # 再次保存当前结果作为残差\n        x = self.norm2(x)                    # Pre-LN: 先归一化\n        x = self.ff(x)                      # 前馈网络\n        x = self.drop_shortcut(x)            # 对 FFN 输出应用 dropout\n        x = x + shortcut                     # 残差连接\n\n        return x\n\n\n# 如果你想直接运行这个文件进行快速测试，可以保留下面的代码。\nif __name__ == \"__main__\":\n    # 测试：创建一个块并检查形状\n    cfg_test = {\n        \"emb_dim\": 12,\n        \"context_length\": 5,\n        \"n_heads\": 3,\n        \"drop_rate\": 0.1,\n        \"qkv_bias\": False,\n    }\n    block = TransformerBlock(cfg_test)\n    x = torch.randn(2, 5, 12)  # 批量=2, 序列长=5, 向量维度=12\n    out = block(x)\n    print(\"输出形状:\", out.shape)                         # 应为 (2, 5, 12)\n    print(\"参数量:\", sum(p.numel() for p in block.parameters() if p.requires_grad))\n\n```\n\n### 如何使用这个模块？\n\n现在，在**同一个文件夹下**新建另一个 Python 文件，比如 `build_gpt.py`，你可以像这样用：\n\n```python\n# build_gpt.py\nimport torch\nfrom transformer_block import TransformerBlock  # 直接导入，无需重写类\n\ncfg = {\n    \"emb_dim\": 768,\n    \"context_length\": 1024,\n    \"n_heads\": 12,\n    \"drop_rate\": 0.1,\n    \"qkv_bias\": True,\n}\n\n# 实例化一个块\nblock = TransformerBlock(cfg)\nprint(block)\n```\n\n这一步的**核心价值**在于：从此以后，你的 TransformerBlock 就是一个干净、可复用的组件。当你搭建完整的 GPT 模型、写训练脚本、做实验时，都会感谢当初把代码封装成模块的自己。\n\n---\n\n**回顾一下，你学到了什么：**\n- 把调试好的类保存到一个 `.py` 文件，就是制作可复用模块。\n- 文件内的 `import` 语句保证了模块的独立。\n- 用 `from xxx import YYY` 就能在任何地方使用，实现了\"一次编写，到处使用\"。\n- 这为下一步搭建更大的模型（比如堆叠 12 个 TransformerBlock 变成 GPT）铺平了道路。\n\n接下来，你可以继续学习如何把多个 TransformerBlock 堆叠起来，加上词嵌入和位置编码，最终得到一个完整的 GPT 模型。祝你接下来的学习顺利！"
+      "0": "本课把第12课的多头注意力与第13课的归一化、激活函数连成一个可堆叠的块。先从已有模块导入类，核对构造参数和属性名，不必再次复制实现。后续所有子层都接收(B,T,D)，因此先确定同一个emb_dim与可整除它的n_heads。\n\n导入复用的是类定义；相同的D让已验证组件能通过残差相加。\n\n核对：导入成功，各组件使用同一配置字典。",
+      "1": "直接复用上课的GELU。这里保留原函数供查阅，只需确认它逐元素计算、不改变形状、没有可训练参数。原代码中的torch.tensor默认在CPU创建，并不会自动随输入移到GPU；常数也可写成Python标量(2 / torch.pi) ** 0.5。\n\nGELU让负值平滑衰减；它没有可训练参数，常数应与输入兼容。\n\n核对：输入与输出形状一致，GELU参数数量为0。",
+      "2": "FeedForward只变换最后一个维度：D→4D→D，中间插入GELU；不同位置共享同一组线性层参数。它不会自行混合token位置。最后压回D让输出能够与原输入相加，本节直接沿用已验证的FFN。\n\nFFN只改最后一轴：所有位置共用权重，但本层不交换位置间的信息。\n\n核对：例如(2,6,768)经过FFN仍为(2,6,768)。",
+      "3": "先把残差单独放进示例网络观察：同形状时令下一层输入为x+F(x)。反向传播多出恒等路径，其局部导数为I+∂F/∂x。只切换use_shortcut，保持两组权重、输入和损失一致，才能把差异归因于残差。\n\n残差把恒等路径与子层路径相加；这个例子说明额外梯度来源，不保证所有梯度都变大。\n\n核对：两组网络层尺寸一致，只存在残差开关差异。",
+      "4": "对同一输入和目标分别清空梯度、前向、求损失并backward，再按相同层名记录weight.grad.norm()。绘图时横轴写清由浅到深。残差提供额外梯度路径，但梯度不会必然更大、恒定或永不消失，应报告本次测量值。\n\n横轴使用由浅到深的层名；必须测量实际范数，不能预画“残差一定更好”的曲线。\n\n核对：得到有/无残差的逐层梯度曲线和同一实验配置。",
+      "5": "复用第13课的LayerNorm：只沿最后的D维归一化，方差用unbiased=False，scale与shift各有D个参数。Block里需要两个独立实例，分别服务于注意力和FFN，不能误把同一个实例复用成共享参数。\n\n两个LayerNorm处理不同阶段的表示；独立实例让两组缩放与偏移能分别学习。\n\n核对：norm1与norm2形状相同，参数对象不同。",
+      "6": "在构造函数中注册att、ff、norm1、norm2和drop_shortcut。这里只接线，不再展开Q/K/V推导。注意力的d_in、d_out均设为emb_dim，FFN也返回emb_dim；这样两条残差分支不需要额外投影。\n\n把子层存为模块属性，优化器和state_dict才能找到它们；Dropout没有权重可统计。\n\n核对：打印block可看到五个部件，注意力输出宽度为D。",
+      "7": "Pre-LN按两次“保存当前输入→归一化→子层→dropout→加回输入”执行。第二次shortcut必须来自注意力残差相加后的结果，而不是整个Block最初的输入。Dropout作用于子层输出，原shortcut不经过它；shortcut=x保存引用即可，当前代码没有原地改写x。\n\nPre-LN在每个子层前归一化；第二条shortcut必须包含第一条分支已经产生的变化。\n\n核对：两次加法两侧均为(B,T,D)，顺序与Listing 4.6一致。",
+      "8": "用原设定(2,6,768)检查Block的形状契约，再把T改小复测，确认因果mask按当前长度切片。形状不变只证明可以堆叠，并不证明注意力数值、因果性或学习能力正确；这些仍依赖前课的局部检查。\n\n保形说明Block可以逐层堆叠；因果性和数值正确还需要对应的局部检查。\n\n核对：out.shape==x.shape，对两个序列长度均成立。",
+      "9": "分别数att、ff、norm1、norm2的numel，再与整个Block合计核对。FFN主要权重约8D²，注意力四个投影约4D²；偏置、归一化会增加小项。Dropout没有参数，不能把激活张量大小当成参数量。\n\nB与T改变激活数量，却不改变这些矩阵的参数数量；Dropout贡献0个参数。\n\n核对：子模块参数量之和等于block总量。",
+      "10": "在一个新前向结果上计算标量损失并反传，检查参与计算的参数是否有有限梯度。grad=None表示未连到此次损失，grad为零则仍可能在图内，受输入或局部导数影响，不能直接判定“断梯度”。每轮前先zero_grad，避免累计混淆。\n\n零值与缺失是两种状态；先排除旧梯度累计，再定位本次损失真正使用了哪些参数。\n\n核对：能区分None、零值和非有限梯度，并记录具体层名。",
+      "11": "将验证过的Block类放进transformer_block.py，导入第12–13课已有组件。示例运行放在__main__保护下，使第15课导入模块时不会自动跑梯度实验。后续GPT只需实例化多个这个类，形成一条持续使用的实现链。\n\n模块导入只提供可复用定义；实验放在入口保护内，后续课程不会导入即训练。\n\n核对：新脚本可导入TransformerBlock并完成一次前向。"
     },
     "autopilotIdx": 11,
     "chat": [
@@ -466,6 +1147,8 @@
         "role": "assistant",
         "content": "你这个疑惑源自一次“抽象数学工具”的具体相遇。咱们把这个拆成两步理解，就清楚了。\n\n---\n\n## 1. 这个计算在数学上叫“L2范数”——衡量“向量有多长”\n\n先回到你给的数据：梯度向量的分量是 `[0.25, 0.5, 0.75, 1.0]`。  \n对于这种多个数值组成的“向量”（即 (0.25, 0.5, 0.75, 1.0)），我们习惯用**欧几里得距离**（平面几何里两点间的直线距离）来度量它“整体有多大”。这就是“L2范数”：\n\n- 一维：如果只有一个数 `a`，它的 L2 范数就是 `|a|`（绝对值）。\n- 二维：点 `(x, y)` 到原点的距离是 `sqrt(x² + y²)`。\n- 三维：`(x, y, z)` 到原点的距离是 `sqrt(x² + y² + z²)`。\n- 扩展到任意 n 维：`(x₁, x₂, ..., xₙ)` 的 L2 范数就是 `sqrt(x₁² + x₂² + ... + xₙ²)`。\n\n你给的例子就是四个梯度分量，对应一个四维向量，所以自然用：\n```\n||grad|| = sqrt(0.25² + 0.5² + 0.75² + 1.0²) ≈ 1.369\n```\n它**不是什么特殊设计**，就是把“长度”的概念从二维、三维平移到多维参数空间里的标准做法。\n\n---\n\n## 2. 为什么在梯度里要算这个“长度”？\n\n在神经网络训练中，我们算出每个参数（权重）的梯度，这些梯度构成一个高维向量（通常成千上万个分量）。  \n我们想对着这个向量的“整体规模”采取行动：\n\n- **梯度爆炸**：如果某个步骤算出的梯度向量的 L2 范数特别大（比如 1000），说明它指向的方向变化过于剧烈，直接按这个方向更新参数容易“飞出去”。\n- **梯度裁剪（Gradient Clipping）**：我们设定一个阈值，例如 1.0。如果算出的 `||grad|| > 1.0`，就把整个梯度向量**等比例缩小**，使它的新 L2 范数刚好等于 1.0（方向不变）。\n  \n这里必须有一个能度量的“整体大小”，L2 范数就是最常用的那把尺子。它的计算方式就是你写的那一步：把所有分量的平方加起来，开根号。\n\n---\n\n## 3. 为什么不是直接相加或者用其他方法相加？\n\n- 直接相加（即各分量绝对值之和，叫 L1 范数）也能衡量大小，但它在优化中不等比例反映“极端分量”。L2 范数对大的分量更敏感（因为平方），更能体现代码里梯度爆炸时“一两个大分量拖垮整体”的特性。\n- 在反向传播和优化理论里，梯度的 L2 范数关联着参数更新的**步长**，自然成为监控和裁剪的标准度量。\n\n---\n\n## 4. 一个形象的比喻\n\n想象你开一辆车，方向盘可以左打、右打、油门、刹车，四个操作杆构成一个四维向量。  \n你每秒对这四个杆的调整量就是“梯度向量”。\n\n- 如果这个调整向量的 L2 范数是 `sqrt(1² + 1² + 1² + 1²) ≈ 2.0`，说明是中等调整。\n- 如果突然变成 `sqrt(50² + 0 + 0 + 0) = 50`，说明方向盘猛打 50 个单位，车就要翻。  \n于是系统说：“只要调整向量的总大小（L2 范数）超过 3，就统一按比例压缩到 3 以内。”——这就是梯度裁剪用 L2 范数计算的原因。\n\n---\n\n所以，你看到的公式 `||grad|| = sqrt(0.25² + 0.5² + 0.75² + 1.0²)` 并不是一个专门的“梯度范数公式”，而是**通用的向量长度公式**，只不过这个向量恰好是梯度。  \n它这样算，是为了用这个“长度”来判断梯度是不是过大，并相应地缩放它。"
       }
-    ]
+    ],
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

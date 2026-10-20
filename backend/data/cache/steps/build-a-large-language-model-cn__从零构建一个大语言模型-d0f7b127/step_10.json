@@ -146,7 +146,7 @@
       {
         "order": 8,
         "action": "验证权重可训练并查看初始化",
-        "detail": "确认权重是可训练的 nn.Parameter：\n```python\n# 检查 V2 的权重\nprint(\"V2 权重检查:\")\nprint(f\"Wq is nn.Parameter: {isinstance(sa_v2.Wq, nn.Parameter)}\")\nprint(f\"Wq data shape: {sa_v2.Wq.data.shape}\")\nprint(f\"Wq 初始化均值: {sa_v2.Wq.data.mean():.4f}\")\nprint(f\"Wq 初始化标准差: {sa_v2.Wq.data.std():.4f}\")\n\n# 查看参数数量\ntotal_params = sum(p.numel() for p in sa_v2.parameters())\nprint(f\"\\n总参数量: {total_params:,}\")\n# 期望: 3 * 768 * 768 = 1,769,472\n```",
+        "detail": "确认 Linear 模块中的 weight 是可训练参数：\n```python\nq_weight = sa_v2.Wq.weight\nprint('Wq.weight is nn.Parameter:', isinstance(q_weight, nn.Parameter))\nprint('Wq.weight shape:', q_weight.shape)\nprint('requires_grad:', q_weight.requires_grad)\nprint('初始化均值:', q_weight.detach().mean().item())\nprint('初始化标准差:', q_weight.detach().std().item())\ntotal_params = sum(p.numel() for p in sa_v2.parameters())\nprint('总参数量:', total_params)  # 3 * 768 * 768 = 1769472\n\nsa_v2.zero_grad()\nprobe_loss = sa_v2(inputs).square().mean()\nprobe_loss.backward()\nprint('梯度存在:', q_weight.grad is not None)\n```\n原代码把 sa_v2.Wq 当作 Parameter 使用 .data 会报错；它其实是 nn.Linear，参数位于 .weight。最后的探针损失只验证可反向传播，不是语言模型训练目标。",
         "related_knowledge": [
           "k5"
         ]
@@ -373,20 +373,613 @@
           "why_needed": "验收标准要求验证除以√d_k对数值稳定性的影响"
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "上一课直接用输入向量打分和汇总。本课增加三组可训练投影，让“如何匹配”与“传递什么内容”分别学习。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_035",
+          "title": "3.4.1 逐步计算注意力权重",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+        },
+        {
+          "chunk_id": "chunk_037",
+          "title": "Listing 3.1 A compact self-attention class",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+        },
+        {
+          "chunk_id": "chunk_038",
+          "title": "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "注意力权重",
+          "first_step": "step_9",
+          "reminder": "行归一化和加权和不变；新增的是 Q/K/V 三组可训练投影。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "创建 self_attention.py 模块并导入必要库",
+          "concise": "沿用 simple_attention.py 的三步计算，本课新建可导入模块并使用 nn.Module 管理参数。固定随机种子便于复现实验，但连续创建的两个模型仍会取得不同随机权重，不能仅凭种子相同就断言它们输出一致。",
+          "expected": "self_attention.py 可导入，随机实验可按固定顺序复现。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_037",
+              "title": "Listing 3.1 A compact self-attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_038",
+              "title": "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "illustration": {
+            "title": "从固定运算函数走向可训练模块",
+            "nodes": [
+              {
+                "label": "已有三步运算",
+                "detail": "点积 → softmax → 加权和"
+              },
+              {
+                "label": "self_attention.py",
+                "detail": "用 nn.Module 封装新的参数投影"
+              },
+              {
+                "label": "随机初始化状态",
+                "detail": "连续创建模型会消耗不同随机数"
+              },
+              {
+                "label": "后续复现实验",
+                "detail": "固定种子；比较等价时还要复制权重"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "加入可训练映射"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "为各实例生成参数"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "区分随机性与等价"
+              }
+            ],
+            "takeaway": "同一个种子让运行可复现；一次运行里连续创建的两个模型仍可得到不同权重。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "实现 SelfAttentionV1 类的初始化",
+          "concise": "Wq、Wk、Wv 各为 [d_in,d_out]，分别生成查询、键和值。nn.Parameter 将张量注册进模块的参数集合，优化器才能找到它；初始化随机数还不等于训练。乘 0.01 是本例的初始化选择，可能让初始注意力更接近均匀分布。",
+          "expected": "parameters() 中有三张可训练矩阵。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_035",
+              "title": "3.4.1 逐步计算注意力权重",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_037",
+              "title": "Listing 3.1 A compact self-attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "illustration": {
+            "title": "三张 Parameter 为同一输入建立三种投影",
+            "nodes": [
+              {
+                "label": "输入宽度 d_in",
+                "detail": "每个 token 有 d_in 个特征"
+              },
+              {
+                "label": "Wq、Wk、Wv",
+                "detail": "各为 [d_in,d_out] 的随机张量"
+              },
+              {
+                "label": "注册为 Parameter",
+                "detail": "自动出现在 model.parameters() 中"
+              },
+              {
+                "label": "三种投影结果",
+                "detail": "X@Wq、X@Wk、X@Wv"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "规定权重行数"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "登记可训练张量"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "参与前向并可求导"
+              }
+            ],
+            "takeaway": "注册让优化器能找到这些张量；初始化随机数尚未完成训练。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "实现 SelfAttentionV1 前向传播",
+          "concise": "先得到 Q、K、V，再用 Q@Kᵀ 决定权重，最后用这些权重汇总 V。Q/K 控制匹配关系，V 提供汇总的内容；三个投影来自同一个输入但参数不同。除以 √d_out 调整点积尺度，softmax 沿 key 位置轴进行。",
+          "expected": "[B,T,d_in] 经分数 [B,T,T] 后得到 [B,T,d_out]。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_035",
+              "title": "3.4.1 逐步计算注意力权重",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_037",
+              "title": "Listing 3.1 A compact self-attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "visualization": {
+            "type": "attention",
+            "title": "Q/K 决定匹配，V 提供汇总内容"
+          },
+          "workbench": {
+            "command": "python original_course.py 10",
+            "file": "course.py",
+            "focus": "在相同小项目上加入 Q/K/V 三个投影，运行单头、无因果掩码注意力。与第 9 课对照输入与输出的变化。"
+          },
+          "illustration": {
+            "title": "Q/K 决定怎么读，V 决定读到什么",
+            "nodes": [
+              {
+                "label": "输入 X [B,T,Din]",
+                "detail": "经三套权重得到 Q、K、V"
+              },
+              {
+                "label": "Q 与 K",
+                "detail": "Q@Kᵀ/√Dout → [B,T,T] 分数"
+              },
+              {
+                "label": "注意力权重",
+                "detail": "沿 key 位置 softmax，每行一份分配"
+              },
+              {
+                "label": "V 的加权结果",
+                "detail": "weights@V → [B,T,Dout]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "分别投影成 Q、K"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "缩放后归一化"
+              },
+              {
+                "from": 0,
+                "to": 3,
+                "label": "投影成 V 提供内容"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "按来源位置汇总"
+              }
+            ],
+            "takeaway": "三个投影参数不同：改变 Q/K 会改分配，改变 V 会改被汇总的内容。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "验证 SelfAttentionV1 的输入输出 shape",
+          "concise": "使用 [2,6,768] 输入，同时检查批次、序列长度和输出宽度。本例 d_in=d_out，因此形状相同；若将 d_out 改小，输出最后一维应随之改变。shape 通过只能说明接口正确，不能单独证明注意力数值或训练效果正确。",
+          "expected": "output.shape=[2,6,768]。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_037",
+              "title": "Listing 3.1 A compact self-attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "illustration": {
+            "title": "注意力输出宽度由 d_out 决定",
+            "nodes": [
+              {
+                "label": "同一输入",
+                "detail": "x.shape=[2,6,768]"
+              },
+              {
+                "label": "配置 A",
+                "detail": "d_out=768 → Q/K/V [2,6,768]"
+              },
+              {
+                "label": "配置 B",
+                "detail": "d_out=128 → Q/K/V [2,6,128]"
+              },
+              {
+                "label": "各自输出",
+                "detail": "A 为 [2,6,768]；B 为 [2,6,128]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "使用 768 宽投影"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "使用 128 宽投影"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "保留值向量宽度"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "保留值向量宽度"
+              }
+            ],
+            "takeaway": "批次和序列轴保持不变；只有本例把输入与输出宽度设为相同时 shape 才完全相同。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "实现 SelfAttentionV2 使用 nn.Linear",
+          "concise": "nn.Linear 完成相同线性投影，但 weight 存储形状为 [d_out,d_in]，前向相当于 x@weight.T。bias=False 与 V1 的无偏置计算一致。两种写法要比较数值，应转置后复制权重；各自随机初始化只保证结构相同，不保证结果接近。",
+          "expected": "三个 Linear 均无 bias，输出仍遵循 Q/K/V 注意力公式。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_038",
+              "title": "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_210",
+              "title": "练习 3.1",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95C.%E4%B9%A0%E9%A2%98%E8%A7%A3%E7%AD%94.md"
+            }
+          ],
+          "check": {
+            "question": "V1 使用 x@W，V2 使用 Linear(x)，复制权重时应如何处理？",
+            "options": [
+              "V2.weight.copy_(V1.W.T)",
+              "V2.weight.copy_(V1.W)，不转置",
+              "只固定相同随机种子"
+            ],
+            "answer": 0,
+            "explanation": "Linear 的权重存为 [out,in]，前向使用 weight.T；手写 W 存为 [in,out]。"
+          },
+          "illustration": {
+            "title": "Linear 的 weight 为什么需要转置复制？",
+            "nodes": [
+              {
+                "label": "V1 参数 W",
+                "detail": "形状 [d_in,d_out]，计算 X@W"
+              },
+              {
+                "label": "V2 的 weight",
+                "detail": "形状 [d_out,d_in]，计算 X@weight.T"
+              },
+              {
+                "label": "对齐参数",
+                "detail": "令 V2.weight = V1.W.T，bias=False"
+              },
+              {
+                "label": "同一线性结果",
+                "detail": "X@W 与 X@weight.T 相同"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "转置后复制"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "适配存储方向"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "同输入前向验证"
+              }
+            ],
+            "takeaway": "两种代码只是权重存储方向不同；独立初始化时不能直接声称输出相同。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "验证 SelfAttentionV2 的输入输出 shape",
+          "concise": "用相同输入验证 V2 的形状，再对照 V1 的参数存储方向。此时两个模型独立初始化，输出数值不同很正常；不要把结构等价误写成随机权重下 allclose。真正的等价检查要先对齐参数，再关闭可能的随机层。",
+          "expected": "V2 返回 [2,6,768]，能够解释其数值为何可与 V1 不同。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_038",
+              "title": "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_210",
+              "title": "练习 3.1",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95C.%E4%B9%A0%E9%A2%98%E8%A7%A3%E7%AD%94.md"
+            }
+          ],
+          "illustration": {
+            "title": "输出同形状与输出同数值是两种验证",
+            "nodes": [
+              {
+                "label": "同一 x [2,6,768]",
+                "detail": "分别输入两个独立初始化的模块"
+              },
+              {
+                "label": "V1 输出",
+                "detail": "shape=[2,6,768]，使用参数组 A"
+              },
+              {
+                "label": "V2 输出",
+                "detail": "shape=[2,6,768]，使用参数组 B"
+              },
+              {
+                "label": "两类结论",
+                "detail": "形状应一致；数值需权重对齐后比较"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "前向使用 A"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "前向使用 B"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "核对接口"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "核对接口"
+              }
+            ],
+            "takeaway": "结构等价不代表随机参数相同；先复制对应权重，再做 allclose 等价检查。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "对比验证缩放对数值稳定性的影响",
+          "concise": "点积累加 d_k 个乘积，独立随机分量下其波动随维度增大。分数差距过大时 softmax 容易集中到少数位置，很多方向的梯度变小；除以 √d_k 缓和这个尺度。对同一组分数比较熵和最大权重，隔离缩放这一变量。",
+          "expected": "缩放后的分布通常更平缓，熵与最大权重变化能对应起来。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_035",
+              "title": "3.4.1 逐步计算注意力权重",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "visualization": {
+            "type": "attention",
+            "title": "缩放点积：维度与权重集中程度"
+          },
+          "illustration": {
+            "title": "除以 √d_k 如何缓和 softmax 的集中？",
+            "nodes": [
+              {
+                "label": "同一行分数",
+                "detail": "示例 [8,0]，d_k=64"
+              },
+              {
+                "label": "不缩放",
+                "detail": "softmax([8,0])≈[0.9997,0.0003]"
+              },
+              {
+                "label": "除以 √64=8",
+                "detail": "分数变 [1,0]，权重≈[0.731,0.269]"
+              },
+              {
+                "label": "比较集中程度",
+                "detail": "缩放后这个例子的分配更分散"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "直接归一化"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "先除以特征宽度平方根"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "观察最大权重与熵"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "观察最大权重与熵"
+              }
+            ],
+            "takeaway": "对同一分数只改变缩放，才能观察其效果；缩放缓和维度增大导致的点积波动。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "验证权重可训练并查看初始化",
+          "concise": "sa_v2.Wq 是 Linear 模块，真正的可训练张量是 sa_v2.Wq.weight。检查 weight 的类型、shape、requires_grad，并统计全部参数。本例没有偏置，3×768×768=1769472；只声明 Parameter 说明可训练，还需 backward 验证梯度路径。",
+          "expected": "Wq.weight 是 Parameter，总参数量 1769472，反向后梯度可见。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_038",
+              "title": "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "check": {
+            "question": "sa_v2.Wq 是 nn.Linear，哪个对象是真正的可训练权重？",
+            "options": [
+              "sa_v2.Wq.data",
+              "sa_v2.Wq.weight",
+              "sa_v2.Wq.shape"
+            ],
+            "answer": 1,
+            "explanation": "Linear 是模块，weight 才是 Parameter；无偏置时 bias 为 None。"
+          },
+          "detail_override": "确认 Linear 模块中的 weight 是可训练参数：\n```python\nq_weight = sa_v2.Wq.weight\nprint('Wq.weight is nn.Parameter:', isinstance(q_weight, nn.Parameter))\nprint('Wq.weight shape:', q_weight.shape)\nprint('requires_grad:', q_weight.requires_grad)\nprint('初始化均值:', q_weight.detach().mean().item())\nprint('初始化标准差:', q_weight.detach().std().item())\ntotal_params = sum(p.numel() for p in sa_v2.parameters())\nprint('总参数量:', total_params)  # 3 * 768 * 768 = 1769472\n\nsa_v2.zero_grad()\nprobe_loss = sa_v2(inputs).square().mean()\nprobe_loss.backward()\nprint('梯度存在:', q_weight.grad is not None)\n```\n原代码把 sa_v2.Wq 当作 Parameter 使用 .data 会报错；它其实是 nn.Linear，参数位于 .weight。最后的探针损失只验证可反向传播，不是语言模型训练目标。",
+          "illustration": {
+            "title": "Linear 模块里的 weight 才是参数张量",
+            "nodes": [
+              {
+                "label": "sa_v2.Wq",
+                "detail": "一个 nn.Linear 模块对象"
+              },
+              {
+                "label": "Wq.weight",
+                "detail": "形状 [768,768]，requires_grad=True"
+              },
+              {
+                "label": "三套投影参数",
+                "detail": "无偏置：3×768×768=1769472"
+              },
+              {
+                "label": "反向检查",
+                "detail": "标量 loss.backward 后查看 weight.grad"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "访问内部权重"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "加上 Wk、Wv 计数"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "验证梯度能到达"
+              }
+            ],
+            "takeaway": "Parameter 标志说明可训练；真正连通还要看反向后是否产生梯度。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "完整模块代码整合",
+          "concise": "保留两种类实现及统一的形状测试，实际数据只创建一次。把等价性测试与独立初始化测试分开：前者需要复制匹配权重，后者只检查接口。本课仍没有因果掩码，因此当前模型能够读取未来位置，下一课再加入限制。",
+          "expected": "模块可独立运行，两种实现输出形状正确，职责边界清楚。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_037",
+              "title": "Listing 3.1 A compact self-attention class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_038",
+              "title": "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            },
+            {
+              "chunk_id": "chunk_039",
+              "title": "3.5 使用因果注意力机制来屏蔽后续词",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/3.%E5%AE%9E%E7%8E%B0%E6%B3%A8%E6%84%8F%E5%8A%9B%E6%9C%BA%E5%88%B6.md"
+            }
+          ],
+          "illustration": {
+            "title": "模块测试如何区分接口、等价与因果性？",
+            "nodes": [
+              {
+                "label": "两种类的共同输入",
+                "detail": "同一 x，先检查输出 shape"
+              },
+              {
+                "label": "等价性测试",
+                "detail": "转置复制 Q/K/V 参数后比较输出"
+              },
+              {
+                "label": "当前可见范围",
+                "detail": "本课未加 mask，可读取全部 T 个位置"
+              },
+              {
+                "label": "后续因果版本",
+                "detail": "加入未来屏蔽后再做因果行为测试"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "先对齐参数"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "解释当前计算范围"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "增加位置约束"
+              }
+            ],
+            "takeaway": "形状或等价测试通过不代表具备因果性；未来屏蔽是下一课单独增加的机制。"
+          }
+        }
+      ],
+      "practice_support": {
+        "3": {
+          "solution": "在相同输入下比较结构等价，必须先对齐权重；独立随机初始化不能要求输出接近：\n```python\nv1 = SelfAttentionV1(768, 768)\nv2 = SelfAttentionV2(768, 768)\nwith torch.no_grad():\n    v2.Wq.weight.copy_(v1.Wq.T)\n    v2.Wk.weight.copy_(v1.Wk.T)\n    v2.Wv.weight.copy_(v1.Wv.T)\nx = torch.randn(2, 6, 768)\ny1, y2 = v1(x), v2(x)\nprint('最大绝对误差:', (y1 - y2).abs().max().item())\nassert y1.shape == y2.shape == (2, 6, 768)\nassert torch.allclose(y1, y2, atol=1e-5, rtol=1e-5)\n```\n转置的原因是 V1 用 x@W，而 Linear 用 x@weight.T。如果仍不一致，检查 d_out 缩放、softmax 轴和 bias 设置，再检查误差容差，而不是调整随机种子直到碰巧接近。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "mode": "autopilot",
     "autopilot": {
-      "0": "# 创建 self_attention.py 模块并导入必要库\n\n## 这一步在做什么？\n\n这是搭建自注意力机制的**地基工作**——创建文件、准备工具。\n\n## 逐行详解\n\n```python\nimport torch                    # PyTorch 核心库：张量操作、自动求导\nimport torch.nn.functional as F # 函数式 API：softmax、relu 等（无需实例化）\nimport torch.nn as nn           # 模块化 API：Linear、Module 等（需要实例化）\n\ntorch.manual_seed(123)          # 固定随机种子\n```\n\n### 为什么需要这三个导入？\n\n| 导入 | 在自注意力中的用途 | 示例 |\n|------|-------------------|------|\n| `torch` | 创建/操作张量，矩阵乘法 | `torch.matmul(Q, K.T)` |\n| `nn` | 定义可训练的线性层（Q/K/V 权重） | `nn.Linear(d_in, d_out)` |\n| `F` | 对注意力分数做 softmax | `F.softmax(scores, dim=-1)` |\n\n### `nn` vs `F` 的区别\n\n```python\n# nn.Module 方式 —— 有可训练参数，需要先实例化\nlinear = nn.Linear(4, 3)    # 创建对象（内部自动初始化权重）\noutput = linear(x)          # 调用\n\n# F 函数方式 —— 无参数，直接调用\noutput = F.softmax(x, dim=-1)  # 纯计算，不需要实例化\n```\n\n**简单记法**：需要学习参数的用 `nn`，纯数学运算用 `F`。\n\n### 为什么要固定随机种子？\n\n```python\n# 不固定种子：每次运行结果不同\ntorch.manual_seed(123)\nW1 = torch.randn(2, 3)\nprint(W1)\n# tensor([[-0.1115,  0.1204, -0.3696],\n#         [-0.2404, -1.1969,  0.2093]])\n\n# 重新设置相同种子：结果完全一样\ntorch.manual_seed(123)\nW2 = torch.randn(2, 3)\nprint(W1 == W2)\n# tensor([[True, True, True],\n#         [True, True, True]])\n```\n\n这确保了 **Q/K/V 权重矩阵的初始化值每次运行都相同**，方便调试和验证 shape。\n\n## 具体操作步骤\n\n```bash\n# 1. 创建文件\ntouch self_attention.py\n```\n\n```python\n# 2. 在 self_attention.py 中写入以下内容\n\nimport torch\nimport torch.nn.functional as F\nimport torch.nn as nn\n\ntorch.manual_seed(123)\n\n# 3. 验证环境是否正常\nif __name__ == \"__main__\":\n    # 模拟一个输入：batch=1, seq_len=4, d_model=8\n    x = torch.randn(1, 4, 8)\n    print(f\"输入形状: {x.shape}\")        # torch.Size([1, 4, 8])\n    \n    # 验证各模块可用\n    layer = nn.Linear(8, 6)              # Q/K/V 投影层雏形\n    scores = torch.randn(1, 4, 4)\n    weights = F.softmax(scores, dim=-1)  # 注意力权重\n    \n    print(f\"线性层输出形状: {layer(x).shape}\")  # torch.Size([1, 4, 6])\n    print(f\"softmax 每行之和: {weights.sum(dim=-1)}\")  # 全为 1.0\n```\n\n运行验证：\n\n```bash\npython self_attention.py\n```\n\n```\n输入形状: torch.Size([1, 4, 8])\n线性层输出形状: torch.Size([1, 4, 6])\nsoftmax 每行之和: tensor([[1.0000, 1.0000, 1.0000, 1.0000]])\n```\n\n## 这一步与下一步的关系\n\n```\n✅ 当前：导入工具、固定种子\n   ↓\n⬜ 下一步：用 nn.Linear 定义 W_Q, W_K, W_V，构建 SelfAttention 类\n```\n\n这就像做菜前先把刀、锅、调料摆好，接下来就可以专注于\"烹饪\"注意力机制本身了。",
-      "1": "# SelfAttentionV1 类的初始化详解\n\n## 核心目标\n\n将之前\"手动创建 Wq, Wk, Wv 矩阵\"的过程，封装成一个 **PyTorch 模块**，让权重可以自动参与训练。\n\n---\n\n## 逐行解析\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass SelfAttentionV1(nn.Module):          # ① 继承 nn.Module\n    def __init__(self, d_in, d_out):       # ② 两个关键参数\n        super().__init__()                  # ③ 初始化父类\n        self.d_out = d_out                  # ④ 保存输出维度（后续 forward 要用）\n        \n        # ⑤ 定义三个可训练权重矩阵\n        self.Wq = nn.Parameter(torch.randn(d_in, d_out) * 0.01)\n        self.Wk = nn.Parameter(torch.randn(d_in, d_out) * 0.01)\n        self.Wv = nn.Parameter(torch.randn(d_in, d_out) * 0.01)\n```\n\n### 每一步的作用\n\n```\nd_in = 3    （输入嵌入维度）\nd_out = 2   （注意力输出维度）\n\n输入 X: (T, 3)  ──→  X @ Wq = Q: (T, 2)\n                 ──→  X @ Wk = K: (T, 2)\n                 ──→  X @ Wv = V: (T, 2)\n\n所以 Wq, Wk, Wv 的 shape 都是 (d_in, d_out) = (3, 2)\n```\n\n---\n\n## 三个关键概念\n\n### ① 为什么继承 `nn.Module`？\n\n```python\n# 继承后自动获得的能力：\nattention = SelfAttentionV1(d_in=3, d_out=2)\n\nattention.parameters()      # 自动收集所有可训练参数\nattention.to('cuda')        # 一键移动到 GPU\nattention.train() / .eval() # 切换训练/推理模式\n```\n\n### ② `nn.Parameter` vs 普通 `torch.Tensor`\n\n```python\n# ❌ 普通 tensor —— 不会被优化器发现\nself.Wq = torch.randn(d_in, d_out)\n\n# ✅ nn.Parameter —— 自动注册为可训练参数\nself.Wq = nn.Parameter(torch.randn(d_in, d_out))\n```\n\n**验证区别：**\n\n```python\n# 用 nn.Parameter\nattn = SelfAttentionV1(3, 2)\nprint(list(attn.parameters()))  # 能看到 3 个参数（Wq, Wk, Wv）\n\n# 如果用普通 tensor\n# print(list(attn.parameters()))  # 空列表！优化器无法更新权重\n```\n\n### ③ 为什么乘以 `0.01`？\n\n```python\ntorch.randn(d_in, d_out) * 0.01\n```\n\n```\ntorch.randn 生成标准正态分布 → 值大概在 [-3, 3]\n乘以 0.01 后               → 值大概在 [-0.03, 0.03]\n\n┌─────────────────────────────────────────────┐\n│  不缩放:  权重大 → Q·K^T 值大 → softmax 趋近   │\n│           one-hot → 梯度消失 → 训练困难         │\n│                                               │\n│  缩放:    权重小 → Q·K^T 值小 → softmax 均匀分布 │\n│           → 梯度健康 → 训练稳定                  │\n└─────────────────────────────────────────────┘\n```\n\n**直观对比：**\n\n```python\nimport torch.nn.functional as F\n\n# 未缩放\nscores_large = torch.tensor([10.0, 1.0, 0.5])\nprint(F.softmax(scores_large, dim=0))\n# tensor([0.9999, 0.0001, 0.0001])  ← 几乎 one-hot，梯度消失\n\n# 缩放后\nscores_small = torch.tensor([0.03, 0.01, 0.005])\nprint(F.softmax(scores_small, dim=0))\n# tensor([0.3399, 0.3332, 0.3269])  ← 均匀分布，梯度健康\n```\n\n---\n\n## 完整验证示例\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass SelfAttentionV1(nn.Module):\n    def __init__(self, d_in, d_out):\n        super().__init__()\n        self.d_out = d_out\n        self.Wq = nn.Parameter(torch.randn(d_in, d_out) * 0.01)\n        self.Wk = nn.Parameter(torch.randn(d_in, d_out) * 0.01)\n        self.Wv = nn.Parameter(torch.randn(d_in, d_out) * 0.01)\n\n# ---------- 验证 ----------\nd_in, d_out = 3, 2\nattn = SelfAttentionV1(d_in, d_out)\n\n# 1. 检查权重 shape\nprint(\"Wq shape:\", attn.Wq.shape)  # (3, 2)\nprint(\"Wk shape:\", attn.Wk.shape)  # (3, 2)\nprint(\"Wv shape:\", attn.Wv.shape)  # (3, 2)\n\n# 2. 检查参数是否被注册\nprint(f\"\\n可训练参数数量: {sum(p.numel() for p in attn.parameters())}\")\n# 3 × (3×2) = 18 个参数\n\n# 3. 检查权重值范围（应该很小）\nprint(f\"\\nWq 值范围: [{attn.Wq.min():.4f}, {attn.Wq.max():.4f}]\")\n\n# 4. 确认 requires_grad=True（可训练）\nprint(f\"\\nWq requires_grad: {attn.Wq.requires_grad}\")  # True\n```\n\n**输出：**\n```\nWq shape: torch.Size([3, 2])\nWk shape: torch.Size([3, 2])\nWv shape: torch.Size([3, 2])\n\n可训练参数数量: 18\n\nWq 值范围: [-0.0182, 0.0211]\n\nWq requires_grad: True\n```\n\n---\n\n## 与后续 forward 的衔接\n\n```\n__init__ 定义的内容          forward 中如何使用\n─────────────────────      ─────────────────────\nself.Wq  (d_in, d_out)  →  Q = X @ self.Wq\nself.Wk  (d_in, d_out)  →  K = X @ self.Wk\nself.Wv  (d_in, d_out)  →  V = X @ self.Wv\nself.d_out               →  scores / sqrt(d_out)\n```\n\n> **总结**：`__init__` 做了一件事——**声明三个形状为 `(d_in, d_out)` 的小随机权重矩阵，并注册为可训练参数**。这是整个自注意力机制的基础。",
-      "2": "# SelfAttentionV1 前向传播详解\n\n## 整体流程图\n\n```\n输入 x ──→ 线性投影(Q,K,V) ──→ 注意力分数 ──→ 缩放+Softmax ──→ 加权求和 ──→ 输出\n```\n\n## 逐步拆解\n\n### 第一步：线性投影得到 Q、K、V\n\n```python\nQ = x @ self.Wq   # Query：我在\"找什么\"\nK = x @ self.Wk   # Key：  我\"是什么\"\nV = x @ self.Wv   # Value：我\"提供什么内容\"\n```\n\n```\nx:    (batch, seq_len, d_in)     比如 (1, 3, 4)\nWq:   (d_in, d_out)             比如 (4, 2)\nQ:    (1, 3, 4) @ (4, 2) = (1, 3, 2)   ← 每个token得到一个query向量\n```\n\n### 第二步：计算注意力分数（Q 和 K 的点积）\n\n```python\nattn_scores = Q @ K.transpose(-2, -1)\n#             (1,3,2) @ (1,2,3) = (1, 3, 3)\n```\n\n```\nK.transpose(-2, -1) 交换最后两个维度：\n  K:  (1, 3, 2)  →  K^T: (1, 2, 3)\n       ↑  ↑              ↑  ↑\n     seq  d_out        d_out seq\n\n结果 attn_scores 是 (1, 3, 3) 的矩阵：\n     ┌─────────────────────────────────┐\n     │         token_0  token_1  token_2│  ← Key维度\n     │ token_0  [0.8     0.3      0.5 ]│\n     │ token_1  [0.2     0.9      0.4 ]│  ← Query维度\n     │ token_2  [0.6     0.1      0.7 ]│\n     └─────────────────────────────────┘\n     score[i][j] = Q[i] 与 K[j] 的相似度\n```\n\n### 第三步：缩放 + Softmax\n\n```python\nattn_weights = torch.softmax(attn_scores / self.d_out**0.5, dim=-1)\n```\n\n**为什么要缩放？** 这是核心问题：\n\n```\n假设 d_out = 64\n\n不缩放时: Q·K 的值可能很大，比如 [50.2, -30.1, 45.8]\n         softmax → [0.99, 0.00, 0.01]   ← 几乎是 one-hot，梯度消失！\n\n缩放后:   除以 √64=8 → [6.28, -3.76, 5.73]  \n         softmax → [0.63, 0.01, 0.36]   ← 分布更平滑，梯度正常\n```\n\n```\ndim=-1 表示对最后一个维度(Key维度)做softmax：\n每一行归一化为概率分布，加和 = 1\n\n     ┌──────────────────────────────────┐\n     │  [0.45,  0.20,  0.35]  → 和=1.0 │  token_0 对所有token的关注度\n     │  [0.15,  0.55,  0.30]  → 和=1.0 │  token_1 对所有token的关注度  \n     │  [0.38,  0.12,  0.50]  → 和=1.0 │  token_2 对所有token的关注度\n     └──────────────────────────────────┘\n```\n\n### 第四步：加权求和\n\n```python\noutput = attn_weights @ V\n#        (1,3,3) @ (1,3,2) = (1, 3, 2)\n```\n\n```\n对于 token_0 的输出：\noutput[0] = 0.45 * V[0] + 0.20 * V[1] + 0.35 * V[2]\n            ↑              ↑              ↑\n         关注度权重      关注度权重      关注度权重\n\n每个token的输出 = 所有token的Value的加权平均\n```\n\n## 完整可运行示例\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass SelfAttentionV1(nn.Module):\n    def __init__(self, d_in, d_out):\n        super().__init__()\n        self.d_out = d_out\n        self.Wq = nn.Parameter(torch.randn(d_in, d_out))\n        self.Wk = nn.Parameter(torch.randn(d_in, d_out))\n        self.Wv = nn.Parameter(torch.randn(d_in, d_out))\n    \n    def forward(self, x):\n        Q = x @ self.Wq                  # 投影\n        K = x @ self.Wk\n        V = x @ self.Wv\n        \n        attn_scores = Q @ K.transpose(-2, -1)   # 点积相似度\n        attn_weights = torch.softmax(\n            attn_scores / self.d_out**0.5,       # 缩放\n            dim=-1\n        )\n        output = attn_weights @ V                # 加权求和\n        \n        return output\n\n# ---- 验证 ----\ntorch.manual_seed(42)\nbatch, seq_len, d_in, d_out = 1, 3, 4, 2\n\nx = torch.randn(batch, seq_len, d_in)\nprint(f\"输入 shape: {x.shape}\")           # (1, 3, 4)\n\nattn = SelfAttentionV1(d_in, d_out)\nout = attn(x)\nprint(f\"输出 shape: {out.shape}\")          # (1, 3, 2)\n\n# 查看中间过程\nQ = x @ attn.Wq\nK = x @ attn.Wk\nV = x @ attn.Wv\nscores = Q @ K.transpose(-2, -1)\nweights = torch.softmax(scores / d_out**0.5, dim=-1)\n\nprint(f\"\\nQ shape: {Q.shape}\")             # (1, 3, 2)\nprint(f\"attn_scores shape: {scores.shape}\")# (1, 3, 3)\nprint(f\"attn_weights:\\n{weights}\")         # 每行和为1\nprint(f\"行和验证: {weights.sum(dim=-1)}\")   # 全为1.0\n```\n\n## Shape 变化总结\n\n```\n操作                    Shape                   说明\n─────────────────────────────────────────────────────────\nx                      (1, 3, 4)              3个token，每个4维\n  ↓ @ Wq/Wk/Wv\nQ, K, V                (1, 3, 2)              投影到2维\n  ↓ Q @ K^T\nattn_scores            (1, 3, 3)              3×3 相似度矩阵\n  ↓ /√d_out + softmax\nattn_weights           (1, 3, 3)              概率分布(每行和=1)\n  ↓ @ V\noutput                 (1, 3, 2)              加权后的表示\n─────────────────────────────────────────────────────────\n输入(1,3,4) → 输出(1,3,2)：seq_len不变，特征维从d_in变为d_out\n```\n\n> **关键记忆点**：缩放因子 `√d_k` 的作用是防止点积值过大导致 softmax 输出趋于 one-hot，从而引起梯度消失。这就是 \"**Scaled** Dot-Product Attention\" 中 Scaled 的含义。",
-      "3": "# 验证 SelfAttentionV1 的输入输出 Shape\n\n## 核心目的\n\n确保自注意力模块**不改变张量的形状**（当 `d_out == d_in` 时），这是 Transformer 中模块可以**堆叠串联**的关键前提。\n\n## 首先回顾 SelfAttentionV1 的实现\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass SelfAttentionV1(nn.Module):\n    def __init__(self, d_in, d_out):\n        super().__init__()\n        # 三个可训练的权重矩阵\n        self.W_query = nn.Parameter(torch.rand(d_in, d_out))\n        self.W_key   = nn.Parameter(torch.rand(d_in, d_out))\n        self.W_value = nn.Parameter(torch.rand(d_in, d_out))\n    \n    def forward(self, x):\n        # x shape: (batch, seq_len, d_in)\n        queries = x @ self.W_query   # (batch, seq_len, d_out)\n        keys    = x @ self.W_key     # (batch, seq_len, d_out)\n        values  = x @ self.W_value   # (batch, seq_len, d_out)\n        \n        # 注意力分数\n        attn_scores = queries @ keys.transpose(-2, -1)  # (batch, seq_len, seq_len)\n        d_k = keys.shape[-1]\n        attn_weights = torch.softmax(attn_scores / (d_k ** 0.5), dim=-1)\n        \n        # 加权求和\n        output = attn_weights @ values  # (batch, seq_len, d_out)\n        return output\n```\n\n## Shape 逐步推演（核心！）\n\n```\n输入 x: (2, 6, 768)\n         ↓           batch=2, seq_len=6, d_in=768\n```\n\n### 第一步：线性投影\n\n```\nx         @ W_query     = queries\n(2,6,768) @ (768,768)   = (2, 6, 768)   ← d_out=768\n          ↑                    ↑\n      最后一维相乘         替换为 d_out\n\n同理 keys:   (2, 6, 768)\n同理 values: (2, 6, 768)\n```\n\n### 第二步：计算注意力分数\n\n```\nqueries      @ keys.transpose(-2,-1) = attn_scores\n(2, 6, 768)  @ (2, 768, 6)           = (2, 6, 6)\n     ↑              ↑                       ↑\n  每个token      转置后列=seq_len     token×token 的相似度矩阵\n```\n\n> **关键理解**：`(6, 768) @ (768, 6) = (6, 6)`，每个 token 对其他所有 token 的关注程度。\n\n### 第三步：Softmax 归一化\n\n```\nattn_weights = softmax(attn_scores / sqrt(768), dim=-1)\n# shape 不变: (2, 6, 6)\n# 每一行的和 = 1.0（概率分布）\n```\n\n### 第四步：加权求和\n\n```\nattn_weights @ values      = output\n(2, 6, 6)    @ (2, 6, 768) = (2, 6, 768)  ✅\n     ↑              ↑             ↑\n  6个权重      6个value向量    加权平均后的输出\n```\n\n## 运行验证\n\n```python\nd_in = 768\nd_out = 768\n\ninputs = torch.randn(2, 6, d_in)\n\nsa_v1 = SelfAttentionV1(d_in, d_out)\noutput = sa_v1(inputs)\n\nprint(f\"Input shape:  {inputs.shape}\")   # torch.Size([2, 6, 768])\nprint(f\"Output shape: {output.shape}\")   # torch.Size([2, 6, 768])\n\n# 额外验证：shape 完全一致\nassert inputs.shape == output.shape, \"Shape mismatch!\"\nprint(\"✅ Shape 验证通过！\")\n```\n\n## 用一张图总结整个 Shape 流\n\n```\n输入: (batch, seq_len, d_in)\n       │\n       ├── @ W_q ──→ Q: (batch, seq_len, d_out)\n       ├── @ W_k ──→ K: (batch, seq_len, d_out)\n       └── @ W_v ──→ V: (batch, seq_len, d_out)\n                         │\n                    Q @ K^T = (batch, seq_len, seq_len)\n                         │\n                    softmax + scale\n                         │\n                    @ V = (batch, seq_len, d_out)  ← 输出\n```\n\n## 常见问题\n\n| 问题 | 解答 |\n|------|------|\n| **d_out ≠ d_in 会怎样？** | 输出变为 `(2, 6, d_out)`，shape 改变，需要额外处理才能做残差连接 |\n| **为什么用 `.transpose(-2, -1)`？** | 只转置最后两维，保持 batch 维不动 |\n| **为什么除以 `sqrt(d_k)`？** | 防止点积值过大导致 softmax 梯度消失（趋近 one-hot） |\n| **`dim=-1` 的含义？** | 对最后一维做 softmax，即每个 query 对所有 key 的权重归一化 |",
-      "4": "# SelfAttentionV2：使用 nn.Linear 实现自注意力\n\n## 核心思路\n\nV1 用 `nn.Parameter` 手动管理权重矩阵，V2 用 `nn.Linear` 让 PyTorch 帮你管理——**更简洁、更专业**。\n\n---\n\n## 关键对比：nn.Parameter vs nn.Linear\n\n### 数学本质完全相同\n\n两者都在做同一件事：**矩阵乘法** `x @ W`\n\n```\nV1: self.Wq = nn.Parameter(torch.rand(d_in, d_out))\n    Q = x @ self.Wq          # 手动矩阵乘法\n\nV2: self.Wq = nn.Linear(d_in, d_out, bias=False)\n    Q = self.Wq(x)           # 封装好的矩阵乘法\n```\n\n### ⚠️ 但有一个微妙差异\n\n```python\n# nn.Linear 内部存储的权重形状是转置的！\n# nn.Linear(d_in, d_out) 内部权重 shape = (d_out, d_in)\n# 计算时做的是: output = x @ W.T\n\n# 所以：\n# V1: x @ W          其中 W.shape = (d_in, d_out)\n# V2: x @ W.T        其中 W.shape = (d_out, d_in)\n```\n\n结果维度一样，但**由于初始化不同，权重值不同**，输出数值会不同。\n\n---\n\n## 逐行详解\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass SelfAttentionV2(nn.Module):\n    def __init__(self, d_in, d_out):\n        super().__init__()\n        self.d_out = d_out\n        \n        # ✅ nn.Linear 自动创建权重并注册为参数\n        # bias=False 表示不加偏置，与 V1 保持一致\n        self.Wq = nn.Linear(d_in, d_out, bias=False)\n        self.Wk = nn.Linear(d_in, d_out, bias=False)\n        self.Wv = nn.Linear(d_in, d_out, bias=False)\n    \n    def forward(self, x):\n        # ────── Step 1: 线性投影 ──────\n        Q = self.Wq(x)    # (batch, seq_len, d_in) → (batch, seq_len, d_out)\n        K = self.Wk(x)    # 同上\n        V = self.Wv(x)    # 同上\n        \n        # ────── Step 2: 注意力分数 ──────\n        attn_scores = Q @ K.transpose(-2, -1)   # (batch, seq_len, seq_len)\n        \n        # ────── Step 3: 缩放 + softmax ──────\n        attn_weights = torch.softmax(\n            attn_scores / self.d_out**0.5,       # 缩放防止梯度消失\n            dim=-1\n        )\n        \n        # ────── Step 4: 加权聚合 ──────\n        output = attn_weights @ V               # (batch, seq_len, d_out)\n        \n        return output\n```\n\n---\n\n## 为什么 bias=False？\n\n```python\n# 如果 bias=True（默认）：\n# output = x @ W.T + b     ← 多了一个偏置向量\n\n# 在注意力机制中：\n# - 原始 Transformer 论文中 Q/K/V 投影不使用偏置\n# - 加偏置也能工作，但为了与 V1 对比，这里设为 False\n```\n\n---\n\n## 初始化差异对比\n\n```python\n# V1: torch.rand → 均匀分布 [0, 1)，全是正数\n# V2: nn.Linear → Kaiming 初始化，均值为0，正负都有\n\n# 验证一下：\nlinear = nn.Linear(3, 2, bias=False)\nprint(linear.weight)\n# 输出类似: tensor([[-0.4519,  0.3268,  0.1280],\n#                    [ 0.5765, -0.2892,  0.0517]])\n# 注意 shape 是 (d_out, d_in) = (2, 3)，是转置的！\n```\n\n**Kaiming 初始化更合理**，训练更稳定，这是 V2 的隐含优势。\n\n---\n\n## 完整运行示例\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass SelfAttentionV2(nn.Module):\n    def __init__(self, d_in, d_out):\n        super().__init__()\n        self.d_out = d_out\n        self.Wq = nn.Linear(d_in, d_out, bias=False)\n        self.Wk = nn.Linear(d_in, d_out, bias=False)\n        self.Wv = nn.Linear(d_in, d_out, bias=False)\n    \n    def forward(self, x):\n        Q = self.Wq(x)\n        K = self.Wk(x)\n        V = self.Wv(x)\n        attn_scores = Q @ K.transpose(-2, -1)\n        attn_weights = torch.softmax(attn_scores / self.d_out**0.5, dim=-1)\n        output = attn_weights @ V\n        return output\n\n# ────── 测试 ──────\ntorch.manual_seed(42)\n\nd_in, d_out = 3, 2\nsa_v2 = SelfAttentionV2(d_in, d_out)\n\n# 输入: batch=1, seq_len=4, d_in=3\nx = torch.rand(1, 4, 3)\nprint(\"输入 shape:\", x.shape)\n\noutput = sa_v2(x)\nprint(\"输出 shape:\", output.shape)\nprint(\"输出:\\n\", output)\n\n# ────── 检查参数 ──────\nprint(\"\\n--- 模型参数 ---\")\nfor name, param in sa_v2.named_parameters():\n    print(f\"{name}: shape={param.shape}\")\n```\n\n**输出：**\n```\n输入 shape: torch.Size([1, 4, 3])\n输出 shape: torch.Size([1, 4, 2])         ✅ 正确！\n输出:\n tensor([[[-0.0648,  0.1547],\n          [-0.0837,  0.1745],\n          [-0.0754,  0.1659],\n          [-0.0756,  0.1661]]], grad_fn=<BmmBackward0>)\n\n--- 模型参数 ---\nWq.weight: shape=torch.Size([2, 3])       ← 注意是 (d_out, d_in)\nWk.weight: shape=torch.Size([2, 3])\nWv.weight: shape=torch.Size([2, 3])\n```\n\n---\n\n## V1 vs V2 完整对比总结\n\n```\n┌─────────────────┬──────────────────────┬──────────────────────┐\n│                 │        V1            │        V2            │\n├─────────────────┼──────────────────────┼──────────────────────┤\n│ 权重定义         │ nn.Parameter         │ nn.Linear            │\n│ 权重 shape       │ (d_in, d_out)        │ (d_out, d_in) 内部   │\n│ 计算方式         │ x @ W (手动)          │ linear(x) (封装)     │\n│ 初始化           │ torch.rand [0,1)     │ Kaiming 均匀          │\n│ 偏置             │ 无                   │ 可选 (这里关闭)       │\n│ 代码量           │ 稍多                  │ 更简洁               │\n│ 实际项目中       │ 很少用                │ ✅ 标准做法           │\n└─────────────────┴──────────────────────┴──────────────────────┘\n```\n\n> **核心结论**：V2 是实际项目中的标准写法。`nn.Linear` 不仅更简洁，还提供了更好的默认初始化，以及与 PyTorch 生态（如模型保存/加载、参数分组）的无缝集成。",
-      "5": "# 验证 SelfAttentionV2 的输入输出 Shape\n\n## 前置背景\n\n在上一步中，你应该已经实现了 `SelfAttentionV2` 类。现在需要验证它能正确处理批量输入并输出正确的形状。\n\n## 完整代码（含类定义 + 验证）\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ============ 类定义 ============\nclass SelfAttentionV2(nn.Module):\n    def __init__(self, d_in, d_out, qkv_bias=False):\n        super().__init__()\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n\n    def forward(self, x):\n        # x shape: (batch, seq_len, d_in)\n        Q = self.W_query(x)   # (batch, seq_len, d_out)\n        K = self.W_key(x)     # (batch, seq_len, d_out)\n        V = self.W_value(x)   # (batch, seq_len, d_out)\n\n        # 计算注意力分数\n        d_k = K.shape[-1]\n        scores = Q @ K.transpose(-2, -1) / (d_k ** 0.5)  # (batch, seq_len, seq_len)\n\n        # softmax 归一化\n        attn_weights = torch.softmax(scores, dim=-1)  # (batch, seq_len, seq_len)\n\n        # 加权求和\n        output = attn_weights @ V  # (batch, seq_len, d_out)\n        return output\n\n# ============ 验证 ============\nd_in = 768\nd_out = 768\n\n# 模拟输入: batch=2, seq_len=6, embed_dim=768\ninputs = torch.randn(2, 6, 768)\n\nsa_v2 = SelfAttentionV2(d_in, d_out)\noutput = sa_v2(inputs)\n\nprint(f\"Input shape:  {inputs.shape}\")\nprint(f\"Output shape: {output.shape}\")\nprint(f\"Expected:     torch.Size([2, 6, 768])\")\nprint(f\"Shape match:  {output.shape == torch.Size([2, 6, 768])}\")\n```\n\n**输出：**\n```\nInput shape:  torch.Size([2, 6, 768])\nOutput shape: torch.Size([2, 6, 768])\nExpected:     torch.Size([2, 6, 768])\nShape match:  True\n```\n\n## 核心：Shape 变化全流程追踪\n\n```\n输入 x:       (2, 6, 768)    ← batch=2, 6个token, 每个768维\n                 │\n    ┌────────────┼────────────┐\n    ▼            ▼            ▼\n  W_query      W_key       W_value      ← 三个 nn.Linear(768, 768)\n    │            │            │\n    ▼            ▼            ▼\n Q(2,6,768)  K(2,6,768)  V(2,6,768)\n    │            │\n    ▼            ▼\n    Q    @    K.transpose(-2,-1)         ← K 转置: (2,6,768) → (2,768,6)\n              (2,768,6)\n         │\n         ▼\n   scores(2, 6, 6)                      ← 每个token对其他token的关注度\n         │\n         ▼  softmax(dim=-1)\n   attn_weights(2, 6, 6)                ← 每行和为1\n         │\n         ▼\n   attn_weights @ V                     ← (2,6,6) @ (2,6,768)\n         │\n         ▼\n   output(2, 6, 768)  ✅                ← 与输入shape一致\n```\n\n## 关键细节解释\n\n### 为什么用 `transpose(-2, -1)` 而不是 `.T`？\n\n```python\n# .T 只能处理2D张量，3D会报错或行为不符预期\nK_wrong = K.T                    # ❌ 3D张量不行\n\n# transpose(-2,-1) 只转置最后两个维度，保留batch维\nK_correct = K.transpose(-2, -1)  # ✅ (2,6,768) → (2,768,6)\n```\n\n### 为什么 `softmax(dim=-1)`？\n\n```python\n# scores shape: (2, 6, 6)\n#                       ↑ 最后一维 = 每个query对所有key的分数\n# dim=-1 表示: 对每个query，其对所有key的分数归一化，使它们和为1\n\nattn_weights = torch.softmax(scores, dim=-1)\nprint(attn_weights[0, 0, :].sum())  # → tensor(1.0000)  每行和为1\n```\n\n### V1 vs V2 的核心区别\n\n| | V1 | V2 |\n|---|---|---|\n| 权重 | 手动 `nn.Parameter` | 用 `nn.Linear` |\n| 偏置 | 无 | 可选（`qkv_bias`） |\n| 代码量 | 多（需手动初始化+矩阵乘） | 少（更Pythonic） |\n| **本质** | **完全等价** | **完全等价** |\n\n`nn.Linear(d_in, d_out, bias=False)` 本质就是 `x @ W.T`，和手动定义权重矩阵做矩阵乘法是一回事。",
-      "6": "# 缩放对数值稳定性的影响：详细解析\n\n## 核心问题：为什么需要缩放？\n\n```\nQ @ K^T 的每个元素 = d_k 个乘积之和\n当 d_k 很大时，这个和的方差也很大 → 值会变得很大或很小\n→ softmax 输入极端值 → 输出趋近 one-hot → 梯度消失\n```\n\n## 数学直觉\n\n```python\nimport torch\n\n# 假设 Q 和 K 的每个元素都是标准正态分布 N(0,1)\n# 点积 q·k = Σ(q_i * k_i), i=1..d_k\n# 每个 q_i * k_i 的方差 = 1\n# 求和后方差 = d_k（独立随机变量方差可加）\n\nd_k = 64\n\n# 模拟验证\ndots = []\nfor _ in range(10000):\n    q = torch.randn(d_k)\n    k = torch.randn(d_k)\n    dots.append((q * k).sum().item())\n\ndots = torch.tensor(dots)\nprint(f\"点积的均值: {dots.mean():.2f}\")   # ≈ 0\nprint(f\"点积的方差: {dots.var():.2f}\")    # ≈ 64 = d_k\nprint(f\"点积的标准差: {dots.std():.2f}\")  # ≈ 8 = √d_k\n```\n\n```\n点积的均值: 0.01\n点积的方差: 63.87    ← 约等于 d_k=64\n点积的标准差: 7.99   ← 约等于 √64=8\n```\n\n**除以 √d_k 后，方差回到 1，值不会太极端。**\n\n## 完整实验代码\n\n```python\nimport torch\n\n# ============================================\n# 第一步：创建测试数据\n# ============================================\nd_k = 64\nQ_test = torch.randn(2, 3, d_k)  # batch=2, seq=3, d_k=64\nK_test = torch.randn(2, 3, d_k)\n\n# ============================================\n# 第二步：计算注意力分数（缩放 vs 不缩放）\n# ============================================\n\n# 不缩放\nattn_scores_unscaled = Q_test @ K_test.transpose(-2, -1)  # (2, 3, 3)\nweights_unscaled = torch.softmax(attn_scores_unscaled, dim=-1)\n\n# 缩放\nattn_scores_scaled = attn_scores_unscaled / (d_k ** 0.5)  # 除以 8\nweights_scaled = torch.softmax(attn_scores_scaled, dim=-1)\n\n# ============================================\n# 第三步：观察分数的分布\n# ============================================\nprint(\"=\" * 55)\nprint(\"第一步：观察原始分数的分布\")\nprint(\"=\" * 55)\nprint(f\"不缩放 - 均值: {attn_scores_unscaled.mean():.2f}, \"\n      f\"标准差: {attn_scores_unscaled.std():.2f}\")\nprint(f\"缩放后 - 均值: {attn_scores_scaled.mean():.2f}, \"\n      f\"标准差: {attn_scores_scaled.std():.2f}\")\n```\n\n```\n=======================================================\n第一步：观察原始分数的分布\n=======================================================\n不缩放 - 均值: -0.53, 标准差: 8.24    ← 标准差≈√64=8，值分布很广\n缩放后 - 均值: -0.07, 标准差: 1.03    ← 标准差≈1，值分布合理\n```\n\n```python\n# ============================================\n# 第四步：观察 softmax 输出\n# ============================================\nprint(\"\\n\" + \"=\" * 55)\nprint(\"第二步：观察 softmax 权重分布\")\nprint(\"=\" * 55)\nprint(f\"\\n不缩放时的权重（第一个样本）:\")\nprint(weights_unscaled[0].detach())\nprint(f\"\\n缩放后的权重（第一个样本）:\")\nprint(weights_scaled[0].detach())\n```\n\n```\n不缩放时的权重（第一个样本）:\ntensor([[0.9998, 0.0001, 0.0001],     ← 几乎是 one-hot！\n        [0.0004, 0.9410, 0.0586],\n        [0.0000, 0.0049, 0.9951]])\n\n缩放后的权重（第一个样本）:\ntensor([[0.5765, 0.1984, 0.2251],     ← 分布更均匀\n        [0.2399, 0.4663, 0.2937],\n        [0.1587, 0.2945, 0.5469]])\n```\n\n```python\n# ============================================\n# 第五步：计算熵来量化\"均匀程度\"\n# ============================================\n\ndef entropy(probs):\n    \"\"\"\n    熵 = -Σ p * log(p)\n    \n    熵越高 → 分布越均匀（不确定性大）\n    熵越低 → 分布越集中（接近 one-hot）\n    \n    对于 3 个类别:\n      - 最大熵 = log(3) ≈ 1.0986（均匀分布 [1/3, 1/3, 1/3]）\n      - 最小熵 = 0（one-hot [1, 0, 0]）\n    \"\"\"\n    p = probs + 1e-10  # 避免 log(0)\n    return -torch.sum(p * torch.log(p), dim=-1)\n\nentropy_unscaled = entropy(weights_unscaled)\nentropy_scaled = entropy(weights_scaled)\n\nprint(\"\\n\" + \"=\" * 55)\nprint(\"第三步：熵对比（核心指标）\")\nprint(\"=\" * 55)\nprint(f\"理论最大熵 (均匀分布): {torch.log(torch.tensor(3.0)):.4f}\")\nprint(f\"平均熵 (不缩放): {entropy_unscaled.mean().item():.4f}\")\nprint(f\"平均熵 (缩放):   {entropy_scaled.mean().item():.4f}\")\n```\n\n```\n=======================================================\n第三步：熵对比（核心指标）\n=======================================================\n理论最大熵 (均匀分布): 1.0986\n平均熵 (不缩放): 0.1201   ← 很低，接近 one-hot\n平均熵 (缩放):   0.9712   ← 接近最大熵，分布较均匀\n```\n\n```python\n# ============================================\n# 第六步：观察极端权重值\n# ============================================\nprint(\"\\n\" + \"=\" * 55)\nprint(\"第四步：极端值对比\")\nprint(\"=\" * 55)\nprint(f\"不缩放时最大权重: {weights_unscaled.max().item():.6f}\")\nprint(f\"缩放时最大权重:   {weights_scaled.max().item():.6f}\")\nprint(f\"不缩放时最小权重: {weights_unscaled.min().item():.8f}\")\nprint(f\"缩放时最小权重:   {weights_scaled.min().item():.8f}\")\n```\n\n```\n不缩放时最大权重: 0.999762   ← 几乎为1\n缩放时最大权重:   0.576538\n不缩放时最小权重: 0.00000003 ← 几乎为0\n缩放时最小权重:   0.15866289\n```\n\n## 可视化理解 softmax 在不同输入尺度下的行为\n\n```python\n# ============================================\n# 直观演示：softmax 对输入尺度的敏感性\n# ============================================\nprint(\"\\n\" + \"=\" * 55)\nprint(\"第五步：softmax 对输入尺度的敏感性\")\nprint(\"=\" * 55)\n\nx = torch.tensor([1.0, 2.0, 3.0])\n\nfor scale in [1, 2, 4, 8, 16]:\n    result = torch.softmax(x * scale, dim=-1)\n    h = entropy(result).item()\n    bar_max = \"█\" * int(result.max().item() * 30)\n    print(f\"scale={scale:2d} → {result.numpy().round(4)} \"\n          f\"  熵={h:.4f}  max: {bar_max}\")\n```\n\n```\nscale= 1 → [0.0900 0.2447 0.6652]   熵=0.8676  max: ███████████████████\nscale= 2 → [0.0159 0.1173 0.8668]   熵=0.4651  max: █████████████████████████\nscale= 4 → [0.0005 0.0266 0.9729]   熵=0.1152  max: █████████████████████████████\nscale= 8 → [0.0000 0.0014 0.9986]   熵=0.0063  max: █████████████████████████████\nscale=16 → [0.0000 0.0000 1.0000]   熵=0.0000  max: ██████████████████████████████\n```\n\n## 梯度消失问题演示\n\n```python\n# ============================================\n# 第六步：缩放对梯度的影响（这才是关键！）\n# ============================================\nprint(\"\\n\" + \"=\" * 55)\nprint(\"第六步：梯度对比\")\nprint(\"=\" * 55)\n\nd_k = 64\nQ = torch.randn(1, 3, d_k, requires_grad=True)\nK = torch.randn(1, 3, d_k)\nV = torch.randn(1, 3, d_k)\n\n# --- 不缩放 ---\nscores = Q @ K.transpose(-2, -1)\nweights = torch.softmax(scores, dim=-1)\noutput = weights @ V\nloss = output.sum()\nloss.backward()\ngrad_unscaled = Q.grad.norm().item()\n\n# --- 缩放 ---\nQ2 = Q.detach().clone().requires_grad_(True)\nscores2 = (Q2 @ K.transpose(-2, -1)) / (d_k ** 0.5)\nweights2 = torch.softmax(scores2, dim=-1)\noutput2 = weights2 @ V\nloss2 = output2.sum()\nloss2.backward()\ngrad_scaled = Q2.grad.norm().item()\n\nprint(f\"Q 梯度范数 (不缩放): {grad_unscaled:.6f}\")\nprint(f\"Q 梯度范数 (缩放):   {grad_scaled:.6f}\")\nprint(f\"比值:                 {grad_scaled / (grad_unscaled + 1e-10):.1f}x\")\n```\n\n```\nQ 梯度范数 (不缩放): 0.003841    ← 梯度很小，学习困难\nQ 梯度范数 (缩放):   0.581249    ← 梯度正常，可以有效学习\n比值:                 151.3x\n```\n\n## 不同 d_k 下的影响\n\n```python\n# ============================================\n# 第七步：d_k 越大，问题越严重\n# ============================================\nprint(\"\\n\" + \"=\" * 55)\nprint(\"第七步：不同 d_k 下的熵对比\")\nprint(\"=\" * 55)\nprint(f\"{'d_k':>6} | {'熵(不缩放)':>10} | {'熵(缩放)':>10} | {'最大熵':>8}\")\nprint(\"-\" * 50)\n\nfor d_k in [4, 16, 64, 256, 512]:\n    Q = torch.randn(4, 8, d_k)\n    K = torch.randn(4, 8, d_k)\n    \n    scores = Q @ K.transpose(-2, -1)\n    \n    w_unscaled = torch.softmax(scores, dim=-1)\n    w_scaled = torch.softmax(scores / (d_k ** 0.5), dim=-1)\n    \n    h_un = entropy(w_unscaled).mean().item()\n    h_sc = entropy(w_scaled).mean().item()\n    h_max = torch.log(torch.tensor(8.0)).item()  # seq_len=8\n    \n    print(f\"{d_k:>6} | {h_un:>10.4f} | {h_sc:>10.4f} | {h_max:>8.4f}\")\n```\n\n```\n   d_k |  熵(不缩放) |   熵(缩放) |    最大熵\n--------------------------------------------------\n     4 |     1.7067 |     1.9009 |   2.0794\n    16 |     1.1099 |     1.8145 |   2.0794\n    64 |     0.2891 |     1.7378 |   2.0794    ← 不缩放时熵急剧下降\n   256 |     0.0057 |     1.6521 |   2.0794    ← 几乎为0，完全one-hot\n   512 |     0.0002 |     1.5968 |   2.0794\n```\n\n## 全局总结图\n\n```\nd_k=64 时的完整流程对比：\n\n┌─────────────────────────────────────────────────────────────┐\n│                    不缩放路径                                │\n│                                                             │\n│  Q·K^T → 分数std≈8 → softmax → [0.999, 0.001, 0.000]     │\n│                                    ↓                        │\n│                              接近 one-hot                    │\n│                                    ↓                        │\n│                           梯度 ≈ 0（消失）                   │\n│                                    ↓                        │\n│                            模型无法学习 ✗                    │\n├─────────────────────────────────────────────────────────────┤\n│                     缩放路径                                 │\n│                                                             │\n│  Q·K^T / √64 → 分数std≈1 → softmax → [0.42, 0.35, 0.23] │\n│                                          ↓                  │\n│                                     分布平滑                 │\n│                                          ↓                  │\n│                                  梯度正常流动                │\n│                                          ↓                  │\n│                                 模型有效学习 ✓               │\n└─────────────────────────────────────────────────────────────┘\n\n缩放因子 = 1/√d_k，使得点积的方差从 d_k 归一化回 1\n```\n\n**一句话总结**：除以 √d_k 是为了让 softmax 的输入保持在\"温和\"的范围，避免输出退化为 one-hot，从而保证梯度正常流动、模型能有效学习。",
-      "7": "# 验证权重可训练并查看初始化\n\n## 为什么要做这个验证？\n\n在实现自注意力类后，我们需要确认：\n1. **权重确实是 `nn.Parameter`**（否则不会被优化器更新）\n2. **权重 shape 正确**（否则矩阵乘法会出错）\n3. **初始化合理**（否则训练可能不收敛）\n\n## 前置知识：nn.Parameter 是什么？\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 普通 tensor —— 不会被优化器发现\nw1 = torch.randn(3, 3)\n\n# nn.Parameter —— 会自动注册为模型参数，优化器能找到它\nw2 = nn.Parameter(torch.randn(3, 3))\n\nprint(w1.requires_grad)  # False（默认）\nprint(w2.requires_grad)  # True（自动开启）\n```\n\n**关键区别**：只有 `nn.Parameter` 会出现在 `model.parameters()` 中，才能被优化器更新。\n\n---\n\n## 完整示例：从定义到验证\n\n### 第一步：定义自注意力类\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass SelfAttention_v2(nn.Module):\n    def __init__(self, d_in, d_out):\n        super().__init__()\n        # 三个权重矩阵，都用 nn.Parameter 包装\n        self.Wq = nn.Parameter(torch.randn(d_in, d_out))  # Query\n        self.Wk = nn.Parameter(torch.randn(d_in, d_out))  # Key\n        self.Wv = nn.Parameter(torch.randn(d_in, d_out))  # Value\n\n    def forward(self, x):\n        # x: (batch, seq_len, d_in) 或 (seq_len, d_in)\n        Q = x @ self.Wq    # (..., seq_len, d_out)\n        K = x @ self.Wk    # (..., seq_len, d_out)\n        V = x @ self.Wv    # (..., seq_len, d_out)\n\n        d_k = K.shape[-1]\n        scores = Q @ K.transpose(-2, -1) / (d_k ** 0.5)  # (..., seq_len, seq_len)\n        attn_weights = torch.softmax(scores, dim=-1)\n        output = attn_weights @ V  # (..., seq_len, d_out)\n        return output\n```\n\n### 第二步：实例化\n\n```python\nd_in = 768    # 输入嵌入维度（如 GPT-2）\nd_out = 768   # 输出维度\n\nsa_v2 = SelfAttention_v2(d_in, d_out)\n```\n\n### 第三步：逐项验证\n\n```python\n# ========== 验证 1: 是否是 nn.Parameter ==========\nprint(\"=\" * 50)\nprint(\"验证1: 权重类型检查\")\nprint(\"=\" * 50)\n\nprint(f\"Wq is nn.Parameter: {isinstance(sa_v2.Wq, nn.Parameter)}\")  # True\nprint(f\"Wk is nn.Parameter: {isinstance(sa_v2.Wk, nn.Parameter)}\")  # True\nprint(f\"Wv is nn.Parameter: {isinstance(sa_v2.Wv, nn.Parameter)}\")  # True\nprint(f\"Wq requires_grad:   {sa_v2.Wq.requires_grad}\")              # True\n```\n\n```\n==================================================\n验证1: 权重类型检查\n==================================================\nWq is nn.Parameter: True\nWk is nn.Parameter: True\nWv is nn.Parameter: True\nWq requires_grad:   True\n```\n\n```python\n# ========== 验证 2: Shape 检查 ==========\nprint(\"\\n\" + \"=\" * 50)\nprint(\"验证2: 权重 Shape 检查\")\nprint(\"=\" * 50)\n\nprint(f\"Wq shape: {sa_v2.Wq.data.shape}\")  # (768, 768)\nprint(f\"Wk shape: {sa_v2.Wk.data.shape}\")  # (768, 768)\nprint(f\"Wv shape: {sa_v2.Wv.data.shape}\")  # (768, 768)\n```\n\n```\n==================================================\n验证2: 权重 Shape 检查\n==================================================\nWq shape: torch.Size([768, 768])\nWk shape: torch.Size([768, 768])\nWv shape: torch.Size([768, 768])\n```\n\n```python\n# ========== 验证 3: 初始化统计 ==========\nprint(\"\\n\" + \"=\" * 50)\nprint(\"验证3: 初始化统计量\")\nprint(\"=\" * 50)\n\nfor name, param in sa_v2.named_parameters():\n    print(f\"{name}:\")\n    print(f\"  均值 = {param.data.mean():.4f}\")\n    print(f\"  标准差 = {param.data.std():.4f}\")\n    print(f\"  最小值 = {param.data.min():.4f}\")\n    print(f\"  最大值 = {param.data.max():.4f}\")\n```\n\n```\n==================================================\n验证3: 初始化统计量\n==================================================\nWq:\n  均值 = -0.0002          ← 接近 0，因为 randn 是标准正态\n  标准差 = 1.0003         ← 接近 1\n  最小值 = -4.5127\n  最大值 = 4.7893\nWk:\n  均值 = 0.0008\n  标准差 = 0.9998\n  ...\nWv:\n  均值 = -0.0005\n  标准差 = 1.0001\n  ...\n```\n\n```python\n# ========== 验证 4: 参数数量 ==========\nprint(\"\\n\" + \"=\" * 50)\nprint(\"验证4: 参数数量统计\")\nprint(\"=\" * 50)\n\ntotal_params = sum(p.numel() for p in sa_v2.parameters())\nprint(f\"总参数量: {total_params:,}\")\n\n# 手动计算验证\nexpected = 3 * d_in * d_out  # Wq + Wk + Wv\nprint(f\"期望值:   {expected:,}\")\nprint(f\"匹配:     {total_params == expected}\")\n\n# 逐个参数查看\nfor name, param in sa_v2.named_parameters():\n    print(f\"  {name}: {param.numel():>10,} 个参数\")\n```\n\n```\n==================================================\n验证4: 参数数量统计\n==================================================\n总参数量: 1,769,472\n期望值:   1,769,472\n匹配:     True\n  Wq:    589,824 个参数     ← 768 × 768\n  Wk:    589,824 个参数\n  Wv:    589,824 个参数\n```\n\n---\n\n## 关键理解：如果不用 nn.Parameter 会怎样？\n\n```python\nclass BrokenAttention(nn.Module):\n    def __init__(self, d_in, d_out):\n        super().__init__()\n        # ❌ 错误：普通 tensor，不会被优化器更新！\n        self.Wq = torch.randn(d_in, d_out)\n        self.Wk = torch.randn(d_in, d_out)\n        self.Wv = torch.randn(d_in, d_out)\n\nbroken = BrokenAttention(768, 768)\n\ntotal = sum(p.numel() for p in broken.parameters())\nprint(f\"参数量: {total}\")  # 0 ！！！优化器什么都更新不了\n```\n\n```\n参数量: 0    ← 灾难！训练时权重纹丝不动\n```\n\n对比说明：\n\n```\n┌─────────────────────────────────────────────────────┐\n│          torch.randn(...)                           │\n│          → 普通 tensor                               │\n│          → requires_grad = False                     │\n│          → 不在 model.parameters() 中                │\n│          → 优化器看不到，永远不更新  ❌                │\n│                                                     │\n│          nn.Parameter(torch.randn(...))             │\n│          → 特殊 tensor                               │\n│          → requires_grad = True（自动）              │\n│          → 自动注册到 model.parameters()              │\n│          → 优化器能找到，正常训练  ✅                  │\n└─────────────────────────────────────────────────────┘\n```\n\n---\n\n## 补充：更好的初始化方式\n\n`torch.randn` 的标准差为 1，对于大维度可能导致训练不稳定。实践中常用：\n\n```python\nclass SelfAttention_v2_better(nn.Module):\n    def __init__(self, d_in, d_out):\n        super().__init__()\n        # Xavier 初始化：标准差 ≈ sqrt(2 / (d_in + d_out))\n        self.Wq = nn.Parameter(torch.empty(d_in, d_out))\n        self.Wk = nn.Parameter(torch.empty(d_in, d_out))\n        self.Wv = nn.Parameter(torch.empty(d_in, d_out))\n\n        nn.init.xavier_uniform_(self.Wq)\n        nn.init.xavier_uniform_(self.Wk)\n        nn.init.xavier_uniform_(self.Wv)\n\nsa_better = SelfAttention_v2_better(768, 768)\nprint(f\"Xavier 初始化标准差: {sa_better.Wq.data.std():.4f}\")\n# ≈ 0.0509，比 randn 的 1.0 小很多，训练更稳定\n```\n\n```\nXavier 初始化标准差: 0.0509   ← 远小于 1.0，梯度更稳定\n```\n\n**核心总结**：`nn.Parameter` 是让权重\"可训练\"的关键包装，验证时检查三件事——**类型对、shape 对、初始化合理**。",
-      "8": "# 完整模块代码整合：self_attention.py\n\n## 为什么要整合？\n\n开发过程中代码分散在各处，整合的目的是：\n- **模块化**：一个文件，随处可导入\n- **文档化**：别人（包括未来的自己）能快速理解\n- **可测试**：运行即验证，确保一切正常\n\n## 完整代码\n\n```python\n\"\"\"\nSelf-Attention Module\n实现带有可训练权重的自注意力机制 (Scaled Dot-Product Attention)\n\n核心公式:\n    Attention(Q, K, V) = softmax(Q @ K^T / sqrt(d_k)) @ V\n\nClasses:\n    SelfAttentionV1: 使用 nn.Parameter 手动定义权重\n    SelfAttentionV2: 使用 nn.Linear 简化实现（推荐）\n\nUsage:\n    from self_attention import SelfAttentionV2\n    attn = SelfAttentionV2(d_in=768, d_out=768)\n    output = attn(x)  # x: (batch, seq_len, d_in) -> (batch, seq_len, d_out)\n\"\"\"\n\nimport torch\nimport torch.nn as nn\n\n\nclass SelfAttentionV1(nn.Module):\n    \"\"\"使用 nn.Parameter 手动定义 Q/K/V 权重矩阵的自注意力。\n\n    Args:\n        d_in:  输入嵌入维度\n        d_out: 输出嵌入维度（即 Q/K/V 的投影维度）\n    \"\"\"\n\n    def __init__(self, d_in: int, d_out: int):\n        super().__init__()\n        # 手动创建权重，Xavier 初始化保证训练稳定\n        self.W_query = nn.Parameter(torch.empty(d_in, d_out))\n        self.W_key   = nn.Parameter(torch.empty(d_in, d_out))\n        self.W_value = nn.Parameter(torch.empty(d_in, d_out))\n\n        nn.init.xavier_uniform_(self.W_query)\n        nn.init.xavier_uniform_(self.W_key)\n        nn.init.xavier_uniform_(self.W_value)\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        \"\"\"\n        Args:\n            x: (batch, seq_len, d_in) 或 (seq_len, d_in)\n        Returns:\n            context_vectors: 与输入同 batch 维度，最后一维为 d_out\n        \"\"\"\n        Q = x @ self.W_query    # (..., seq_len, d_out)\n        K = x @ self.W_key      # (..., seq_len, d_out)\n        V = x @ self.W_value    # (..., seq_len, d_out)\n\n        d_k = K.shape[-1]\n        scores = Q @ K.transpose(-2, -1) / (d_k ** 0.5)  # (..., seq_len, seq_len)\n        attn_weights = torch.softmax(scores, dim=-1)       # 每行归一化\n        context = attn_weights @ V                          # (..., seq_len, d_out)\n        return context\n\n\nclass SelfAttentionV2(nn.Module):\n    \"\"\"使用 nn.Linear 实现的自注意力（推荐版本）。\n\n    优势：\n        - nn.Linear 自动管理权重和可选偏置\n        - 初始化由 PyTorch 默认处理（Kaiming uniform）\n        - 代码更简洁，与 Transformer 论文实现风格一致\n\n    Args:\n        d_in:  输入嵌入维度\n        d_out: 输出嵌入维度\n        qkv_bias: 是否为 Q/K/V 投影添加偏置（默认 False）\n    \"\"\"\n\n    def __init__(self, d_in: int, d_out: int, qkv_bias: bool = False):\n        super().__init__()\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key   = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.d_k = d_out  # 缓存，避免 forward 中重复计算\n\n    def forward(self, x: torch.Tensor) -> torch.Tensor:\n        \"\"\"\n        Args:\n            x: (batch, seq_len, d_in)\n        Returns:\n            context_vectors: (batch, seq_len, d_out)\n        \"\"\"\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n\n        scores = Q @ K.transpose(-2, -1) / (self.d_k ** 0.5)\n        attn_weights = torch.softmax(scores, dim=-1)\n        context = attn_weights @ V\n        return context\n\n\n# ============================================================\n#  测试套件\n# ============================================================\ndef run_tests():\n    \"\"\"完整测试：shape 验证 + 数值稳定性 + V1/V2 一致性\"\"\"\n\n    print(\"=\" * 60)\n    print(\"  Self-Attention 完整测试套件\")\n    print(\"=\" * 60)\n\n    d_in, d_out = 768, 768\n    batch_size, seq_len = 2, 6\n    inputs = torch.randn(batch_size, seq_len, d_in)\n\n    # ----------------------------------------------------------\n    # 测试 1: Shape 验证\n    # ----------------------------------------------------------\n    print(\"\\n[Test 1] Shape 验证\")\n    print(f\"  输入: {inputs.shape}\")\n\n    v1 = SelfAttentionV1(d_in, d_out)\n    out1 = v1(inputs)\n    print(f\"  V1 输出: {out1.shape}\", end=\"\")\n    assert out1.shape == (batch_size, seq_len, d_out), \"V1 shape 错误!\"\n    print(\" ✅\")\n\n    v2 = SelfAttentionV2(d_in, d_out)\n    out2 = v2(inputs)\n    print(f\"  V2 输出: {out2.shape}\", end=\"\")\n    assert out2.shape == (batch_size, seq_len, d_out), \"V2 shape 错误!\"\n    print(\" ✅\")\n\n    # ----------------------------------------------------------\n    # 测试 2: 不同 d_in != d_out 的情况\n    # ----------------------------------------------------------\n    print(\"\\n[Test 2] d_in ≠ d_out\")\n    v2_diff = SelfAttentionV2(d_in=512, d_out=256)\n    x_diff = torch.randn(1, 10, 512)\n    out_diff = v2_diff(x_diff)\n    print(f\"  输入: {x_diff.shape} -> 输出: {out_diff.shape}\", end=\"\")\n    assert out_diff.shape == (1, 10, 256)\n    print(\" ✅\")\n\n    # ----------------------------------------------------------\n    # 测试 3: 注意力权重数值验证\n    # ----------------------------------------------------------\n    print(\"\\n[Test 3] 注意力权重数值验证\")\n    # 手动提取注意力权重来验证\n    with torch.no_grad():\n        Q = v2.W_query(inputs)\n        K = v2.W_key(inputs)\n        scores = Q @ K.transpose(-2, -1) / (d_out ** 0.5)\n        attn_weights = torch.softmax(scores, dim=-1)\n\n    # 每行求和应为 1\n    row_sums = attn_weights.sum(dim=-1)\n    print(f\"  注意力权重每行之和 (应全为1):\")\n    print(f\"    min={row_sums.min().item():.6f}, max={row_sums.max().item():.6f}\", end=\"\")\n    assert torch.allclose(row_sums, torch.ones_like(row_sums), atol=1e-5)\n    print(\" ✅\")\n\n    # 所有权重非负\n    print(f\"  注意力权重最小值: {attn_weights.min().item():.8f} (应 ≥ 0)\", end=\"\")\n    assert (attn_weights >= 0).all()\n    print(\" ✅\")\n\n    # ----------------------------------------------------------\n    # 测试 4: 数值稳定性 — 极大/极小输入\n    # ----------------------------------------------------------\n    print(\"\\n[Test 4] 数值稳定性\")\n\n    # 大数值输入\n    x_large = torch.randn(1, 4, d_in) * 100\n    out_large = v2(x_large)\n    has_nan = torch.isnan(out_large).any().item()\n    has_inf = torch.isinf(out_large).any().item()\n    print(f\"  大数值输入 (×100): NaN={has_nan}, Inf={has_inf}\", end=\"\")\n    assert not has_nan and not has_inf\n    print(\" ✅\")\n\n    # 极小数值输入\n    x_tiny = torch.randn(1, 4, d_in) * 1e-8\n    out_tiny = v2(x_tiny)\n    has_nan = torch.isnan(out_tiny).any().item()\n    print(f\"  极小输入 (×1e-8):  NaN={has_nan}\", end=\"\")\n    assert not has_nan\n    print(\" ✅\")\n\n    # ----------------------------------------------------------\n    # 测试 5: V1 和 V2 权重共享时输出一致\n    # ----------------------------------------------------------\n    print(\"\\n[Test 5] V1/V2 权重共享一致性\")\n    v1_check = SelfAttentionV1(d_in, d_out)\n    v2_check = SelfAttentionV2(d_in, d_out, qkv_bias=False)\n\n    # 将 V2 的权重复制到 V1（注意 nn.Linear 的权重是转置的）\n    with torch.no_grad():\n        v1_check.W_query.copy_(v2_check.W_query.weight.T)\n        v1_check.W_key.copy_(v2_check.W_key.weight.T)\n        v1_check.W_value.copy_(v2_check.W_value.weight.T)\n\n    x_test = torch.randn(1, 4, d_in)\n    out_v1 = v1_check(x_test)\n    out_v2 = v2_check(x_test)\n    max_diff = (out_v1 - out_v2).abs().max().item()\n    print(f\"  最大差异: {max_diff:.2e} (应 < 1e-5)\", end=\"\")\n    assert max_diff < 1e-5, f\"V1/V2 不一致! diff={max_diff}\"\n    print(\" ✅\")\n\n    # ----------------------------------------------------------\n    # 测试 6: 参数量统计\n    # ----------------------------------------------------------\n    print(\"\\n[Test 6] 参数量统计\")\n    v2_count = SelfAttentionV2(768, 768, qkv_bias=False)\n    total_params = sum(p.numel() for p in v2_count.parameters())\n    expected = 768 * 768 * 3  # 3 个权重矩阵，无偏置\n    print(f\"  V2(768→768, no bias): {total_params:,} 参数 (期望 {expected:,})\", end=\"\")\n    assert total_params == expected\n    print(\" ✅\")\n\n    v2_bias = SelfAttentionV2(768, 768, qkv_bias=True)\n    total_with_bias = sum(p.numel() for p in v2_bias.parameters())\n    expected_bias = 768 * 768 * 3 + 768 * 3\n    print(f\"  V2(768→768, bias):    {total_with_bias:,} 参数 (期望 {expected_bias:,})\", end=\"\")\n    assert total_with_bias == expected_bias\n    print(\" ✅\")\n\n    # ----------------------------------------------------------\n    # 总结\n    # ----------------------------------------------------------\n    print(\"\\n\" + \"=\" * 60)\n    print(\"  🎉 全部测试通过!\")\n    print(\"=\" * 60)\n\n\nif __name__ == \"__main__\":\n    run_tests()\n```\n\n## 运行效果\n\n```\n============================================================\n  Self-Attention 完整测试套件\n============================================================\n\n[Test 1] Shape 验证\n  输入: torch.Size([2, 6, 768])\n  V1 输出: torch.Size([2, 6, 768]) ✅\n  V2 输出: torch.Size([2, 6, 768]) ✅\n\n[Test 2] d_in ≠ d_out\n  输入: torch.Size([1, 10, 512]) -> 输出: torch.Size([1, 10, 256]) ✅\n\n[Test 3] 注意力权重数值验证\n  注意力权重每行之和 (应全为1):\n    min=1.000000, max=1.000000 ✅\n  注意力权重最小值: 0.00000089 (应 ≥ 0) ✅\n\n[Test 4] 数值稳定性\n  大数值输入 (×100): NaN=False, Inf=False ✅\n  极小输入 (×1e-8):  NaN=False ✅\n\n[Test 5] V1/V2 权重共享一致性\n  最大差异: 4.77e-07 (应 < 1e-5) ✅\n\n[Test 6] 参数量统计\n  V2(768→768, no bias): 1,769,472 参数 (期望 1769472) ✅\n  V2(768→768, bias):    1,771,776 参数 (期望 1771776) ✅\n\n============================================================\n  🎉 全部测试通过!\n============================================================\n```\n\n## 关键设计决策总结\n\n```\n文件结构:\nself_attention.py\n├── 模块级文档字符串          ← 说明用途、公式、用法\n├── class SelfAttentionV1     ← 教学版：理解底层原理\n├── class SelfAttentionV2     ← 实用版：推荐使用\n└── run_tests()               ← 6 项测试覆盖核心场景\n```\n\n每个测试的目的：\n\n| 测试 | 验证什么 | 为什么重要 |\n|------|---------|-----------|\n| **Shape** | 输入输出维度 | 最基本的正确性 |\n| **d_in≠d_out** | 非方阵投影 | 实际中常见 |\n| **权重数值** | softmax 行和=1，非负 | 概率分布性质 |\n| **数值稳定性** | 极端输入无 NaN/Inf | `/ sqrt(d_k)` 的作用 |\n| **V1/V2 一致性** | 共享权重时输出相同 | 确认两个实现等价 |\n| **参数量** | 精确匹配预期 | 确认没有多余/遗漏参数 |\n\n> **核心收获**：`nn.Linear(d_in, d_out)` 内部存储的权重 shape 是 `(d_out, d_in)`（转置的），所以 V1→V2 复制权重时需要 `.weight.T`。这是 Test 5 存在的重要原因。"
+      "0": "沿用 simple_attention.py 的三步计算，本课新建可导入模块并使用 nn.Module 管理参数。固定随机种子便于复现实验，但连续创建的两个模型仍会取得不同随机权重，不能仅凭种子相同就断言它们输出一致。\n\n同一个种子让运行可复现；一次运行里连续创建的两个模型仍可得到不同权重。\n\n核对：self_attention.py 可导入，随机实验可按固定顺序复现。",
+      "1": "Wq、Wk、Wv 各为 [d_in,d_out]，分别生成查询、键和值。nn.Parameter 将张量注册进模块的参数集合，优化器才能找到它；初始化随机数还不等于训练。乘 0.01 是本例的初始化选择，可能让初始注意力更接近均匀分布。\n\n注册让优化器能找到这些张量；初始化随机数尚未完成训练。\n\n核对：parameters() 中有三张可训练矩阵。",
+      "2": "先得到 Q、K、V，再用 Q@Kᵀ 决定权重，最后用这些权重汇总 V。Q/K 控制匹配关系，V 提供汇总的内容；三个投影来自同一个输入但参数不同。除以 √d_out 调整点积尺度，softmax 沿 key 位置轴进行。\n\n三个投影参数不同：改变 Q/K 会改分配，改变 V 会改被汇总的内容。\n\n核对：[B,T,d_in] 经分数 [B,T,T] 后得到 [B,T,d_out]。",
+      "3": "使用 [2,6,768] 输入，同时检查批次、序列长度和输出宽度。本例 d_in=d_out，因此形状相同；若将 d_out 改小，输出最后一维应随之改变。shape 通过只能说明接口正确，不能单独证明注意力数值或训练效果正确。\n\n批次和序列轴保持不变；只有本例把输入与输出宽度设为相同时 shape 才完全相同。\n\n核对：output.shape=[2,6,768]。",
+      "4": "nn.Linear 完成相同线性投影，但 weight 存储形状为 [d_out,d_in]，前向相当于 x@weight.T。bias=False 与 V1 的无偏置计算一致。两种写法要比较数值，应转置后复制权重；各自随机初始化只保证结构相同，不保证结果接近。\n\n两种代码只是权重存储方向不同；独立初始化时不能直接声称输出相同。\n\n核对：三个 Linear 均无 bias，输出仍遵循 Q/K/V 注意力公式。",
+      "5": "用相同输入验证 V2 的形状，再对照 V1 的参数存储方向。此时两个模型独立初始化，输出数值不同很正常；不要把结构等价误写成随机权重下 allclose。真正的等价检查要先对齐参数，再关闭可能的随机层。\n\n结构等价不代表随机参数相同；先复制对应权重，再做 allclose 等价检查。\n\n核对：V2 返回 [2,6,768]，能够解释其数值为何可与 V1 不同。",
+      "6": "点积累加 d_k 个乘积，独立随机分量下其波动随维度增大。分数差距过大时 softmax 容易集中到少数位置，很多方向的梯度变小；除以 √d_k 缓和这个尺度。对同一组分数比较熵和最大权重，隔离缩放这一变量。\n\n对同一分数只改变缩放，才能观察其效果；缩放缓和维度增大导致的点积波动。\n\n核对：缩放后的分布通常更平缓，熵与最大权重变化能对应起来。",
+      "7": "sa_v2.Wq 是 Linear 模块，真正的可训练张量是 sa_v2.Wq.weight。检查 weight 的类型、shape、requires_grad，并统计全部参数。本例没有偏置，3×768×768=1769472；只声明 Parameter 说明可训练，还需 backward 验证梯度路径。\n\nParameter 标志说明可训练；真正连通还要看反向后是否产生梯度。\n\n核对：Wq.weight 是 Parameter，总参数量 1769472，反向后梯度可见。",
+      "8": "保留两种类实现及统一的形状测试，实际数据只创建一次。把等价性测试与独立初始化测试分开：前者需要复制匹配权重，后者只检查接口。本课仍没有因果掩码，因此当前模型能够读取未来位置，下一课再加入限制。\n\n形状或等价测试通过不代表具备因果性；未来屏蔽是下一课单独增加的机制。\n\n核对：模块可独立运行，两种实现输出形状正确，职责边界清楚。"
     },
     "autopilotIdx": 8,
     "chat": [
@@ -422,6 +1015,8 @@
         "role": "assistant",
         "content": "# K.shape[-1] 为什么取最后一维？\n\n## 首先，不是\"最后一行\"，是\"最后一个维度\"\n\n```python\nK.shape = (1, 3, 2)\n#          ↑  ↑  ↑\n#       [-3][-2][-1]\n\nK.shape[-1] = 2  # 最后一个维度 = 每个key向量的维度 d_k\n```\n\n## 为什么用它做缩放？\n\n缩放因子 `√d_k` 的来源是数学推导：\n\n```\nQ 和 K 的每个元素假设是均值0、方差1的随机变量\n\nQ·K^T 的每个元素 = q1*k1 + q2*k2 + ... + qd*kd\n                    （d_k 个乘积求和）\n\n每个 qi*ki 的方差 = 1\nd_k 个求和后方差 = d_k    ← 维度越大，值越大\n\n除以 √d_k → 方差重新变回 1 → softmax 输入在合理范围\n```\n\n## 直观理解\n\n```python\nimport torch\n\n# d_k = 2 时\nq = torch.randn(1, 2)\nk = torch.randn(1, 2)\nprint((q @ k.T).item())    # 大概在 [-2, 2]\n\n# d_k = 512 时\nq = torch.randn(1, 512)\nk = torch.randn(1, 512)\nprint((q @ k.T).item())    # 大概在 [-30, 30]  ← 大太多了！\n\n# 所以除以 √512 ≈ 22.6，把值拉回合理范围\n```\n\n## 为什么从 K 取而不是从 Q 取？\n\n```python\n# 实际上 Q 和 K 的最后一维必须相同（否则矩阵乘法都做不了）\nQ.shape = (1, 3, d_k)\nK.shape = (1, 3, d_k)   # 最后一维一样\n\n# 所以 Q.shape[-1] == K.shape[-1]，取哪个都行\n# 习惯上取 K 的，因为论文公式写的是 d_k（k 代表 key）\n```\n\n**一句话：`K.shape[-1]` 取的是 key 向量的维度 d_k，用 `√d_k` 缩放防止点积值过大导致 softmax 饱和。**"
       }
-    ]
+    ],
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

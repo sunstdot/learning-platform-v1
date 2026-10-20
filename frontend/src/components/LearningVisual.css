@@ -1,0 +1,35 @@
+.learning-visual { background: #fff; border: 1px solid #dbe3db; border-radius: 12px; padding: 22px; margin: 28px 0; }
+.learning-visual p { font-size: 13px; }
+.learning-visual h3 + p { margin-top: 0; }
+.lv-range { margin: 18px 0; }
+.lv-range label { display: flex; gap: 10px; justify-content: space-between; font-size: 13px; }
+.lv-range output { font-variant-numeric: tabular-nums; font-weight: 600; }
+.lv-range input { display: block; width: 100%; margin: 10px 0; accent-color: #0f766e; cursor: pointer; }
+.lv-label { display: block; font-size: 13px; margin-bottom: 6px; }
+.learning-visual .ant-checkbox-wrapper { margin: 12px 0; }
+.lv-tokens { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.lv-tokens > span { padding: 5px 10px; border: 1px solid #c8d6cd; border-radius: 5px; background: #f1f5ef; font-size: 13px; min-width: 30px; text-align: center; }
+.lv-tokens > .is-active { background: #0f766e; color: #fff; }
+.lv-flow, .lv-instruction { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 14px 0; font-size: 13px; }
+.lv-bars { margin: 18px 0; display: grid; gap: 12px; }
+.lv-bar-row { display: grid; grid-template-columns: minmax(60px, 100px) minmax(30px, 1fr) 54px; align-items: center; gap: 10px; font-size: 12px; }
+.lv-bar-row output { text-align: right; font-variant-numeric: tabular-nums; }
+.lv-bar-track { height: 13px; background: #edf1eb; border-radius: 3px; overflow: hidden; }
+.lv-bar-track > div { height: 100%; background: #378c73; transition: width 160ms ease-out; }
+.lv-equation { display: grid; gap: 7px; padding: 15px 0; font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.lv-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.lv-matrix { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; max-width: 420px; margin: 12px auto; }
+.lv-matrix span { background: #e7f1e9; padding: 10px 4px; font-family: var(--font-mono); text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.lv-debug { display: grid; gap: 8px; }
+.lv-plot { display: block; width: 100%; max-height: 220px; margin: 12px 0; }
+.lv-plot text { font-family: inherit; font-size: 12px; fill: var(--td-text-secondary); }
+.lv-attention-grid { display: grid; gap: 4px; margin: 14px 0; }
+.lv-attention-grid > div { display: grid; grid-template-columns: 90px repeat(4, minmax(45px, 1fr)); gap: 4px; padding: 3px; }
+.lv-attention-grid > div.is-selected { outline: 2px solid var(--td-primary); border-radius: 3px; }
+.lv-attention-grid span, .lv-attention-grid strong { padding: 9px 2px; text-align: center; font-size: 12px; color: #163b36; font-variant-numeric: tabular-nums; }
+.lv-parameter-pair { display: flex; gap: 32px; flex-wrap: wrap; padding: 14px 0; }
+.lv-parameter-pair div { display: grid; gap: 5px; }
+.lv-parameter-pair output { font-size: 24px; color: var(--td-primary); font-variant-numeric: tabular-nums; }
+.lv-tensor-matrices { display: flex; gap: 18px; flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { .lv-bar-track > div { transition: none; } }

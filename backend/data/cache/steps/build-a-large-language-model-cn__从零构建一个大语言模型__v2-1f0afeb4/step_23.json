@@ -1,0 +1,126 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "数据已经换成指令，训练过程还有哪些需要改？",
+    "previous": "沿用第22课的格式和损失掩码，继续调用第17课训练流程。",
+    "outcome": "能执行一次微型指令训练并区分损失变化与回答质量评估。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_136",
+        "title": "7.5 加载预训练的 LLM",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_141",
+        "title": "7.6 指令微调 LLM",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_142",
+        "title": "Listing 7.8 Instruction finetuning the pretrained LLM",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_143",
+        "title": "7.7 提取并保存响应",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_150",
+        "title": "7.8 评估指令微调后的 LLM",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "指令微调",
+        "explanation": "在预训练模型上用指令及期望回答继续训练，以改善遵循任务要求的行为。",
+        "analogy": "",
+        "first_step": "step_23"
+      },
+      {
+        "name": "响应评估",
+        "explanation": "在未用于更新的指令上比较生成回答与明确任务要求，检查正确性和格式等表现。",
+        "analogy": "",
+        "first_step": "step_23"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "训练循环",
+        "from_step": "step_17",
+        "reminder": "反复读取批次、计算损失、求梯度并更新参数的流程。"
+      },
+      {
+        "name": "损失掩码",
+        "from_step": "step_22",
+        "reminder": "指定哪些目标位置参与损失；填充或提示位置可按训练策略被忽略。"
+      },
+      {
+        "name": "自回归生成",
+        "from_step": "step_15",
+        "reminder": "不断取当前序列最后位置的预测，选择一个词元追加后再重复计算。"
+      },
+      {
+        "name": "检查点",
+        "from_step": "step_19",
+        "reminder": "保存模型参数及必要配置的文件；若要继续训练，还通常保存优化器与训练进度等状态。"
+      },
+      {
+        "name": "预训练权重",
+        "from_step": "step_19",
+        "reminder": "经过大规模预训练获得的一组参数，需要与对应架构和分词器兼容。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 23",
+      "file": "run.py",
+      "focus": "固定提示 → 训练前后响应 → 按任务要求核对"
+    },
+    "sessions": [
+      {
+        "title": "训练顺序保持，目标位置改变",
+        "minutes": 20,
+        "explanation": "第22课已完成指令格式和有效目标规则，因此这次仍然清梯度、前向、算损失、反向、更新。区别主要在数据含义与参与损失的位置，而不是重新发明一个模型。共同工程会在微型模型上执行少量真实更新并保存结果，用于验证流程。严格说，原书的指令微调建立在 GPT-2 预训练权重上；本课的小模型演示缺少同等语言基础，不能把它生成的简单片段当作可用助手。先检查有效目标数量、有限损失和实际参数变化，再讨论输出，即使没有生成正确回答也能定位流程是否成立。",
+        "code": "from run import run_lesson\nprint(run_lesson(23))",
+        "expected": "微型指令样本产生真实损失与参数更新，生成保存产物；结果不承诺具备通用指令能力。",
+        "check": {
+          "question": "从预训练切到指令训练，以下哪项最需要先确认？",
+          "options": [
+            "把所有模块改写为新架构",
+            "指令格式、正确回答与有效目标位置",
+            "提高温度就能学会指令"
+          ],
+          "answer": 1,
+          "explanation": "已有模型和训练循环可以复用；任务数据及损失目标必须先正确连接。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "用具体要求阅读回答",
+        "minutes": 15,
+        "explanation": "默认入口只展示训练样例的回答，尚未提供独立指令评测。损失降低不自动保证未见任务的表现；评估时应固定提示模板与生成设置，使用未参与训练的样例。例如“只输出一个大写单词”的回答，既要内容对应输入，也要满足格式；多输出一句解释仍可能不符合要求。下面用事先写好的教学回答检查格式，它们不是模型输出，只示范怎样拆分可检验项。真实开放任务还需要更完整的标准和人工审阅；本课不要求额外下载评判大模型，也不会把一个自动分数当作全部质量证据。",
+        "code": "expected = 'APPLE'\nresponses = ['APPLE', 'apple', '答案是 APPLE']\nfor response in responses:\n    print(repr(response), '符合本题要求:', response.strip() == expected)",
+        "expected": "仅 APPLE 通过本题的内容及格式检查；这只是明确任务的教学评估。",
+        "check": {
+          "question": "若回答包含正确词但违反“只输出一个词”，应如何记录？",
+          "options": [
+            "算完全正确，因为出现了答案",
+            "删除任务约束",
+            "记录内容相关，但格式不符合要求"
+          ],
+          "answer": 2,
+          "explanation": "评估应遵循预先明确的任务要求，不能在看到输出后放宽标准来制造成功。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "instruction",
+      "title": "固定提示 → 训练前后响应 → 按任务要求核对"
+    },
+    "reflection": "记录当前回答是否来自训练样例，以及独立评估还缺少什么证据。",
+    "next_preview": "核心路径接下来可进入第26课整合；第24、25课是训练优化与 LoRA 选修。"
+  },
+  "aiCache": {}
+}

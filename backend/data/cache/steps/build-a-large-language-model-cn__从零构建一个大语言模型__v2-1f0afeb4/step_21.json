@@ -1,0 +1,137 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "从预测下一个词元到判断一条文本类别，究竟改了哪里？",
+    "previous": "保留第15课的模型主体与第17课的训练顺序，替换输出目标。",
+    "outcome": "能说明分类头输出类别分数，并用未参与更新的样本观察一个微型分类实验。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_094",
+        "title": "6.1 不同类型的微调",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/6.%E7%94%A8%E4%BA%8E%E5%88%86%E7%B1%BB%E4%BB%BB%E5%8A%A1%E7%9A%84%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_099",
+        "title": "6.3 创建数据加载器",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/6.%E7%94%A8%E4%BA%8E%E5%88%86%E7%B1%BB%E4%BB%BB%E5%8A%A1%E7%9A%84%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_102",
+        "title": "6.4 使用预训练权重初始化模型",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/6.%E7%94%A8%E4%BA%8E%E5%88%86%E7%B1%BB%E4%BB%BB%E5%8A%A1%E7%9A%84%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_104",
+        "title": "6.5 添加分类头",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/6.%E7%94%A8%E4%BA%8E%E5%88%86%E7%B1%BB%E4%BB%BB%E5%8A%A1%E7%9A%84%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_107",
+        "title": "6.6 计算分类损失和准确率",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/6.%E7%94%A8%E4%BA%8E%E5%88%86%E7%B1%BB%E4%BB%BB%E5%8A%A1%E7%9A%84%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_112",
+        "title": "Listing 6.10 Finetuning the model to classify spam",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/6.%E7%94%A8%E4%BA%8E%E5%88%86%E7%B1%BB%E4%BB%BB%E5%8A%A1%E7%9A%84%E5%BE%AE%E8%B0%83.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "分类头",
+        "explanation": "把模型某个位置的特征映射为固定类别数量的分数的输出层。",
+        "analogy": "",
+        "first_step": "step_21"
+      },
+      {
+        "name": "冻结参数",
+        "explanation": "使指定参数不参与梯度更新，保留其当前数值。",
+        "analogy": "",
+        "first_step": "step_21"
+      },
+      {
+        "name": "填充",
+        "explanation": "用特定词元把不同长度的序列补成批次所需的统一长度。",
+        "analogy": "",
+        "first_step": "step_21"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "微调",
+        "from_step": "step_1",
+        "reminder": "在已有模型参数上，使用特定任务数据继续训练。"
+      },
+      {
+        "name": "预训练权重",
+        "from_step": "step_19",
+        "reminder": "经过大规模预训练获得的一组参数，需要与对应架构和分词器兼容。"
+      },
+      {
+        "name": "交叉熵损失",
+        "from_step": "step_16",
+        "reminder": "以正确目标的负对数概率衡量预测误差，再对有效位置求平均。"
+      },
+      {
+        "name": "验证集",
+        "from_step": "step_16",
+        "reminder": "不参与参数更新、用于观察模型对未用于训练的数据表现的数据集合。"
+      },
+      {
+        "name": "GPT 前向计算",
+        "from_step": "step_15",
+        "reminder": "将编号经词元/位置嵌入、多个因果 Transformer block、最终归一化和输出投影得到分数。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 21",
+      "file": "run.py",
+      "focus": "文本特征 → 类别分数 → 标签"
+    },
+    "sessions": [
+      {
+        "title": "只把末端改成类别分数",
+        "minutes": 15,
+        "explanation": "语言模型输出 V 个词元分数，分类任务则输出 C 个类别分数。我们保留模型主体，用分类头把选定位置的 D 维特征映射到 C 维，再与标签计算交叉熵。读取末尾位置时还要明确它是真实文本末尾还是补齐后的末尾，不同实现约定不能混淆。下面只演示输出接口：三条样本的特征映射为两个类别，因此 logits 形状为 `[3,2]`。标签是类别编号，与第16课“下一词元编号”的含义不同；损失函数形式相似，不代表训练任务没有变化。",
+        "code": "import torch\nfeatures = torch.randn(3, 8)\nhead = torch.nn.Linear(8, 2)\nlogits = head(features)\nlabels = torch.tensor([0, 1, 0])\nprint(logits.shape, labels.shape)\nprint(torch.nn.functional.cross_entropy(logits, labels).item())",
+        "expected": "类别分数形状 [3,2]，标签形状 [3]；此示例损失数值不代表分类质量。",
+        "check": {
+          "question": "二分类头的两个输出通常表示什么？",
+          "options": [
+            "两个候选类别的分数",
+            "接下来两个词元的编号",
+            "两个模型参数"
+          ],
+          "answer": 0,
+          "explanation": "分类头为固定类别提供分数，和语言模型为词汇表候选提供分数的目标不同。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "微型演示与原书微调分开看",
+        "minutes": 20,
+        "explanation": "本课入口用同一小模型主体和本地少量标注数据执行分类训练，目的是观察标签、分类头、梯度更新与留出样本的连接。本次默认同时更新主体与分类头。若冻结主体、只训练头，原参数就保持不变，这是另一种可选训练范围；第25课会实际验证冻结。原书第6章则先加载 GPT-2 预训练权重，再在短信数据上微调，它的语言基础和数据规模不能由本课演示替代。小样本准确率即使很高，也不能推出可用于真实垃圾短信过滤。先读清训练样本和留出样本的角色，再解释错例，避免把记住几条文本误认为已经可靠分类。",
+        "code": "from run import run_lesson\nprint(run_lesson(21))",
+        "expected": "得到真实微型训练和留出样本结果；输出类别数与标签含义一致，不要求固定准确率。",
+        "check": {
+          "question": "冻结主体、仅训练分类头时，哪些参数应改变？",
+          "options": [
+            "所有参数都必须改变",
+            "被优化器更新的分类头参数",
+            "词元编号本身"
+          ],
+          "answer": 1,
+          "explanation": "冻结的主体保持不变；训练只调整允许求梯度且被优化器管理的参数。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "classification",
+      "title": "文本特征 → 类别分数 → 标签"
+    },
+    "reflection": "记录一个预测错的样本及其真实标签，不用少量成功样本代表整体效果。",
+    "next_preview": "下一课换成“指令和回答”数据，先处理样本格式与有效目标。"
+  },
+  "aiCache": {}
+}

@@ -200,7 +200,7 @@
       {
         "order": 3,
         "action": "实现基本分词并构建词汇表",
-        "detail": "在 `scripts/preprocess.py` 中继续编写：\n- 使用正则表达式将文本切分为 token 列表。\n- 创建排序去重后的词汇表，构建 token_to_id 和 id_to_token 字典。\n- 将整个文本转换为 token ID 序列。\n```python\nimport re\npreprocessed = re.split(r'([,.:;?_!\"()\\'\\-])', raw_text)\npreprocessed = [item.strip() for item in preprocessed if item.strip()]\nall_tokens = sorted(set(preprocessed))\nvocab = {token:i for i,token in enumerate(all_tokens)}\nids = [vocab[token] for token in preprocessed]\n```\n保存处理结果到 `data/processed/`（如 token_ids.pt）。",
+        "detail": "复用第5课基本分词，正则同时切开空白与标点；原示例没有分割空格，会把整段词组当作token。保留未知词与EOS以支持后续指令文本，构建后固定并保存词表。\n```python\nimport re\npreprocessed = re.split(r'([,.:;?_!\"()\\'\\-]|\\s)', raw_text)\npreprocessed = [item.strip() for item in preprocessed if item.strip()]\nall_tokens = sorted(set(preprocessed) | {'<|unk|>', '<|endoftext|>'})\nvocab = {token: i for i, token in enumerate(all_tokens)}\nids = [vocab[token] for token in preprocessed]\n```\n指令阶段使用同一分词规则，未见token映射到vocab['<|unk|>']，不要重建新ID表。保存词表与token_ids.pt。此基本分词用于原课程小规模对照；第6课BPE可另作为对照实验。",
         "related_knowledge": [
           "k2"
         ]
@@ -217,7 +217,7 @@
       {
         "order": 5,
         "action": "实现模型组件：嵌入层与 GPT 配置",
-        "detail": "在 `model/config.py` 定义微型 GPT 配置：\n```python\nGPT_CONFIG = {\n    \"vocab_size\": vocab_size,  # 从上一步获取\n    \"context_length\": 64,\n    \"emb_dim\": 128,\n    \"n_heads\": 4,\n    \"n_layers\": 4,\n    \"drop_rate\": 0.0\n}\n```\n在 `model/gpt.py` 中实现 `GPTModel` 类，暂时只包含 token 嵌入、位置嵌入和简单的 forward 方法。",
+        "detail": "在 `model/config.py` 定义微型 GPT 配置：\n```python\nGPT_CONFIG = {\n    \"vocab_size\": vocab_size,  # 从上一步获取\n    \"context_length\": 64,\n    \"emb_dim\": 128,\n    \"n_heads\": 4,\n    \"n_layers\": 4,\n    \"drop_rate\": 0.0,\n    \"qkv_bias\": False\n}\n```\n在model/gpt.py导入或复用第15课已完成的GPTModel；本小节先核对嵌入输入输出与小配置，下一小节复查完整Block链条，不必另建第二套模型类。",
         "related_knowledge": [
           "k5",
           "k8"
@@ -253,7 +253,7 @@
       {
         "order": 9,
         "action": "实现随机初始化微调实验",
-        "detail": "在 `scripts/finetune.py` 中添加配置 1 分支：创建全新的未训练的 `GPTModel`，直接在指令数据集上微调。\n训练时固定 epoch 数（如 5），保存最终模型和训练曲线（损失日志），使用 wandb 或 TensorBoard 记录。",
+        "detail": "在 `scripts/finetune.py` 中添加配置 1 分支：创建全新的未训练的 `GPTModel`，直接在指令数据集上微调。\n训练时固定 epoch 数（如 5），保存最终模型和训练曲线（损失日志），使用本地CSV或TensorBoard记录。",
         "related_knowledge": [
           "k11",
           "k13"
@@ -271,7 +271,7 @@
       {
         "order": 11,
         "action": "实现 LoRA 微调实验",
-        "detail": "在 `scripts/finetune.py` 中添加配置 3 分支：利用 `peft` 库对预训练模型注入 LoRA 层（或手动实现简易 LoRA 包装器），冻结原始参数，仅训练新增的低秩矩阵。训练完成后保存适配器权重。\n```python\nfrom peft import LoraConfig, get_peft_model\nconfig = LoraConfig(r=8, lora_alpha=16, target_modules=[\"Wq\",\"Wk\",\"Wv\"])\nmodel = get_peft_model(pretrained_model, config)\n```\n（若书籍未详细讲解，可简要注释并指引参阅文档）",
+        "detail": "第三组从与“预训练后微调”组相同的pretrained.pt开始，使用第25课已完成的LinearWithLoRA包装器。先冻结基座，再针对实际模块名选择需要替换的线性层，例如att.W_query、att.W_key、att.W_value；不要照抄Wq/Wk/Wv，这些不是本课模型的属性。创建A/B后对齐device和dtype，再建立只包含可训练参数的优化器。确认初始输出与基座一致，训练后保存A/B及任何额外训练头，同时记录基座、rank、alpha和目标层。手写GPTModel不保证兼容任意PEFT包装器，沿用本课已有手工LoRA实现即可完成这组实验。",
         "related_knowledge": [
           "k12",
           "k11"
@@ -553,26 +553,946 @@
           "why_needed": "预训练脚本的核心是该损失函数的实现与优化，是流水线中第一阶段训练的基础。"
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "汇合此前数据、GPT、训练、指令微调和LoRA模块，保留原课程三组实验与端到端交付。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_005",
+          "title": "1.3 构建和使用 LLM 的步骤",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/1.%E7%90%86%E8%A7%A3%E5%A4%A7%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_009",
+          "title": "1.7 构建大语言模型",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/1.%E7%90%86%E8%A7%A3%E5%A4%A7%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_015",
+          "title": "Listing 2.1 Reading in a short story as text sample into Python",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_076",
+          "title": "5.1.3 计算训练集和验证集的损失",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+        },
+        {
+          "chunk_id": "chunk_016",
+          "title": "2.3 将 tokens 转换为token IDs",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_019",
+          "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_022",
+          "title": "Listing 2.5 A dataset for batched inputs and targets",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_024",
+          "title": "2.7 构建词嵌入层",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_025",
+          "title": "2.8 位置编码",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+        },
+        {
+          "chunk_id": "chunk_064",
+          "title": "Listing 4.7 The GPT model architecture implementation",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_062",
+          "title": "Listing 4.6 The transformer block component of GPT",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+        },
+        {
+          "chunk_id": "chunk_079",
+          "title": "Listing 5.3 The main function for pretraining LLMs",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+        },
+        {
+          "chunk_id": "chunk_085",
+          "title": "5.4 在 PyTorch 中加载和保存模型权重",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+        },
+        {
+          "chunk_id": "chunk_130",
+          "title": "Listing 7.4 Implementing an instruction dataset class",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_131",
+          "title": "Listing 7.5 Implementing a custom batch collate function",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_141",
+          "title": "7.6 指令微调 LLM",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_142",
+          "title": "Listing 7.8 Instruction finetuning the pretrained LLM",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_249",
+          "title": "Listing E.5 Implementing a LoRA layer",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_250",
+          "title": "Listing E.6 A LinearWithLora layer to replace Linear layers",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_075",
+          "title": "The resulting shapes are as follows:",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+        },
+        {
+          "chunk_id": "chunk_150",
+          "title": "7.8 评估指令微调后的 LLM",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_251",
+          "title": "Listing E.7 Finetuning a model with LoRA layers",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "GPTModel",
+          "first_step": "step_15",
+          "reminder": "三组实验复用同一模型类。"
+        },
+        {
+          "name": "LoRA",
+          "first_step": "step_25",
+          "reminder": "沿用已验证包装器，改为指令任务的token损失。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "项目初始化与目录结构搭建",
+          "concise": "本课沿原目录把已有模块串起来，保留随机初始化微调、预训练后微调和LoRA三组实验。优先迁入前课已验证代码，目录划分只负责数据、模型、训练和评估边界，不重新发明组件。模型与原始语料路径集中记录。",
+          "expected": "每个脚本职责明确，并能找到前课对应模块。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_005",
+              "title": "1.3 构建和使用 LLM 的步骤",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/1.%E7%90%86%E8%A7%A3%E5%A4%A7%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B.md"
+            },
+            {
+              "chunk_id": "chunk_009",
+              "title": "1.7 构建大语言模型",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/1.%E7%90%86%E8%A7%A3%E5%A4%A7%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "项目目录怎样连接已有模块？",
+            "nodes": [
+              {
+                "label": "数据目录",
+                "detail": "原始文本、固定词表、划分后的数据"
+              },
+              {
+                "label": "模型模块",
+                "detail": "复用gpt_model与LoRA包装实现"
+              },
+              {
+                "label": "实验脚本",
+                "detail": "预训练、三种微调与统一评估"
+              },
+              {
+                "label": "输出目录",
+                "detail": "每组独立保存检查点、配置与日志"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "提供可追溯输入"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "提供同一模型结构"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "记录本轮实验结果"
+              }
+            ],
+            "takeaway": "目录只分职责；三组实验使用同一模型定义和数据入口，避免比较中混入架构差异。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "准备原始文本语料",
+          "concise": "读取真实UTF-8语料，记录字符数、来源和训练/验证边界。微型模型与少量文本用于端到端方法验证，不能代替大规模预训练能力。分词前保留原始数据，方便检查空白、重复段落与意外编码问题。",
+          "expected": "语料可读取，划分边界与来源可追溯。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_015",
+              "title": "Listing 2.1 Reading in a short story as text sample into Python",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_076",
+              "title": "5.1.3 计算训练集和验证集的损失",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "原始语料为何应保留原文件？",
+            "nodes": [
+              {
+                "label": "UTF-8原文件",
+                "detail": "记录来源，保留换行和空白"
+              },
+              {
+                "label": "读取后的文本",
+                "detail": "统计真实字符数，检查重复与编码异常"
+              },
+              {
+                "label": "划分记录",
+                "detail": "保留训练/验证边界，后续分词可追溯"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "明确编码读取"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "保存边界与处理决定"
+              }
+            ],
+            "takeaway": "小文本可以验证方法链路；保留原件使分词或清洗后的异常能够反查来源。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "实现基本分词并构建词汇表",
+          "concise": "保留原基本分词实验，但正则要处理空白，否则整段词组会被当成一个token。词表加入未知词与EOS，固定映射并存盘；指令阶段必须用同一映射处理未见词。可另做BPE对照，但不能在已有权重中无记录地更换ID含义。",
+          "expected": "空格能分词，未知token可编码，词表映射已保存。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_016",
+              "title": "2.3 将 tokens 转换为token IDs",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_019",
+              "title": "Listing 2.4 A simple text tokenizer that handles unknown words",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "detail_override": "复用第5课基本分词，正则同时切开空白与标点；原示例没有分割空格，会把整段词组当作token。保留未知词与EOS以支持后续指令文本，构建后固定并保存词表。\n```python\nimport re\npreprocessed = re.split(r'([,.:;?_!\"()\\'\\-]|\\s)', raw_text)\npreprocessed = [item.strip() for item in preprocessed if item.strip()]\nall_tokens = sorted(set(preprocessed) | {'<|unk|>', '<|endoftext|>'})\nvocab = {token: i for i, token in enumerate(all_tokens)}\nids = [vocab[token] for token in preprocessed]\n```\n指令阶段使用同一分词规则，未见token映射到vocab['<|unk|>']，不要重建新ID表。保存词表与token_ids.pt。此基本分词用于原课程小规模对照；第6课BPE可另作为对照实验。",
+          "illustration": {
+            "title": "分词规则怎样固定词表ID含义？",
+            "nodes": [
+              {
+                "label": "原文本示例",
+                "detail": "hello world!"
+              },
+              {
+                "label": "基本分词",
+                "detail": "按空白和标点分开→hello、world、!"
+              },
+              {
+                "label": "固定词表",
+                "detail": "示例hello=0,world=1,!=2，另加UNK/EOS"
+              },
+              {
+                "label": "未见词输入",
+                "detail": "遇到未收录词映射UNK，不重排已有ID"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "正确处理空白"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "建立并保存映射"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "指令阶段复用"
+              }
+            ],
+            "takeaway": "嵌入第i行只理解当初分配给ID i的token；无记录地换词表会改变已学权重的含义。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "生成预训练样本（滑动窗口）",
+          "concise": "先划分连续token区间，再在各区间生成T=64的滑动窗口；stride=1会有大量重叠，不能随后随机拆窗口来评估。复用第7课的数据集逻辑，逐项检查目标比输入前进一格，并记录实际样本数。",
+          "expected": "窗口不跨训练/验证边界，输入目标正确错位。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_022",
+              "title": "Listing 2.5 A dataset for batched inputs and targets",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            }
+          ],
+          "check": {
+            "question": "为什么要先拆文本再生成重叠窗口？",
+            "options": [
+              "让每个窗口长度不同",
+              "防止相邻重叠片段同时进入训练和验证",
+              "让词表变小"
+            ],
+            "answer": 1,
+            "explanation": "stride=1时相邻窗口几乎相同，先造窗口再随机拆分会泄漏上下文。"
+          },
+          "visualization": {
+            "type": "window",
+            "title": "端到端数据划分：窗口不跨边界"
+          },
+          "illustration": {
+            "title": "T=64的监督窗口实际需要多长？",
+            "nodes": [
+              {
+                "label": "已划分token段",
+                "detail": "训练与验证各有自己的连续区间"
+              },
+              {
+                "label": "65个连续token",
+                "detail": "示例取某段的索引0…64"
+              },
+              {
+                "label": "输入与目标",
+                "detail": "inputs取0…63；targets取1…64"
+              },
+              {
+                "label": "下一窗口",
+                "detail": "stride=1取1…65，仍不能越过划分边界"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "只在区间内切片"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "错开一个位置"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "平移窗口起点"
+              }
+            ],
+            "takeaway": "stride=1制造大量重叠样本；先划分区间再开窗口，避免相似片段跨训练与验证。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "实现模型组件：嵌入层与 GPT 配置",
+          "concise": "沿用第15课GPTModel，只替换为原微型配置并补齐该类需要的qkv_bias等键。vocab_size来自本次固定词表；位置表长度64约束预训练与指令输入。此处嵌入检查是已有模型接口复核，不需要再写一个临时GPT类。",
+          "expected": "小配置可实例化，输入ID均在词表范围内。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_024",
+              "title": "2.7 构建词嵌入层",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_025",
+              "title": "2.8 位置编码",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/2.%E5%A4%84%E7%90%86%E6%96%87%E6%9C%AC%E6%95%B0%E6%8D%AE.md"
+            },
+            {
+              "chunk_id": "chunk_064",
+              "title": "Listing 4.7 The GPT model architecture implementation",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "detail_override": "在 `model/config.py` 定义微型 GPT 配置：\n```python\nGPT_CONFIG = {\n    \"vocab_size\": vocab_size,  # 从上一步获取\n    \"context_length\": 64,\n    \"emb_dim\": 128,\n    \"n_heads\": 4,\n    \"n_layers\": 4,\n    \"drop_rate\": 0.0,\n    \"qkv_bias\": False\n}\n```\n在model/gpt.py导入或复用第15课已完成的GPTModel；本小节先核对嵌入输入输出与小配置，下一小节复查完整Block链条，不必另建第二套模型类。",
+          "illustration": {
+            "title": "微型配置怎样接上固定词表？",
+            "nodes": [
+              {
+                "label": "本项目词表",
+                "detail": "词条数为V，ID范围0…V−1"
+              },
+              {
+                "label": "GPT配置",
+                "detail": "vocab_size=V，context_length=64，补齐qkv_bias"
+              },
+              {
+                "label": "嵌入矩阵",
+                "detail": "token表(V,D)，位置表(64,D)"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "确定词表大小"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "按配置分配参数"
+              }
+            ],
+            "takeaway": "长度64同时约束预训练和指令输入；更长文本不能仅靠改tokenizer就突破位置表。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "实现 Transformer Block 与 GPT 模型",
+          "concise": "从已验证模块导入LayerNorm、注意力、FFN与Block，前向输出(2,64,V)。同一模型实现将服务三组实验，避免各分支结构不同。先检查因果mask与形状，再接训练；贪心生成也沿用第15课接口。",
+          "expected": "三组实验引用同一个GPTModel和生成函数。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_062",
+              "title": "Listing 4.6 The transformer block component of GPT",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            },
+            {
+              "chunk_id": "chunk_064",
+              "title": "Listing 4.7 The GPT model architecture implementation",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "三组实验为何必须共享同一模型类？",
+            "nodes": [
+              {
+                "label": "已有组件模块",
+                "detail": "LayerNorm、因果注意力、FFN与Block"
+              },
+              {
+                "label": "统一GPTModel",
+                "detail": "相同配置下接收(2,64)并输出(2,64,V)"
+              },
+              {
+                "label": "三组实例",
+                "detail": "仅改变初始化来源或可训练参数范围"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "复用验证过的实现"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "创建可比较的结构"
+              }
+            ],
+            "takeaway": "先检查因果mask与保形；若各实验分支另写架构，结果差异就不只来自训练方法。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "编写预训练脚本并执行",
+          "concise": "pretrain.py加载当前分词与窗口数据，复用训练循环并保存权重、配置、词表和日志。先单batch验证更新，再执行完整预算。这里测得的loss说明当前小语料上的拟合，不能用几分钟训练声明获得通用指令能力。",
+          "expected": "预训练检查点可重新加载，含匹配词表与真实曲线。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_079",
+              "title": "Listing 5.3 The main function for pretraining LLMs",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+            },
+            {
+              "chunk_id": "chunk_085",
+              "title": "5.4 在 PyTorch 中加载和保存模型权重",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "pretrained.pt应附带什么才能继续使用？",
+            "nodes": [
+              {
+                "label": "预训练输入",
+                "detail": "固定词表与已划分的64长度窗口"
+              },
+              {
+                "label": "pretrain.py",
+                "detail": "先单batch验证更新，再完成记录的预算"
+              },
+              {
+                "label": "预训练产物",
+                "detail": "权重、cfg、词表与真实step日志"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "提供正确移位监督"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "保存本次训练结果"
+              }
+            ],
+            "takeaway": "后续实验既需要权重也需要原词表；小语料loss降低只说明当前目标拟合，不代表通用指令能力。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "准备指令微调数据集",
+          "concise": "用与预训练完全一致的分词器格式化指令，构造回答loss mask。64长度容易截掉回答，必须统计每条有效回答token数，过滤全mask样本或明确调整长度及位置表策略。不要把丢失全部回答的样本继续用于训练。",
+          "expected": "每个训练样本保留至少一个有效回答目标。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_130",
+              "title": "Listing 7.4 Implementing an instruction dataset class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_131",
+              "title": "Listing 7.5 Implementing a custom batch collate function",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "长度64如何让一条指令变成全mask？",
+            "nodes": [
+              {
+                "label": "原始指令样本",
+                "detail": "示例提示已有70个token，回答在其后"
+              },
+              {
+                "label": "截到64个token",
+                "detail": "只剩提示，回答与EOS都未进入目标"
+              },
+              {
+                "label": "有效目标数",
+                "detail": "targets非−100数量为0，无法形成有效均值"
+              },
+              {
+                "label": "样本处理",
+                "detail": "过滤或明确调整长度与位置表策略"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "受到当前窗口限制"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "统计回答监督"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "先处理再训练"
+              }
+            ],
+            "takeaway": "同词表只保证ID一致，不保证回答未被截断；每条样本都要统计实际保留的监督目标。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "实现随机初始化微调实验",
+          "concise": "随机初始化组不加载pretrained.pt，直接用相同指令数据和固定预算训练。保存初始化种子、数据顺序与训练配置。它是用于检验预训练影响的对照，不预先规定一定最差；如果更换学习率，也需在报告中说明混入了另一变量。",
+          "expected": "该组确实从随机权重开始，日志与独立检查点齐全。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_141",
+              "title": "7.6 指令微调 LLM",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_142",
+              "title": "Listing 7.8 Instruction finetuning the pretrained LLM",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "detail_override": "在 `scripts/finetune.py` 中添加配置 1 分支：创建全新的未训练的 `GPTModel`，直接在指令数据集上微调。\n训练时固定 epoch 数（如 5），保存最终模型和训练曲线（损失日志），使用本地CSV或TensorBoard记录。",
+          "illustration": {
+            "title": "随机初始化组隔离了哪个变量？",
+            "nodes": [
+              {
+                "label": "随机初始权重",
+                "detail": "按记录的seed新建GPTModel，不载入预训练文件"
+              },
+              {
+                "label": "相同指令数据",
+                "detail": "与其他组共享划分、mask和更新预算"
+              },
+              {
+                "label": "对照组产物",
+                "detail": "保存训练配置、权重与逐题回答"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "决定初始参数"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "限定可比较训练条件"
+              }
+            ],
+            "takeaway": "此组用来比较预训练起点的影响；结果高低由实测决定，若学习率不同须记录额外变量。"
+          }
+        },
+        {
+          "order": 10,
+          "action": "实现预训练后微调实验",
+          "concise": "第二组从同一个pretrained.pt开始，复用相同指令划分、mask和评估方法。为隔离预训练作用，先使用可比较的训练设置；若采用原文更小学习率，则将它作为单独配置差异记录，不把结果全部归因于预训练。",
+          "expected": "加载前后权重检查通过，两组可比较条件写清。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_141",
+              "title": "7.6 指令微调 LLM",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_142",
+              "title": "Listing 7.8 Instruction finetuning the pretrained LLM",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "预训练后微调从哪个文件开始？",
+            "nodes": [
+              {
+                "label": "pretrained.pt",
+                "detail": "本轮预训练输出，附带同一cfg与词表"
+              },
+              {
+                "label": "指令训练条件",
+                "detail": "与随机组保持相同划分、mask及可比预算"
+              },
+              {
+                "label": "全参数微调结果",
+                "detail": "载入预训练参数后继续更新，保存独立检查点"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "提供不同初始化起点"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "提供相同任务监督"
+              }
+            ],
+            "takeaway": "比较预训练影响时先控制其他条件；若同时降低学习率，就要把这项差异写入结果说明。"
+          }
+        },
+        {
+          "order": 11,
+          "action": "实现 LoRA 微调实验",
+          "concise": "第三组同样从pretrained.pt开始，使用第25课已实现的LoRA包装器并冻结基座。原PEFT示例中的Wq/Wk/Wv不匹配本课W_query/W_key/W_value命名，不能直接照抄。保存目标层和增量，验证零初始化时输出与基座一致。",
+          "expected": "实际目标层被包装，基座不变且A/B可更新。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_249",
+              "title": "Listing E.5 Implementing a LoRA layer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_250",
+              "title": "Listing E.6 A LinearWithLora layer to replace Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "detail_override": "第三组从与“预训练后微调”组相同的pretrained.pt开始，使用第25课已完成的LinearWithLoRA包装器。先冻结基座，再针对实际模块名选择需要替换的线性层，例如att.W_query、att.W_key、att.W_value；不要照抄Wq/Wk/Wv，这些不是本课模型的属性。创建A/B后对齐device和dtype，再建立只包含可训练参数的优化器。确认初始输出与基座一致，训练后保存A/B及任何额外训练头，同时记录基座、rank、alpha和目标层。手写GPTModel不保证兼容任意PEFT包装器，沿用本课已有手工LoRA实现即可完成这组实验。",
+          "illustration": {
+            "title": "LoRA组如何共享预训练起点？",
+            "nodes": [
+              {
+                "label": "同一个pretrained",
+                "detail": "与全参数微调组加载同一基座检查点"
+              },
+              {
+                "label": "冻结并包装",
+                "detail": "目标名称使用W_query/W_key/W_value等实际层名"
+              },
+              {
+                "label": "零初始化检查",
+                "detail": "B=0时固定输入输出与原基座一致"
+              },
+              {
+                "label": "只更新增量",
+                "detail": "优化器接A/B及明确允许训练的参数"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "保留原权重"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "确认包装未改初始函数"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "按同预算微调"
+              }
+            ],
+            "takeaway": "包装器必须匹配真实模块名称；不能把另一模型的Wq/Wk/Wv目标配置直接复制过来。"
+          }
+        },
+        {
+          "order": 12,
+          "action": "编写评估脚本并汇总结果",
+          "concise": "对三组使用同一测试指令、解码策略与有效目标口径，计算真实loss/PPL并保存逐题输出。小数据未必呈现预期排序，结果表不预填3.5/2.1/2.3等示例数。模型评分与人工观察都需引用实际输出，不能从训练loss推断响应质量。",
+          "expected": "三组表格由实际日志生成，并包含对应样例。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_075",
+              "title": "The resulting shapes are as follows:",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+            },
+            {
+              "chunk_id": "chunk_150",
+              "title": "7.8 评估指令微调后的 LLM",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_251",
+              "title": "Listing E.7 Finetuning a model with LoRA layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "check": {
+            "question": "三组实验结果应如何填写？",
+            "options": [
+              "按预期填随机最差、预训练最好",
+              "只展示最好的一组",
+              "使用同一评估口径的真实结果并保留样例"
+            ],
+            "answer": 2,
+            "explanation": "实验用于检验假设，不预设排序；小数据或超参数差异可能改变结果。"
+          },
+          "visualization": {
+            "type": "pipeline",
+            "title": "三组实验：统一输入与评估接口"
+          },
+          "workbench": {
+            "command": "python original_course.py 26",
+            "file": "course.py",
+            "focus": "补充实验：串联共享小模型的数据与训练环节；三组正式消融仍需原项目脚本分别运行并保存结果。"
+          },
+          "illustration": {
+            "title": "三组结果表如何保证同口径？",
+            "nodes": [
+              {
+                "label": "同一测试输入",
+                "detail": "固定指令ID、提示模板、目标mask和解码策略"
+              },
+              {
+                "label": "三份检查点",
+                "detail": "随机微调、预训练后微调、LoRA微调"
+              },
+              {
+                "label": "统一评估",
+                "detail": "按有效token算loss/PPL，并保存每题生成"
+              },
+              {
+                "label": "真实结果表",
+                "detail": "引用日志与回答，不预填预期排序"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "固定评价条件"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "分别加载待测参数"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "写入实测指标与样例"
+              }
+            ],
+            "takeaway": "训练loss不能替代响应质量；即使排序不符合预期，也应保留实际输出并分析原因。"
+          }
+        },
+        {
+          "order": 13,
+          "action": "编写项目 README",
+          "concise": "README写完整命令、依赖、数据来源、模型配置、词表、检查点关系和三组实测结果。至少三条观察要能指向日志或样例，改进方向说明待验证假设。记录工作台实验的规模边界，让读者知道完整GPT-2/Ollama任务在哪里完成。",
+          "expected": "按README可定位每个产物及产生它的命令。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_005",
+              "title": "1.3 构建和使用 LLM 的步骤",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/1.%E7%90%86%E8%A7%A3%E5%A4%A7%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B.md"
+            },
+            {
+              "chunk_id": "chunk_085",
+              "title": "5.4 在 PyTorch 中加载和保存模型权重",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "README中的结论怎样追溯到实验？",
+            "nodes": [
+              {
+                "label": "可运行说明",
+                "detail": "依赖、命令、数据来源、cfg与词表路径"
+              },
+              {
+                "label": "文件关系",
+                "detail": "说明哪份预训练权重派生了哪组微调结果"
+              },
+              {
+                "label": "证据引用",
+                "detail": "至少三条观察各指向日志或生成样例"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "复现输入与检查点"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "追踪结论所属实验"
+              }
+            ],
+            "takeaway": "结论要对应可打开的证据；小模型工作台的规模边界与完整GPT-2/Ollama任务分别说明。"
+          }
+        },
+        {
+          "order": 14,
+          "action": "整合与全流程测试",
+          "concise": "从干净输出目录按预处理、预训练、三组微调、评估顺序运行，检查每一步使用的输入文件来自本轮。验证重载输出、mask和结果行完整性；本地保存代码与记录即可支持复现。提交仓库是原项目交付步骤，不涉及自动上传学习记录。",
+          "expected": "三种模式均有独立产物，重新运行能重现流程与指标口径。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_005",
+              "title": "1.3 构建和使用 LLM 的步骤",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/1.%E7%90%86%E8%A7%A3%E5%A4%A7%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B.md"
+            },
+            {
+              "chunk_id": "chunk_085",
+              "title": "5.4 在 PyTorch 中加载和保存模型权重",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/5.%E5%9C%A8%E6%97%A0%E6%A0%87%E8%AE%B0%E6%95%B0%E6%8D%AE%E9%9B%86%E4%B8%8A%E8%BF%9B%E8%A1%8C%E9%A2%84%E8%AE%AD%E7%BB%83.md"
+            },
+            {
+              "chunk_id": "chunk_142",
+              "title": "Listing 7.8 Instruction finetuning the pretrained LLM",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "全流程复跑怎样排除旧文件干扰？",
+            "nodes": [
+              {
+                "label": "干净输出目录",
+                "detail": "为本轮设置独立路径，保留原数据与代码"
+              },
+              {
+                "label": "执行依赖顺序",
+                "detail": "预处理→预训练→三组微调→统一评估"
+              },
+              {
+                "label": "重载与数据检查",
+                "detail": "比较固定输出，核对mask和三组结果行"
+              },
+              {
+                "label": "交付记录",
+                "detail": "本轮配置、检查点关系、日志和运行命令"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "所有产物写入本轮路径"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "逐步验收实际产物"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "记录可复现证据"
+              }
+            ],
+            "takeaway": "每一步只读取明确属于本轮的输入；重载一致性与结果完整性共同验证整条项目链路。"
+          }
+        }
+      ],
+      "practice_support": {
+        "0": {
+          "solution": "参考过程：按README先preprocess再pretrain，检查同一词表、训练/验证不重叠、位移标签正确，并保存pretrained.pt。随后分别运行full_random、pretrained、lora三种模式：随机组不加载基座；后两组从同一个pretrained.pt起步；LoRA组只更新声明的增量和可选头。三组复用相同指令划分、mask、训练预算与测试提示，保存独立检查点、真实loss/PPL、至少数条生成输出和原始本地日志截图。重新加载每个检查点验证输出，再生成summary.md。CPU微型配置可以完成课程机制实验，但结果应标明小语料边界；原第19/21/23课的完整GPT-2、短信与Ollama目标仍独立保留。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "autopilot": {
-      "0": "好的，我们现在正式开始搭建一个小小的“语言模型工厂”。想象一下，你准备在家里 DIY 一个小作坊，专门生产一种能听懂人话、还能写小作文的机器人。在动工之前，你得先收拾出一间屋子，摆好工具架，分好原料区、加工区、组装区和成品区。这一步“项目初始化与目录结构搭建”，就是这间屋子的装修和分区。\n\n---\n\n## 1. 生活化类比：建一个手工面包房\n\n假设你要开一个家庭面包房，从零开始。你的目标是一套完整的流水线：\n\n- 买来小麦（原始文本数据）\n- 磨成面粉（数据预处理）\n- 揉面、发酵、烤出基础白面包（预训练模型）\n- 再加工成牛角包或蒜香面包（微调）\n- 最后请朋友来试吃打分（评估）\n\n在正式动手前，你先在家里准备一个空房间，并放好几个收纳盒：\n\n- 一个盒子专门放“原料小麦”（`data/raw/`）\n- 一个盒子放“磨好的面粉”（`data/processed/`）\n- 一本菜谱记录“面包配方”（`model/config.py`）和“烤面包机的构造”（`model/gpt.py`）\n- 几个操作台分别贴好标签：“磨粉机”（`scripts/preprocess.py`）、“基础烘烤”（`scripts/pretrain.py`）、“再加工”（`scripts/finetune.py`）、“试吃评分”（`scripts/evaluate.py`）\n- 一个箱子专门存“烤好的面包成品”（`checkpoints/`）\n- 门口贴一张告示（`README.md`），告诉别人这屋里在干什么、怎么用这些机器\n\n先把这间屋子规划好、标签贴好，后续动手时才不会把面粉洒进烤炉里。这就是“项目初始化与目录结构搭建”。\n\n---\n\n## 2. 用最少专业词讲：这一步到底要做什么\n\n这一步不写任何模型代码，也不处理数据。我们只是用电脑上的文件夹（目录）和一些基础配置文件，搭出一个“标准工作台”。具体要做三件小事：\n\n1. **创建项目根目录**，取个名字叫 `tiny_llm_pipeline/`，所有东西都放在这里面。\n2. **按照规划创建子文件夹和空文件**，就像在白板上画出各个工位的位置。里面的文件现在可以暂时是空的，但名字要提前起好。\n3. **初始化 Git 仓库**，并写一个 `.gitignore` 文件，告诉 Git：“有些体积很大的东西，比如烤好的面包成品（checkpoints），不要上传到云端，省得占地方也容易丢。”\n\nGit 是什么呢？你可以把它理解成一个“超级记录本”，能记住你每一次修改，让你随时可以回到之前任何一个版本，就像游戏里的存档点。`.gitignore` 是一个忽略清单，列在上面的文件或文件夹，Git 会自动假装看不见它们。\n\n---\n\n## 3. 类比与专业术语对应表\n\n| 生活化面包房 | 计算机/机器学习项目中的含义 |\n|-------------|----------------------------|\n| 整间屋子 | 项目根目录 `tiny_llm_pipeline/` |\n| 原料小麦存放盒 | `data/raw/`：存放原始未处理的文本数据 |\n| 磨好的面粉盒 | `data/processed/`：存放预处理后、模型可以直接“吃”的数据 |\n| 菜谱（配方 + 机器结构） | `model/config.py`（模型参数配置，比如层数、大小）和 `model/gpt.py`（定义 GPT 模型的代码） |\n| 操作台：磨粉机 | `scripts/preprocess.py`：数据预处理脚本 |\n| 操作台：基础烘烤 | `scripts/pretrain.py`：预训练脚本 |\n| 操作台：再加工 | `scripts/finetune.py`：微调脚本 |\n| 操作台：试吃评分 | `scripts/evaluate.py`：评估脚本 |\n| 面包成品箱 | `checkpoints/`：保存训练好的模型权重的文件夹 |\n| 门口的告示 | `README.md`：项目说明文档 |\n| 工具采购清单 | `requirements.txt`：列出项目需要安装的 Python 第三方库 |\n| 超级记录本 + 忽略清单 | `Git` 版本控制 + `.gitignore` 忽略规则 |\n\n---\n\n## 4. 一个很小的工作示例：手动搭出整个骨架\n\n这个“动手”其实很简单，就像在白板上画出一格一格的档案柜。我们以命令行操作为例（黑框框里的字母），一步步建好所有需要的东西。你现在不需要理解每行命令的底层含义，只需要看到最终长什么样。\n\n假设你已经打开终端（Windows 上是命令提示符或 PowerShell，Mac/Linux 上是终端），并进入到你希望创建项目的文件夹。\n\n**最终我们想要的结构像一棵树：**\n```\ntiny_llm_pipeline/\n├── README.md\n├── requirements.txt\n├── data/\n│   ├── raw/\n│   └── processed/\n├── scripts/\n│   ├── preprocess.py\n│   ├── pretrain.py\n│   ├── finetune.py\n│   └── evaluate.py\n├── model/\n│   ├── gpt.py\n│   └── config.py\n└── checkpoints/\n```\n\n你完全可以手动新建文件夹和文件，但在编程中通常习惯用命令行一次创建好，方便也精确。\n\n---\n\n## 5. 可运行代码与详细注释\n\n下面给出的是一段在 Linux/macOS 终端或 Windows Git Bash 中可以直接复制粘贴运行的命令。如果你用的是 Windows 原生命令提示符，可以用 `md` 代替 `mkdir`，用 `type nul >` 代替 `touch`，但我们这里以通用的 Git Bash 或 Linux 为例。每条命令后面都有中文解释，你就当是在白板上贴标签。\n\n```bash\n# 1. 创建项目总文件夹，并进入\nmkdir tiny_llm_pipeline   # 建一间新屋子叫 tiny_llm_pipeline\ncd tiny_llm_pipeline      # 走进这间屋子\n\n# 2. 创建子文件夹，-p 表示如果上层文件夹不存在就自动创建，省得一层层建\nmkdir -p data/raw         # 原料区：原始文本文件\nmkdir -p data/processed   # 半成品区：处理完的数据\nmkdir -p scripts          # 操作台：放各种 Python 脚本（预处理、训练等）\nmkdir -p model            # 模型配方区：放模型定义和参数设置\nmkdir -p checkpoints      # 成品区：保存训练好的模型权重（很大，一般不上传 Git）\n\n# 3. 创建空的占位文件（暂时是白纸，后续我们再写上内容）\ntouch README.md           # 项目说明书\ntouch requirements.txt    # Python 依赖清单，类似“要用到的工具和原料列表”\ntouch scripts/preprocess.py   # 磨粉机脚本\ntouch scripts/pretrain.py     # 基础烘烤脚本\ntouch scripts/finetune.py     # 精加工脚本\ntouch scripts/evaluate.py     # 试吃评分脚本\ntouch model/gpt.py            # GPT 模型结构蓝图\ntouch model/config.py         # 模型配置：比如烤炉温度、层数等参数\n# 注意：data/raw 和 data/processed 里面目前是空文件夹，将来放文本文件\n# checkpoints 也是空文件夹，将来训练后会自动生成文件\n\n# 4. 初始化 Git 仓库（超级记录本）\ngit init                  # 告诉 Git 开始跟踪这个项目文件夹\n\n# 5. 创建 .gitignore 文件，告诉 Git 哪些东西不用记录/上传\n# 这里先把 checkpoints 整个文件夹忽略掉，因为里面都是很大的模型文件，\n# 未来也可以把 data/raw 和 data/processed 忽略，但为了示例我们先只忽略 checkpoints\necho \"checkpoints/\" > .gitignore   # 把 checkpoints/ 这行写进 .gitignore 文件\n\n# 6. 如果想看看整个目录结构，可以运行（非必须）\n# 如果系统没有 tree 命令，可以跳过这行，不影响任何事\ntree  \n```\n\n运行完上述步骤后，你的文件夹就会变成我们一开始规划的那棵树状结构。此时，`tiny_llm_pipeline/` 下所有“骨架”都已搭好，它还只是一个空壳，没有任何真正的模型或数据，但就像已经画好格子的储藏柜，下一步就可以往 `data/raw/` 里放文本，往 `scripts/` 里写代码，开始真正的“生产”了。\n\n---\n\n**补充一点**：`.gitignore` 里我们写了 `checkpoints/`，意思是 Git 会完全忽略这个文件夹。未来如果你的训练好的模型文件（可能几十 MB 甚至 GB）存在里面，就不会被误传到 GitHub 之类的地方，保证仓库轻便安全。\n\n这一步看似简单，却是所有正规项目的起点。把屋子收拾干净、分区明确，后面写代码和做实验时思路会清晰很多，也不容易搞混文件位置。",
-      "1": "好，咱们开始这一步：准备原始文本语料。你已经搭好了项目骨架，现在要让这个“骨架”有血有肉，第一步就是喂给它学习的素材——就像你想教会一个小孩说话，得先让他听到足够多的、连贯的语言。\n\n## 1. 生活化类比：给图书馆选第一批藏书\n\n想象你要教育一个从未接触过人类语言的外星小朋友，让 Ta 学会用中文写故事。你不能一上来就扔给 Ta 一堆乱码或者零散的字条，而是需要**一本主题清晰、文字流畅的睡前故事书**。这本书：\n\n- **语言一致**：用词、句式和风格前后统一，不然小朋友会混乱。\n- **内容连贯**：有情节、有上下文，能学到“因为…所以…”这类逻辑。\n- **编码统一**：书页上印的全是标准汉字，没有残页或者模糊墨水，这样小朋友能正确识别每个字。\n\n在咱们的项目里，`data/raw/the-verdict.txt` 就是这本“书”。我们把它用 UTF-8 编码存好，再用代码原样读进内存，变成一个长长的 Python 字符串。这个字符串就是准备给后续步骤（分词、预训练）的原始料。\n\n## 2. 这一步到底要做什么\n\n这一步是一个**纯数据准备操作**，只做两件事：\n\n1. **确保原始文本文件存在且编码正确**：把一本长篇小说（或者一大段主题统一的文章）保存成 `.txt` 文件，放在 `data/raw/` 目录下，编码设为 **UTF-8**（最通用的字符编码，能涵盖全世界几乎所有文字，不会出现乱码）。\n2. **用 Python 代码把整个文件读成一个大字符串**：写几行简单的 `open()` 代码，把文件内容原封不动地载入到变量里。这个变量将作为后面预处理脚本的输入。\n\n> 注意：这一步**完全不涉及**任何机器学习概念，没有矩阵、没有公式，只是在准备原材料。之所以强调“UTF-8 编码”，是因为如果编码不对（比如用 GBK 存中文），读取出来的就是乱码，下游全部白费。\n\n## 3. 类比和专业术语一一对应\n\n| 生活类比                     | 专业概念 / 这一步的操作                               |\n| ---------------------------- | ----------------------------------------------------- |\n| 睡前故事书                   | 原始文本语料（raw corpus）                            |\n| 书页干净，文字清晰           | UTF-8 编码，无乱码                                    |\n| 把书从书架上拿下来，翻开     | 用 Python 的 `open()` 读取文件                        |\n| 把整本书复印成一个超长纸条   | 把文件内容读成一个 Python 字符串 (`raw_text`)        |\n| 确保书是同一主题，语言一致   | 选用主题一致的高质量语料（如单一小说），降低学习难度 |\n\n## 4. 一个极小的数字例子\n\n为了让你直观感受，我们不用真正的长篇 `the-verdict.txt`，想象我们创建了一个迷你语料文件 `data/raw/mini_story.txt`，内容就四句话：\n\n```\nI have a cat. The cat is cute. I love my cat. It likes fish.\n```\n\n这个文件用 UTF-8 保存。然后在 Python 中执行：\n\n```python\nwith open('data/raw/mini_story.txt', 'r', encoding='utf-8') as f:\n    raw_text = f.read()\n```\n\n执行后，`raw_text` 这个变量里存的就是这样一串字符：\n\n```\n'I have a cat. The cat is cute. I love my cat. It likes fish.'\n```\n\n它就是一个普普通通的字符串，长度是 56 个字符（包括空格和标点）。之后的分词步骤（比如把 `'I'`、`' have'` 拆开）就会基于这个字符串进行操作。\n\n## 5. 可运行的代码（带中文注释）\n\n下面就是你需要写进 `scripts/preprocess.py` 里的读取代码，以及如何验证读取成功。\n\n```python\n# 文件路径：scripts/preprocess.py\n\ndef load_raw_text(filepath):\n    \"\"\"\n    读取原始文本文件，返回一个长字符串。\n    参数:\n        filepath (str): 文件路径，例如 'data/raw/the-verdict.txt'\n    返回:\n        str: 文件的全部内容\n    \"\"\"\n    # 使用 with 打开文件，可以自动正确关闭文件，避免资源泄露\n    # encoding='utf-8' 明确指定使用 UTF-8 编码，确保中英文都能正确读取\n    with open(filepath, 'r', encoding='utf-8') as f:\n        raw_text = f.read()   # read() 方法一次性读取全部内容到内存\n    return raw_text\n\n# ---------- 测试代码 ----------\n# 当直接运行这个脚本时，执行下面的测试（而非被 import 时）\nif __name__ == \"__main__\":\n    # 设置目标文件路径（假设当前在项目根目录下运行脚本）\n    file_path = \"data/raw/the-verdict.txt\"\n    \n    # 调用函数读取\n    text = load_raw_text(file_path)\n    \n    # 打印长度和前 300 个字符，确认读取成功\n    print(f\"读取成功！总字符数：{len(text)}\")\n    print(\"文本开头预览：\")\n    print(text[:300])   # 只打印前 300 个字符，避免刷屏\n```\n\n### 如何运行？\n\n1. 确保你已经把小说文本（比如 `the-verdict.txt`）放到了 `data/raw/` 目录下。\n2. 打开终端（命令行），确保当前工作目录是项目根目录 `tiny_llm_pipeline/`。\n3. 执行：`python scripts/preprocess.py`\n4. 你会看到输出显示总字符数和文本开头的一小段。\n\n如果文件不是 UTF-8 编码，读取时会报错或出现乱码，请用文本编辑器（如 VS Code、Notepad++）将文件另存为 UTF-8 编码。\n\n---\n\n**总结**：这一步就像你把一本实体书扫描成电子版，没有修改任何内容，只是确保“原料”干干净净、完整无误地进入系统。下一步，我们才会对这个字符串动刀——把它切成一个个小碎片（分词），让模型能“消化”。",
-      "2": "想象你要把一本纸质书里的故事变成乐高积木，用一块块小积木搭出整个故事。每一块积木代表一个词语或标点符号。为了玩起来方便，你给每种不同的积木编上号码——比如，“the”是 1 号积木，“cat”是 2 号积木，“.”是 3 号积木……这样，下次你想复述故事的时候，只要念一串数字：1, 2, 3, 4..., 别人也能照着还原。这一步就是把“一句话”切成积木，再给每块积木标上编号。\n\n---\n\n## 1. 生活化类比：整理一盒乱七八糟的乐高\n\n你刚从满地都是的乐高堆里（原材料 `raw_text`）开始。你首先要做的不是拼装，而是：\n\n- **分拣**：把所有积木按形状分开，“长方形的一堆，正方形的一堆，带弧形的标点符号也单独放”。\n- **编目录**：给每种形状的积木贴一个唯一编号。“长方形块” → 001 号，“正方形块” → 002 号，“逗号” → 003 号……\n- **转成数字清单**：把原来的一整段故事，重新写成一串数字：“故事开头用的第一块是 001 号，第二块是 045 号，第三块是 003 号……”\n\n之后，无论是训练模型还是让模型生成文字，它只会和这些数字打交道，而不再直接看原始英文单词。就像你把物理乐高收进盒子里，以后就只拿编号表来玩了。\n\n---\n\n## 2. 这一步到底要做什么（最少专业词版）\n\n我们手头有 `raw_text`，是一长串像 `\"Hello, world!\"` 这样的字符串。任务分为三小步：\n\n1. **分词（tokenization）**：把长字符串切碎，变成一个“小片段”的列表。每个小片段叫做一个 token（记号）。例如 `\"Hello , world !\"`。\n2. **造词汇表（vocabulary）**：收集所有出现过的、互相不同的 token，排个序，给它们各自分配一个整数编号（ID）。得到两份对照表：  \n   - `token_to_id`：由 token 查编号  \n   - `id_to_token`：由编号查回 token  \n3. **编码（encoding）**：拿着刚刚做好的对照表，把整段话的每个 token 替换成编号，得到一串整数。这就是模型以后吃的“数字食物”。\n\n最后，我们把得到的整数序列存到 `data/processed/` 下面，命名为 `token_ids.pt`，方便后面预训练、微调用。\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n- **乐高积木** → **token（记号）**：文本被切分后得到的最小单元，可以是一个单词、一个标点或一个数字。\n- **积木种类的清单** → **词汇表（vocabulary）**：所有不重复的 token 的集合。词汇表里不存位置信息，只存“种类”。\n- **给积木贴标签** → **token_to_id / id_to_token 字典**：记录每一种 token 对应的整数 ID，反之也能查回。\n- **把故事写成数字串** → **编码（encoding）**：用 ID 序列代表原始文本的过程。模型后续会学习这些数字之间的关系。\n- **保存成 .pt 文件** → 使用 PyTorch 的 `torch.save` 把 Python 列表存到硬盘，后期可以直接 `torch.load` 读出来，速度更快。\n\n通过以上对应，你就能明白：分词 + 建词汇表 + 编码，就是为模型预备一套“只认数字”的食谱，而不再是它看不懂的英文单词。\n\n---\n\n## 4. 小数字例子：从 “I love cats.” 到 token ID 序列\n\n我们拿一句很短的话走一遍流程。\n\n**原始文本**：\n```\nraw_text = \"I love cats.\"\n```\n\n**第1步：用正则表达式切分**  \n规则 `r'([,.:;?_!\"()\\'\\\\-])'` 会把所有指定标点作为独立 token 拆分出来，并保留这些标点。  \n上面这句话会变成：\n```\n[\"I\", \"love\", \"cats\", \".\"]\n```\n（这里没有其他复杂标点，所以看起来很整齐。）\n\n**第2步：去重、排序、造词汇表**  \n把所有不重复的 token 列出来，按字母顺序排序：\n```\nall_tokens = sorted(set([\"I\", \"love\", \"cats\", \".\"]))\n           = [\".\", \"I\", \"cats\", \"love\"]\n```\n然后给每个 token 分配一个连续整数（从0开始）：\n```python\nvocab = {\".\": 0, \"I\": 1, \"cats\": 2, \"love\": 3}\n```\n这就是 `token_to_id`。反过来 `id_to_token` 是 `{0: \".\", 1: \"I\", 2: \"cats\", 3: \"love\"}`。\n\n**第3步：把原文转成 ID 序列**  \n走一遍原文，逐个替换：\n```python\n原始序列: [\"I\", \"love\", \"cats\", \".\"]\n对应 ID : [1, 3, 2, 0]\n```\n于是 `ids = [1, 3, 2, 0]`。  \n将来模型看到 `[1, 3, 2, 0]`，再查出 `{1: \"I\", 3: \"love\", ...}` 就能还原句子。（实际训练时，模型会学会根据前面的 ID 预测下一个 ID，那是后面步骤的事。）\n\n**完整性验证**：  \n用 `id_to_token` 还原：`id_to_token[1] = \"I\"`, `id_to_token[3] = \"love\"`, ... → `\"I love cats .\"`（标点前带空格是分词方式决定的，这很正常，后处理可以去掉空格。）\n\n这样一步步看下来，整个流程只是一个“翻译 → 重新组装”的工作，没有任何数学公式。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n下面是 `scripts/preprocess.py` 中应该加入的完整逻辑。你可以把前面读取 `raw_text` 的部分和下面代码连起来。\n\n```python\nimport re\nimport torch\n\n# 步骤2 已经读取的原始文本\n# raw_text = ...\n\n# ========== 分词：把文本切成 token 列表 ==========\n# 正则的含义：匹配括号里任意一种标点，把它们当作独立的 token 拆分\n# 例如 \"Hello, world!\" -> [\"Hello\", \",\", \"world\", \"!\"]\npreprocessed = re.split(r'([,.:;?_!\"()\\'\\-])', raw_text)\n\n# 清除每个 token 首尾的空白字符（如空格、换行）\n# 同时筛掉那些变成空字符串的 token（例如两个标点之间的空白）\npreprocessed = [item.strip() for item in preprocessed if item.strip()]\n\n# ========== 创建词汇表 ==========\n# 把所有不重复的 token 排序\nall_tokens = sorted(set(preprocessed))\n\n# token_to_id: {\"token\": 整数编号}\nvocab = {token: i for i, token in enumerate(all_tokens)}\n\n# id_to_token: {整数编号: \"token\"} （方便后续解码查看）\nid_to_token = {i: token for token, i in vocab.items()}\n\n# ========== 编码：将全文转为 ID 序列 ==========\nids = [vocab[token] for token in preprocessed]\n\n# 打印一些统计信息，方便检查\nprint(f\"原始文本长度: {len(raw_text)} 字符\")\nprint(f\"token 总数: {len(preprocessed)}\")\nprint(f\"词汇表大小 (不重复 token 个数): {len(vocab)}\")\nprint(f\"ID 序列前 50 个元素: {ids[:50]}\")\n\n# ========== 保存处理结果 ==========\n# 把 ID 序列、词汇表映射都保存为 .pt 文件，后面预训练直接加载\ntorch.save(ids, 'data/processed/token_ids.pt')\ntorch.save(vocab, 'data/processed/token_to_id.pt')\ntorch.save(id_to_token, 'data/processed/id_to_token.pt')\nprint(\"处理结果已保存到 data/processed/\")\n```\n\n**代码解读**：\n\n- `re.split(r'...', raw_text)`：把原文字串按括号里规定的标点切开，并且保留标点本身。因为正则里有捕获组 `()`，所以匹配到的标点也会作为一个元素出现在结果列表里。\n- 列表推导式 `item.strip()` 和 `if item.strip()`：把每个 token 两头的空格清掉，并且丢弃那些纯粹由空格组成的空串，避免词汇表里出现无意义的空 token。\n- `sorted(set(...))`：去重并排序，保证每次运行得到的词汇表顺序一致。\n- `{token: i for i, token in enumerate(...)}`：用字典存储映射，查找速度快。\n- `ids = [vocab[token] for token in preprocessed]`：将 token 序列逐条翻译成数字序列。\n- `torch.save(...)`：把 Python 对象（列表或字典）存为 PyTorch 格式的文件。虽然现在还是普通的 Python 数据结构，但后面模型训练时我们会习惯用 `torch.load` 读取，也会很快过渡到张量（Tensor）。\n\n---\n\n**执行后你应该看到**：\n\n- `data/processed/token_ids.pt`、`token_to_id.pt`、`id_to_token.pt` 三个文件生成。\n- 控制台输出词汇表大小（对于《the-verdict.txt》这个小说片段，大概 8000-10000 左右的 token 种类），以及 ID 序列前面的一些数字。\n\n**下一步衔接**：  \n有了这串 ID 序列，下一步就可以把它切成“样本 + 标签”对，送入你之前见过的 GPT 模型去预训练。现在你只需要知道：所有预处理工作的终极产物，就是一长串整数，它们就是模型的“文字”。\n\n这就是从原始文本到模型可读输入的第一步操作。你做的只是“分词 → 建表 → 换成数字”，完全不需要高深数学，后面每一步都会在数字的基础上添加魔法。",
-      "3": "好，我们继续在“微型 LLM 流水线”上添砖加瓦。前几步你已经把小说文本 `the-verdict.txt` 读进内存，用简单规则切成 token，建立了一个小小的词汇表，并把整个文本变成了一串数字（token ID 序列）。现在这一串数字很长（可能有几万个），但 LLM 不能一口气吞下整本书——它每次只看一小段，用这段来预测下一个 token。所以，我们需要把这根“长面条”切成许多口、大小一样的“小段”，每个小段就对应一个训练样本。\n\n我会像在黑板上画图一样，一步步带你理解“滑动窗口生成训练样本”。\n\n---\n\n## 1. 先来个生活化类比：用放大镜读连环画\n\n假设你有一本连环画，每一格都是一幅画，按顺序讲一个故事。你想训练一个小助手，让它看到前面几格后，能猜出“下一格大概会画什么”。你不可能一次把整本连环画甩给它，它脑子不够用。于是你这么做：\n\n- 你拿一个 **放大镜**，镜片刚好覆盖 **4 格** 连续的画面。\n- 把放大镜放在最开头，覆盖第 1、2、3、4 格。**镜片里看到的** 就是“输入”，镜片 **右边紧挨着的下一格** 就是“要预测的目标”。\n- 然后放大镜往右 **挪 1 格**，覆盖第 2、3、4、5 格，第 6 格变成新的目标。\n- 这样一直挪到末尾，你就能切出很多“一段输入 + 一段目标”的训练卡片。\n\n在 LLM 训练里，**这段“输入 + 目标”不是只预测最后一个 token，而是同时预测输入段里每一个 token 的下一个 token**。所以更准确一点：你拿到的每张卡片是两行文字，第一行是“前 4 个 token”，第二行是“将这 4 个 token 各自向右移一位后得到的 token”。这样每一行卡片提供了 4 个“当前词 → 下一个词”的教学示例，大大提高了数据利用率。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词）\n\n我们手中有一个 list 叫 `ids`，里面装的是 token ID，比如：\n```\nids = [10, 20, 30, 40, 50, 60, 70]\n```\n我们要生成一堆训练样本，每个样本由一个**输入序列 X** 和一个**目标序列 y** 组成，长度都是 `context_length`（比如 3）。规则是：\n- 第 1 个样本：X = `ids[0:3]`，y = `ids[1:4]`\n- 第 2 个样本：X = `ids[1:4]`，y = `ids[2:5]`\n- 第 3 个样本：X = `ids[2:5]`，y = `ids[3:6]`\n- …直到窗口滑到尾部，无法再取完整的 y。\n\n这样，模型在训练时会看到每个位置的 X，并被要求输出对应位置的 y（即 X 中每个 token 的“下一个 token”）。这种“用前文预测每个位置的下一个词”的训练方式，就是语言模型的标准预训练任务。\n\n我们用 `stride=1`（步长 1），意思是窗口每次只向右移动 1 个 token，这样可以产生最多的训练样本，不浪费一点数据。对于微型实验，这完全够用。\n\n---\n\n## 3. 把类比和专业词一一对应\n\n| 生活化类比 | 对应的技术概念 | 大白话解释 |\n|------------|----------------|------------|\n| 连环画的一格 | 一个 token | 文本被切成的最小单元（词、标点等）|\n| 放大镜覆盖的宽度（4 格） | `context_length`（上下文长度） | 模型一次能看到的 token 个数，我们设为 64 |\n| 放大镜向右挪 1 格 | `stride`（步长） | 每次窗口移动的距离，这里设为 1 |\n| 镜片里看到的 4 格 | 输入序列 X | 一个长度为 context_length 的 token ID 列表 |\n| 镜片右边紧挨着的 4 格（即 X 的每一格向右移一位） | 目标序列 y | 长度和 X 相同，但每个位置是 X 对应位置的下一个 token |\n| 每张“前文-下一格”卡片 | 一个训练样本 (X, y) | 用于训练模型，让它学会给定 X 预测 y |\n| 把整套连环画切出几百张卡片 | 生成训练数据集 | 把长序列变成许多固定长度的样本张量 (PyTorch 多维数组) |\n\n关键点：**y 其实就是 X 整体右移一位**，所以 y 的最后一个 token 是 X 的下一个窗口外的 token。例如 X 覆盖 ids[0:3] = [10,20,30]，y 则是 ids[1:4] = [20,30,40]。\n\n---\n\n## 4. 用一个极小的数字例子，逐步算出结果\n\n假设我们的 token ID 序列长度只有 7 个：\n```\nids = [10, 20, 30, 40, 50, 60, 70]\n```\n设定 `context_length = 3`，stride=1。\n\n我们按 `i` 从 0 开始，一直到 `len(ids) - context_length`（即 7 - 3 = 4），所以 i 取 0,1,2,3（注意 range(0, 4) 在 Python 中产生 0,1,2,3）。\n\n- `i = 0`：\n  - X 取 `ids[0:3]` → `[10, 20, 30]`\n  - y 取 `ids[1:4]` → `[20, 30, 40]`（正好是 X 的右移一位）\n- `i = 1`：\n  - X: `ids[1:4]` → `[20, 30, 40]`\n  - y: `ids[2:5]` → `[30, 40, 50]`\n- `i = 2`：\n  - X: `ids[2:5]` → `[30, 40, 50]`\n  - y: `ids[3:6]` → `[40, 50, 60]`\n- `i = 3`：\n  - X: `ids[3:6]` → `[40, 50, 60]`\n  - y: `ids[4:7]` → `[50, 60, 70]`\n\n最后我们得到 4 个样本：\n```\nX 列表: [[10,20,30], [20,30,40], [30,40,50], [40,50,60]]\ny 列表: [[20,30,40], [30,40,50], [40,50,60], [50,60,70]]\n```\n模型在训练时，会输入 `[10,20,30]`，希望它输出 `[20,30,40]`。具体来说，模型在每个位置 t 都要预测 X[t] 的下一个 token y[t]。比如输入第 0 个位置是 10，它应该预测 20；第 1 个位置是 20，预测 30；第 2 个位置是 30，预测 40。总共一个样本就产生了 3 个监督信号。\n\n如果我们把 `stride` 改成 2，那 `i` 会以步长 2 增加，样本数会少一半，但容易过快跳过信息。这里我们用 stride=1，确保信息被充分利用。\n\n---\n\n## 5. 可运行代码与中文注释\n\n下面是把这一步集成到 `scripts/preprocess.py` 里的完整代码。前面你已经有了读取文本、分词、构建词汇表的部分，这里加入滑动窗口生成训练样本，并保存为 PyTorch 张量。\n\n```python\nimport re\nimport torch\n\n# ==================== 第1步：读取原始文本 ====================\nwith open('data/raw/the-verdict.txt', 'r', encoding='utf-8') as f:\n    raw_text = f.read()\n\n# ==================== 第2步：简单分词 ====================\n# 按标点和空格拆分，保留标点作为独立 token\npreprocessed = re.split(r'([,.:;?_!\"()\\'\\-])', raw_text)\npreprocessed = [item.strip() for item in preprocessed if item.strip()]\n\n# ==================== 第3步：构建词汇表 ====================\n# 去重排序得到所有 token，分配 ID\nall_tokens = sorted(set(preprocessed))\nvocab = {token: i for i, token in enumerate(all_tokens)}  # token → ID\n# 反向映射，方便将来解码\nid_to_token = {i: token for token, i in vocab.items()}\n\n# 将整个文本转为 token ID 序列\nids = [vocab[token] for token in preprocessed]\n\n# ==================== 第4步：滑动窗口生成训练样本 ====================\ndef create_samples(ids, context_length):\n    \"\"\"\n    使用滑动窗口从长序列 ids 中生成固定长度的训练样本。\n    参数:\n        ids: 一个整数列表，整个语料的 token ID 序列\n        context_length: 每个样本的上下文长度（输入和目标的长度）\n    返回:\n        X: 形状为 (样本数, context_length) 的输入张量\n        y: 形状为 (样本数, context_length) 的目标张量\n    \"\"\"\n    X, y = [], []  # 先用 Python 列表收集样本\n    # 窗口从 0 开始，每次移动 1，直到最后能完整取出 context_length 个目标\n    for i in range(0, len(ids) - context_length):\n        # 输入：从 i 开始，取 context_length 个 token\n        X.append(ids[i : i + context_length])\n        # 目标：从 i+1 开始，取 context_length 个 token （即输入整体右移一位）\n        y.append(ids[i + 1 : i + context_length + 1])\n    # 转成 PyTorch 张量（多维数组），方便后续训练\n    X_tensor = torch.tensor(X, dtype=torch.long)\n    y_tensor = torch.tensor(y, dtype=torch.long)\n    return X_tensor, y_tensor\n\n# 设定上下文长度（可以根据硬件调整，这里微型设为 64）\ncontext_length = 64\nX, y = create_samples(ids, context_length)\n\n# 打印一点信息看看效果\nprint(f\"词汇表大小: {len(vocab)}\")\nprint(f\"原始 token 序列长度: {len(ids)}\")\nprint(f\"生成样本数: {X.shape[0]}\")\nprint(f\"每个样本的输入长度: {X.shape[1]}, 目标长度: {y.shape[1]}\")\nprint(\"X 第一个样本前 10 个 token ID:\", X[0, :10].tolist())\nprint(\"y 第一个样本前 10 个 token ID:\", y[0, :10].tolist())\n\n# ==================== 第5步：保存处理后的数据 ====================\n# 可以将训练样本保存到 processed 文件夹，后面 pretrain 脚本直接加载\nimport os\nos.makedirs('data/processed', exist_ok=True)\ntorch.save({'X': X, 'y': y, 'vocab': vocab, 'id_to_token': id_to_token},\n           'data/processed/train_samples.pt')\nprint(\"训练样本已保存到 data/processed/train_samples.pt\")\n```\n\n**逐行解释：**\n- `for i in range(0, len(ids) - context_length):`  \n  这里 `len(ids) - context_length` 保证当我们取 `ids[i+1 : i+context_length+1]` 时，索引不会越界。比如总长度 10000，context_length=64，我们能取到 i 最大 10000-64=9936，此时 y 能取到索引 10000（不包含 10001），正好把最后一个 token 用上。\n- `X.append(ids[i : i+context_length])`  \n  切出长度为 64 的一小段，放进 X 列表。每一个样本都是一个长度为 64 的列表。\n- `y.append(ids[i+1 : i+context_length+1])`  \n  切出与 X 长度相同、但起始位置向右偏移 1 的片段。这个片段就是 X 中每个 token 的“下一个 token”。\n- `torch.tensor(...)`  \n  把 Python 列表变成 PyTorch 的多维数组（张量），dtype=long 表示整数类型。之后训练时模型只接受张量。\n- 最后保存成一个字典，包含 X、y、词汇表等，这样 `pretrain.py` 可以直接加载，不用重复预处理。\n\n---\n\n### 这步在整个流水线中的位置\n\n现在你已经有了：\n1. 原始文本（`raw/the-verdict.txt`）\n2. 词汇表（`vocab`，token ↔ ID 映射）\n3. 整个文本的 ID 序列（`ids`）\n4. 从 ID 序列切好的训练样本（X, y 张量）\n\n下一步，我们将编写 `model/gpt.py` 和 `model/config.py`，定义微型 GPT 模型的结构（多头自注意力、前馈网络等），然后在 `scripts/pretrain.py` 里加载这些样本，喂给模型进行预训练。\n\n到这里，你已经亲手搭好了“从文本到训练数据”的完整管道，这是 LLM 项目中最基础也最重要的一环。有任何不理解的地方，随时问我！",
-      "4": "好，我们继续把这个微型语言模型拼装起来。前面你已经准备好了“食材”（文本转成数字列表，再切成上下文窗口）。现在我们要搭建模型的“骨架”——首先从最基础的**嵌入层**和**配置**开始。\n\n---\n\n## 1. 生活化类比：从“单词编号”到“描述卡片”\n\n想象你要让一个外国朋友帮你做一道菜，你手里只有一本菜谱，上面的每一步都用数字编号（比如：“第 3 步：切 2 个西红柿”）。但你的朋友不认识中文，也不懂数字代表的含义。怎么办？\n\n你可能会给每个编号准备一张**描述卡片**，卡片上画着这一步的要点、食材图、刀工手法、温度等，总共用 128 个小格子来记录信息。这样，每个数字就能“展开”成一张丰富的卡片。同时，你还得让朋友知道这些步骤的**顺序**（第 1 步、第 2 步...），因为你做菜必须按顺序，不能乱。所以你还准备了另一种**位置卡片**，只负责说明“这是菜谱里的第几步”。\n\n这两套卡片加起来，就构成了“嵌入层”——把无聊的数字，变成模型看得懂、能计算的“意思表示”。\n\n在 GPT 里，单词就像菜谱步骤的编号（token ID），而“描述卡片”就是**token 嵌入**，位置卡片就是**位置嵌入**。整个菜谱的一次“理解”，就是把输入的一串数字，替换成对应的卡片，再把位置信息加上去。\n\n---\n\n## 2. 这一步到底要做什么\n\n我们要完成两件事：\n\n1. **定义微型 GPT 的配置**（写在 `model/config.py`）  \n   就像决定这张“描述卡片”到底用多少格子（`emb_dim`）、一次最多看几步（`context_length`）、有多少个“厨师”（注意力头，`n_heads`）、多少层厨房（`n_layers`）等。这些数字控制着模型的大小和行为，但不直接进行运算。\n\n2. **搭建模型的最小骨架**（写在 `model/gpt.py`）  \n   在这里我们只实现 `GPTModel` 类的**前端部分**：\n   - 一个**token 嵌入层**：把输入的 token ID（整数）转换成一组长度为 `emb_dim` 的向量（就是那 128 个格子）。\n   - 一个**位置嵌入层**：根据输入序列中每个词的位置（0,1,2...），也生成相同长度的向量。\n   - 一个简单的 `forward` 函数：把这两种嵌入**相加**，作为初步的“输入表示”，然后直接返回（目前还没有注意力、前馈网络等后续模块，那些会在后面的步骤里加上）。\n\n这样，模型就具备了“认识单词并知道顺序”的最基础能力，相当于我们让朋友拿到了所有卡片的草稿。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活化概念               | 专业术语                     | 含义（零基础友好解释）                                                   |\n| ------------------------ | ---------------------------- | ------------------------------------------------------------------------ |\n| 菜谱步骤的编号           | token ID（整数）             | 每个单词/符号在词汇表中的唯一数字代号                                     |\n| 描述卡片，有 128 个格子  | token 嵌入向量 (embedding)   | 一个长度固定的列表（向量），其中每个位置是一个数字，用来表示某个单词的语义特征 |\n| 整本菜谱所有编号的卡片库 | 嵌入层 (Embedding)           | 一个巨大的表格，每行对应一个单词，行里的数就是那个单词的嵌入向量           |\n| 位置卡片（“这是第几步”） | 位置嵌入 (position embedding) | 另一种嵌入表，用来告诉模型序列中每个词的位置（第0位、第1位……）             |\n| 卡片库的大小（行数×128） | `vocab_size × emb_dim`       | 词汇表大小决定行数，嵌入维度决定每张卡片的格子数                         |\n| 一次最多看几步           | `context_length`             | 模型一次处理的输入长度（我们这里是 64）                                   |\n| 128 这个格子数           | `emb_dim`                    | 嵌入维度，可以是任何数字，太小表示力不足，太大则浪费计算                   |\n| 把 token 嵌入和位置嵌入加起来 | 元素相加 (element-wise addition) | 因为维度相同，两个向量对应位置简单的数值相加，结果是一个综合了“词义”和“位置”的向量 |\n\n---\n\n## 4. 用一个很小的数字例子走一遍\n\n假设我们的词汇表只有 5 个单词，已经做了分词和编号：\n```\nvocab: {\"我\":0, \"爱\":1, \"吃\":2, \"苹果\":3, \".\":4}\n```\n上下文长度我们设小一点 `context_length=4`，嵌入维度设成 `emb_dim=3`（为了笔算方便，实际是 128）。\n\n现在模型收到输入序列 token IDs：\n```\n[1, 2, 3]    # 表示 \"爱 吃 苹果\"\n```\n通常我们会把它补成固定长度 4（用 0 补齐或者截断），假设补齐后是 `[1, 2, 3, 0]`。\n\n**步骤 1：查 token 嵌入**  \ntoken 嵌入层是一个大小为 (5×3) 的表格，里面的数一开始是随机的（训练会调整）。例如（随机生成）：\n```\ntoken_emb[0] = [0.2, -0.1, 0.5]\ntoken_emb[1] = [0.8,  0.3, 0.1]   # \"爱\" 的嵌入\ntoken_emb[2] = [0.4,  0.9, 0.2]   # \"吃\" 的嵌入\ntoken_emb[3] = [0.7, -0.2, 0.6]   # \"苹果\" 的嵌入\ntoken_emb[4] = [0.1,  0.5, 0.8]\n```\n输入 `[1,2,3,0]` 经过查表，得到：\n```\n输入 token 嵌入 = [\n  [0.8, 0.3, 0.1],   # id=1\n  [0.4, 0.9, 0.2],   # id=2\n  [0.7,-0.2, 0.6],   # id=3\n  [0.2,-0.1, 0.5]    # id=0 (补齐的)\n]\n```\n这是一个 4×3 的“数字堆”（后面会知道这就是一个**张量**）。\n\n**步骤 2：查位置嵌入**  \n我们还有一个位置嵌入表（大小 `context_length × emb_dim`，即 4×3），里面也是随机初始化的数字。例如：\n```\npos_emb[0] = [0.1, 0.1, 0.1]   # 第0个位置\npos_emb[1] = [0.2, 0.2, 0.2]   # 第1个位置\npos_emb[2] = [0.3, 0.3, 0.3]\npos_emb[3] = [0.4, 0.4, 0.4]\n```\n根据位置索引 `[0,1,2,3]`，取出：\n```\n位置嵌入 = [\n  [0.1, 0.1, 0.1],\n  [0.2, 0.2, 0.2],\n  [0.3, 0.3, 0.3],\n  [0.4, 0.4, 0.4]\n]\n```\n\n**步骤 3：相加**  \n两个 4×3 的数列对应位置相加：\n```\n[  [0.8+0.1, 0.3+0.1, 0.1+0.1]  = [0.9, 0.4, 0.2]\n   [0.4+0.2, 0.9+0.2, 0.2+0.2]  = [0.6, 1.1, 0.4]\n   [0.7+0.3, -0.2+0.3,0.6+0.3]  = [1.0, 0.1, 0.9]\n   [0.2+0.4, -0.1+0.4,0.5+0.4]  = [0.6, 0.3, 0.9]\n]\n```\n这个结果就是模型看到的“输入表示” (input embeddings)。它既知道单词是什么（爱、吃...），又知道单词在第几个位置。\n\n---\n\n## 5. 完整可运行代码（附详细注释）\n\n先在 `model/config.py` 中定义配置字典：\n\n```python\n# model/config.py\n\n# 这里假设 vocab_size 会从预处理步骤传过来，比如存成文件\n# 为了演示，我们写一个临时获取函数，实际运行时会从数据中读出来\nimport torch\n\ndef get_vocab_size():\n    # 从保存的词汇表加载（这里简化，假设我们保存了 vocab_size）\n    # 实践中可以读取 token_to_id 的长度，或者直接保存一个整数\n    try:\n        data = torch.load('data/processed/vocab_size.pt')  # 假设预处理时保存了\n        return data['vocab_size']\n    except:\n        # 如果还没运行预处理，这里用一个示例值\n        print(\"警告：找不到 vocab_size，用默认 5000\")\n        return 5000\n\nVOCAB_SIZE = get_vocab_size()\n\n# 微型 GPT 的超参数，这些值都很小，方便快速训练和调试\nGPT_CONFIG = {\n    \"vocab_size\": VOCAB_SIZE,      # 词汇表大小，有多少个不同的 token\n    \"context_length\": 64,          # 模型一次能处理的 token 个数\n    \"emb_dim\": 128,                # 嵌入向量的长度，“描述卡片的格子数”\n    \"n_heads\": 4,                  # 注意力头数量（后面步骤会用到）\n    \"n_layers\": 4,                 # Transformer 的层数（后面用到）\n    \"drop_rate\": 0.0,              # 丢弃率，0 表示不丢弃神经元，这里暂时不用\n}\n```\n\n接下来是 `model/gpt.py`，只实现嵌入和简单的 forward：\n\n```python\n# model/gpt.py\nimport torch\nimport torch.nn as nn\n\nclass GPTModel(nn.Module):\n    def __init__(self, config):\n        super().__init__()\n        # 从字典中取出各个配置参数\n        vocab_size = config[\"vocab_size\"]\n        context_length = config[\"context_length\"]\n        emb_dim = config[\"emb_dim\"]\n\n        # ---- Token 嵌入层 ----\n        # nn.Embedding 就像一个巨大的查找表，输入一个整数 id，返回该 id 对应的向量\n        # 第一个参数是表格的行数（词汇表大小），第二个参数是每行向量的长度（嵌入维度）\n        self.token_embedding = nn.Embedding(vocab_size, emb_dim)\n\n        # ---- 位置嵌入层 ----\n        # 同样是 embedding 层，但大小为 (context_length, emb_dim)\n        # 因为位置 id 只在 0 到 context_length-1 之间\n        self.pos_embedding = nn.Embedding(context_length, emb_dim)\n\n    def forward(self, input_ids):\n        \"\"\"\n        前向传播，目前只做嵌入相加，还没有后面的注意力层等。\n        参数 input_ids: 形状为 (batch_size, seq_length) 的整数张量，\n                        例如一次输入 8 个样本，每个样本有 64 个 token id。\n        \"\"\"\n        # 1. 获取序列长度（即每个样本有多少个 token）\n        seq_length = input_ids.shape[1]   # 通常是 context_length\n\n        # 2. 生成位置索引: [0, 1, 2, ..., seq_length-1]，并且要放到跟 input_ids 同一个设备上\n        #    arange 会创建一个整数序列，unsqueeze(0) 将其从形状 (seq_length,) 扩充成 (1, seq_length)\n        #    这样它就可以和 batch 中每个样本对应位置相加了（通过广播机制自动复制）\n        positions = torch.arange(seq_length, device=input_ids.device).unsqueeze(0)\n        #    现在 positions 形状是 (1, seq_length)，而 input_ids 是 (batch_size, seq_length)，\n        #    相加前会自动将 positions 在 batch 维度复制 batch_size 次。\n\n        # 3. 查表得到 token 嵌入和位置嵌入，然后直接相加\n        token_emb = self.token_embedding(input_ids)    # 形状: (batch_size, seq_length, emb_dim)\n        pos_emb   = self.pos_embedding(positions)      # 形状: (1, seq_length, emb_dim)\n\n        # 4. 相加（触发了广播，pos_emb 会被复制到 batch 维度）\n        x = token_emb + pos_emb   # 结果形状: (batch_size, seq_length, emb_dim)\n\n        # 5. 目前直接返回这个综合表示，后面会在这一步后接其他层\n        return x\n```\n\n我们暂时不需要运行完整的训练，但可以写一段测试代码，看看模型能不能工作：\n\n```python\nif __name__ == \"__main__\":\n    from config import GPT_CONFIG\n\n    model = GPTModel(GPT_CONFIG)\n\n    # 模拟一个 batch：2 个样本，每个长度 64，id 随机生成（范围在 vocab_size 内）\n    batch_size = 2\n    seq_len = GPT_CONFIG[\"context_length\"]\n    dummy_input = torch.randint(low=0, high=GPT_CONFIG[\"vocab_size\"],\n                                size=(batch_size, seq_len))\n\n    output = model(dummy_input)\n    print(f\"输入形状: {dummy_input.shape}\")   # 应该是 (2, 64)\n    print(f\"输出形状: {output.shape}\")        # 应该是 (2, 64, 128)\n    print(\"模型嵌入部分通过测试！\")\n```\n\n这段代码可以放在 `model/gpt.py` 文件末尾，或单独运行，以确认没有语法错误。到此，我们已经把“骨头”搭好了，后面步骤会在这个骨架上添加注意力、前馈网络等肌肉和神经系统。\n\n---\n\n### 本步小结\n\n- **新增了什么**：配置文件和模型的嵌入层（token 嵌入 + 位置嵌入）。\n- **为什么要这样**：只有把离散的单词编号变成稠密的连续向量，模型才能进行数学运算；加上位置信息才能让模型知道单词的顺序，否则“我爱你”和“你爱我”看不出区别。\n- **下一步**：我们会在这个 `forward` 函数里继续添加多头注意力机制（就是 Q/K/V 那套东西），让模型能“理解上下文”。你将看到嵌入向量如何流经注意力层。\n\n有任何细节不清楚，随时追问！",
-      "5": "拿起粉笔，我们继续在白板上画这张“微型大语言模型”的蓝图。你已经完成了一个能“用数字表示词”的嵌入层，现在我们要给它装上真正的“思考引擎”——**Transformer Block**。\n\n---\n\n## 1. 一个生活化类比：一群戴着口罩开会的专家\n\n想象你是一个公司的CEO，你需要理解一份报告（**输入文本**），然后做出预测（**下一个词**）。你没有时间逐字读完，于是你请了四位专家（**多个注意力头**）坐在同一张圆桌上开会。\n\n- 每位专家手头都有同一份报告，但各自戴着不同颜色的眼镜。红色眼镜让他只关注**动词**，蓝色眼镜关注**名词**，绿色眼镜关注**情绪词**……这样他们能看到报告的不同侧面（**多头注意力**）。\n- 开会时，有一个严格纪律：每个人只能利用**已经讲过的内容**来猜测接下来可能说什么。不能偷看后面的句子（**因果掩码**）。就像一个歌手只能依据前奏和已唱出的歌词来决定下一个音。\n- 每位专家听完前面的内容后，会默默给每个已出现的词打个分：“这个词对我接下来要猜的词有多重要？”然后把他们加权后的意见汇总成一个小纸条（**注意力输出**）。\n- 开完会，所有人的小纸条被拼在一起（**拼接多头输出**），交给你——CEO。你不需要再开一次会，你只需要用一层简单的“消化网”（**前馈网络**）把这些意见提炼成最终理解。\n- 每一轮“开会+消化”就是一个Transformer Block。我们让助理（**GPT模型**）连续开4轮这样的会（`n_layers=4`），每轮都让理解更深刻。每次开会前，大家还会先整理一下情绪，让所有人的音量一致（**层归一化**），避免有人声音太大压过别人。\n\n最后，助理把最终理解转化成一份词表上的概率清单（**logits**），你选概率最高的词说出口（**贪婪采样**），这就是生成。\n\n---\n\n## 2. 用最直白的话说：这一步到底要做什么\n\n现在 `model/gpt.py` 里那个 `GPTModel` 只是一个空壳：它能把输入的 token ID 变成 embedding，但没有任何“理解上下文”的能力。这一步我们要给它添上：\n\n- **LayerNorm**（层归一化）：一种“数据整理”工具。让每一层输入的数据规整到相似的尺度，像把不同科目的考试分数都换算成标准分，便于比较和学习。\n- **MultiHeadAttention**（多头自注意力）：模型理解“这句话里哪些词之间有联系”的核心机制。它会自动学会“当你看到‘猫’这个词，你应该多看看前面的‘吃’还是‘桌子’”。\n  - 必须包含**因果掩码**，确保预测第5个词时，第6个词及之后的信息被遮蔽，就像考试时不能偷看后面答案。\n- **FeedForward**（前馈网络）：一个小型的“消化”网络，对每个位置的向量进行独立加工，增加深度和非线性表达能力。\n- **TransformerBlock**：把 LayerNorm、Attention、FeedForward 打包起来成为一个可重复使用的积木。\n- **GPTModel 完整 forward**：从 token embedding → 多个 TransformerBlock → 最后一层 LayerNorm → 线性层映射回词表大小，得到 **logits**（每个位置对词表中所有词的原始分数）。\n- **generate 方法**：给一个开头，模型不断预测下一个词，把新词接上，再喂进去预测再下一个，直到满足停止条件（贪婪采样，即永远选概率最大的那个词）。\n\n最后做一个**维度测试**：输入形状 `(2, 64)`（2个样本，每个长度64），输出形状应该是 `(2, 64, vocab_size)`。\n\n---\n\n## 3. 类比与专业术语的对应\n\n| 类比中的角色               | 代码中的组件                 |\n| -------------------------- | ---------------------------- |\n| 戴有色眼镜的专家           | 注意力头（head）             |\n| 专家给历史词打分           | 计算注意力权重（Q·K^T）      |\n| 专家只参考已讲内容         | 因果掩码（causal mask）      |\n| 不同专家侧重不同关系       | 多头注意力（Multi-Head Attention） |\n| 会后把专家意见拼接         | 拼接多头输出后线性投影       |\n| CEO 用“消化网”提炼意见     | 前馈网络（FeedForward）      |\n| 开会前统一音量             | 层归一化（LayerNorm）        |\n| 连续开多次会               | 多个 TransformerBlock 堆叠   |\n| 最终给出词表上的概率清单   | 输出 logits                  |\n| 选最高概率的词             | 贪婪采样（greedy sampling）  |\n\n---\n\n## 4. 一个极小的数字例子，逐步手算\n\n我们虚构一个极简世界：词表只有4个词：[\"我\",\"爱\",\"北京\",\"天安门\"]，嵌入维度 `emb_dim=4`，用单头注意力（`n_heads=1`），只看一个长度为3的序列：\"我 爱 北京\"。\n\n### 步骤4.1 输入嵌入\n\nToken ID序列：[0, 1, 2]。通过嵌入层得到 `[3, 4]` 矩阵（3个位置，每个位置4维向量）。假设结果（随机数示例）：\n```\n位置0\"我\":   [0.2, 0.5, 0.1, -0.3]\n位置1\"爱\":   [0.8, 0.0, -0.2, 0.1]\n位置2\"北京\": [-0.1, 0.9, 0.4, 0.2]\n```\n\n### 步骤4.2 自注意力（Single Head）\n\n注意力需要三个矩阵：**Q**(Query, 查询)、**K**(Key, 索引)、**V**(Value, 内容)。你可以把它们想象成：\n- Q：当前词在问“你们和我有关吗？”\n- K：其他词回答“我的特征卡片在此，请看”\n- V：其他词实际携带的信息\n\n我们用最简单的权重（假设已经训练好），把每个词向量投影成 Q、K、V（这里为了演示，直接用相同数据，并假设投影后维度也是4）：\n\n对于每个位置，我们用 Q 去和所有位置的 K 做点积，得到**注意力分数**。位置0的 Q 和所有 K 的点积：\n```\nQ0·K0 = 0.2×0.2 + 0.5×0.5 + 0.1×0.1 + (-0.3)×(-0.3) = 0.04+0.25+0.01+0.09 = 0.39\nQ0·K1 = 0.2×0.8 + 0.5×0.0 + 0.1×(-0.2) + (-0.3)×0.1 = 0.16 + 0 -0.02 -0.03 = 0.11\nQ0·K2 = 0.2×(-0.1) + 0.5×0.9 + 0.1×0.4 + (-0.3)×0.2 = -0.02+0.45+0.04-0.06 = 0.41\n```\n分数向量：[0.39, 0.11, 0.41]\n\n现在要遮住未来信息：位置0只能看位置0，所以把位置1和2的分数设为负无穷（-inf）。**因果掩码**：\n```\nmasked_scores = [0.39, -inf, -inf]\n```\n做 softmax（将分数变成加和为1的概率）：\n```\nsoftmax([0.39, -inf, -inf]) = [1.0, 0, 0]\n```\n所以位置0的注意力权重是 [1, 0, 0]。用这个权重对所有 V 加权求和：\n```\nc0 = 1.0 * V0 + 0*V1 + 0*V2 = V0 = [0.2, 0.5, 0.1, -0.3]\n```\n（因为这里 V 和原始向量一样，所以输出就是\"我\"本身）\n\n对于位置1，Q1 和所有 K 点积：\n```\nQ1·K0 = 0.8×0.2 + 0×0.5 + (-0.2)×0.1 + 0.1×(-0.3) = 0.16+0-0.02-0.03=0.11\nQ1·K1 = 0.8×0.8 + 0×0 + (-0.2)×(-0.2) + 0.1×0.1 = 0.64+0+0.04+0.01=0.69\nQ1·K2 = 0.8×(-0.1) + 0×0.9 + (-0.2)×0.4 + 0.1×0.2 = -0.08+0-0.08+0.02 = -0.14\n```\nmask 掉未来（位置2）：[0.11, 0.69, -inf] → softmax ≈ [0.36, 0.64, 0]\n权重加权 V：\n```\nc1 = 0.36*[0.2,0.5,0.1,-0.3] + 0.64*[0.8,0,-0.2,0.1] = [0.544, 0.18, -0.092, -0.044]\n```\n\n位置2可以看所有三个，分数 [0.41, -0.14, 类似点积...] 这里不细算。最后每个位置得到一个注意力输出向量（context vector）。\n\n### 步骤4.3 前馈网络与层归一化\n\n注意力输出经过“消化”网：通常是两层线性层中间夹一个激活函数（如GELU）。这里不再手算。每层前后都有 LayerNorm，保持数据平稳。\n\n经过4层这样的Block后，最后再过一个 LayerNorm 和一个线性层，把维度映射到词表大小（4）。得到 logits，形状 (3, 4)。softmax 后，位置0可能预测下一个词为“北京”概率最高。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n下面是将所有组件整合到 `model/gpt.py` 中的完整代码。你可以复制到对应文件，并从前一步获取 `vocab_size`。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nimport math\n\n# ----------------------------------------\n# 1. 层归一化（LayerNorm）\n# 作用：将每个位置的特征向量归一化为均值0、方差1，\n#      然后缩放和平移，让训练更稳定。\n# ----------------------------------------\nclass LayerNorm(nn.Module):\n    def __init__(self, emb_dim):\n        super().__init__()\n        self.gamma = nn.Parameter(torch.ones(emb_dim))   # 缩放因子\n        self.beta = nn.Parameter(torch.zeros(emb_dim))   # 平移因子\n        self.eps = 1e-9  # 防止除0\n\n    def forward(self, x):\n        # x 形状: (batch, seq_len, emb_dim)\n        mean = x.mean(dim=-1, keepdim=True)       # 均值\n        var = x.var(dim=-1, keepdim=True, unbiased=False) # 方差\n        x_norm = (x - mean) / torch.sqrt(var + self.eps) # 标准化\n        return self.gamma * x_norm + self.beta\n\n# ----------------------------------------\n# 2. 多头自注意力（含因果掩码）\n# 作用：让每个位置都能根据之前的位置，挑选相关信息。\n# ----------------------------------------\nclass MultiHeadAttention(nn.Module):\n    def __init__(self, emb_dim, n_heads, context_length):\n        super().__init__()\n        assert emb_dim % n_heads == 0, \"emb_dim必须能被n_heads整除\"\n        self.emb_dim = emb_dim\n        self.n_heads = n_heads\n        self.head_dim = emb_dim // n_heads   # 每个头分到的维度\n        self.context_length = context_length\n\n        # Q、K、V 的线性投影层（把输入变成多头形式）\n        self.W_query = nn.Linear(emb_dim, emb_dim, bias=False)\n        self.W_key   = nn.Linear(emb_dim, emb_dim, bias=False)\n        self.W_value = nn.Linear(emb_dim, emb_dim, bias=False)\n\n        # 把多头的输出再拼起来后，做一次投影\n        self.out_proj = nn.Linear(emb_dim, emb_dim)\n\n        # 注册一个因果掩码矩阵: 下三角全1，上三角全0\n        # 这样在计算注意力时可以让未来位置的分数变成 -inf\n        mask = torch.triu(torch.ones(context_length, context_length), diagonal=1)\n        # triu 保留上三角，对角线以上为1，其余0\n        self.register_buffer('mask', mask.bool())  # 不参与训练的参数\n\n    def forward(self, x):\n        batch_size, seq_len, emb_dim = x.shape\n\n        # 1. 线性投影，得到 Q,K,V，形状均为 (batch, seq_len, emb_dim)\n        Q = self.W_query(x)\n        K = self.W_key(x)\n        V = self.W_value(x)\n\n        # 2. 切分成多头: 变成 (batch, n_heads, seq_len, head_dim)\n        Q = Q.view(batch_size, seq_len, self.n_heads, self.head_dim).transpose(1, 2)\n        K = K.view(batch_size, seq_len, self.n_heads, self.head_dim).transpose(1, 2)\n        V = V.view(batch_size, seq_len, self.n_heads, self.head_dim).transpose(1, 2)\n\n        # 3. 计算注意力分数: Q 与 K 的点积，除以 sqrt(d) 防止过大\n        # scores: (batch, n_heads, seq_len, seq_len)\n        scores = Q @ K.transpose(-2, -1) / math.sqrt(self.head_dim)\n\n        # 4. 因果掩码: 将未来位置的分数设为负无穷\n        # 我们只取当前序列长度的方阵部分，与 mask 做广播\n        scores = scores.masked_fill(self.mask[:seq_len, :seq_len], float('-inf'))\n\n        # 5. softmax 得到注意力权重（概率）\n        attn_weights = F.softmax(scores, dim=-1)\n\n        # 6. 用权重加权求和 V\n        # context: (batch, n_heads, seq_len, head_dim)\n        context = attn_weights @ V\n\n        # 7. 合并多头: 转置、reshape 回 (batch, seq_len, emb_dim)\n        context = context.transpose(1, 2).contiguous().view(batch_size, seq_len, emb_dim)\n\n        # 8. 最后的线性投影\n        out = self.out_proj(context)\n        return out\n\n# ----------------------------------------\n# 3. 前馈网络（FeedForward）\n# 作用：对每个位置独立地进行两层线性变换，\n#      给模型增加非线性表达能力。\n# ----------------------------------------\nclass FeedForward(nn.Module):\n    def __init__(self, emb_dim):\n        super().__init__()\n        # 通常中间维度是 emb_dim 的 4 倍\n        hidden_dim = 4 * emb_dim\n        self.net = nn.Sequential(\n            nn.Linear(emb_dim, hidden_dim),\n            nn.GELU(),   # 比 ReLU 更平滑的激活函数\n            nn.Linear(hidden_dim, emb_dim),\n        )\n\n    def forward(self, x):\n        return self.net(x)\n\n# ----------------------------------------\n# 4. Transformer 块\n# 把 LayerNorm、Attention、FeedForward 像积木一样搭起来\n# ----------------------------------------\nclass TransformerBlock(nn.Module):\n    def __init__(self, emb_dim, n_heads, context_length):\n        super().__init__()\n        self.ln1 = LayerNorm(emb_dim)          # 注意力之前的归一化\n        self.attn = MultiHeadAttention(emb_dim, n_heads, context_length)\n        self.ln2 = LayerNorm(emb_dim)          # 前馈网络之前的归一化\n        self.ffwd = FeedForward(emb_dim)\n\n    def forward(self, x):\n        # 残差连接：x + 子层的输出，帮助梯度传播\n        x = x + self.attn(self.ln1(x))\n        x = x + self.ffwd(self.ln2(x))\n        return x\n\n# ----------------------------------------\n# 5. GPT 模型（完整版）\n# 包含嵌入层、多个 TransformerBlock、最后的输出头\n# ----------------------------------------\nclass GPTModel(nn.Module):\n    def __init__(self, config):\n        super().__init__()\n        self.context_length = config['context_length']\n        self.tok_emb = nn.Embedding(config['vocab_size'], config['emb_dim'])\n        self.pos_emb = nn.Embedding(config['context_length'], config['emb_dim'])\n        self.drop_emb = nn.Dropout(config['drop_rate'])\n\n        # 堆叠 n_layers 个 Transformer 块\n        self.blocks = nn.Sequential(\n            *[TransformerBlock(config['emb_dim'], config['n_heads'], config['context_length'])\n              for _ in range(config['n_layers'])]\n        )\n\n        self.final_norm = LayerNorm(config['emb_dim'])\n        # 输出头：将隐藏向量映射回词表大小，得到 logits\n        self.out_head = nn.Linear(config['emb_dim'], config['vocab_size'], bias=False)\n\n    def forward(self, idx):\n        # idx: (batch, seq_len)  token ID 序列\n        batch_size, seq_len = idx.shape\n        # Token 嵌入 + 位置嵌入\n        tok_embeds = self.tok_emb(idx)  # (batch, seq_len, emb_dim)\n        pos_ids = torch.arange(seq_len, device=idx.device).unsqueeze(0) # (1, seq_len)\n        pos_embeds = self.pos_emb(pos_ids)  # (1, seq_len, emb_dim)\n        x = tok_embeds + pos_embeds\n        x = self.drop_emb(x)\n\n        # 通过所有 Transformer 块\n        x = self.blocks(x)\n\n        # 最终归一化 + 输出头得到 logits\n        x = self.final_norm(x)\n        logits = self.out_head(x)  # (batch, seq_len, vocab_size)\n        return logits\n\n    # ---- 生成方法（贪婪采样） ----\n    @torch.no_grad()  # 生成时不需要计算梯度，节省内存\n    def generate(self, idx, max_new_tokens, temperature=1.0):\n        # idx: (batch, seq_len) 初始 token 序列\n        for _ in range(max_new_tokens):\n            # 如果序列太长，只取后 context_length 个 token\n            idx_cond = idx[:, -self.context_length:]\n\n            # 得到 logits，只关心最后一个位置的预测\n            logits = self(idx_cond)                 # (batch, seq_len, vocab_size)\n            logits = logits[:, -1, :]               # (batch, vocab_size)\n\n            # 可选：温度缩放（温度>1 更随机，<1 更确定）\n            if temperature != 1.0:\n                logits = logits / temperature\n\n            # 贪婪采样：直接选 logits 最大的那个词\n            idx_next = torch.argmax(logits, dim=-1, keepdim=True)  # (batch, 1)\n\n            # 把新词拼接到序列末尾\n            idx = torch.cat((idx, idx_next), dim=1)\n\n        return idx\n\n# ----------------------------------------\n# 6. 维度测试\n# 假设 vocab_size=1000 （需与预处理得到的词汇表大小一致）\n# ----------------------------------------\nif __name__ == \"__main__\":\n    # 示例配置\n    GPT_CONFIG = {\n        \"vocab_size\": 1000,   # 应根据实际词汇表修改\n        \"context_length\": 64,\n        \"emb_dim\": 128,\n        \"n_heads\": 4,\n        \"n_layers\": 4,\n        \"drop_rate\": 0.0\n    }\n\n    model = GPTModel(GPT_CONFIG)\n    # 随机生成一个 batch 的 token ID，形状 (2, 64)\n    dummy_input = torch.randint(0, GPT_CONFIG['vocab_size'], (2, 64))\n    with torch.no_grad():\n        logits = model(dummy_input)\n\n    print(\"输出 logits 形状:\", logits.shape)  # 期望: (2, 64, 1000)\n    assert logits.shape == (2, 64, GPT_CONFIG['vocab_size']), \"维度错误！\"\n    print(\"维度测试通过！\")\n\n    # 测试生成功能（给一个起始词）\n    start_ids = torch.tensor([[0]])  # 假设0是某个起始词\n    generated = model.generate(start_ids, max_new_tokens=10)\n    print(\"生成的 token ID 序列:\", generated)\n```\n\n---\n\n### 关键点再提醒一下\n\n- **因果掩码** 是通过一个上三角为 `True` 的布尔矩阵实现的。计算分数后，把 `True` 位置填成 `-inf`，那么 softmax 后这些位置的权重就是0，完美隔绝未来信息。\n- **残差连接**（`x = x + 子层(x)`）像一条“信息高速公路”，即使子层没学到东西，原始信号也能顺畅传递，让我们可以堆很多层而不退化。\n- **LayerNorm** 放在子层之前（Pre-Norm 风格）已经是现代 Transformer 的主流，能让训练更平稳。\n\n到这里，你手里的 `GPTModel` 已经是一台可以**预训练**的完整语言模型发动机。下一步给它喂数据（预训练），它就能逐渐学会语言的规律。\n\n把这段代码复制进去，跑一遍维度测试，看看输出的形状是不是 `(2, 64, vocab_size)`。如果通过了，这台“微型语言模型引擎”就正式点火成功了！",
-      "6": "## 1. 生活化类比：教小孩“猜下一个字”\n\n想象你教一个完全不会说话的小孩学语言。你手里有一本故事书，你指着一个个字读给他听。训练的过程就像这样：\n\n- 你每次翻开书，让他**看到前面几个字**（比如“小明在操场上”），然后问他：“你觉得下一个字可能是什么？”\n- 小孩凭感觉猜了一个（可能是“打”）。\n- 你翻开答案一看，其实是“跑”。于是你告诉他：“你猜错了，应该是‘跑’。”\n- 小孩听到这个，就**稍微调整一下自己的大脑中的猜测规则**，下次看到“小明在操场上”时，会更倾向于猜“跑”而不是“打”。\n\n你把这个过程，对书里所有位置、所有句子都重复几千遍、几万遍。小孩的猜测能力就越来越好，这就是**预训练**。\n\n在这个任务里：\n- **小孩**就是我们搭建的微型 GPT 模型。\n- **故事书**就是我们的预训练文本（比如 the-verdict.txt）。\n- **“看前面几个字”**就是给模型一个 `context_length=64` 的 token ID 序列（输入 X）。\n- **“猜下一个字”**就是模型输出的 logits（对词汇表中每个词的打分），我们希望它最高得分正好对应真实的下一个字（目标 y）。\n- **“你告诉他错了”**就是计算**损失（loss）**，衡量猜得有多离谱。\n- **“稍微调整猜测规则”**就是**反向传播 + 优化器更新参数**，让模型下次猜得更准。\n\n这个过程不断循环，直到模型猜下一个字的错误率（困惑度）降到一个比较低的水平，就相当于小孩“学会”了这本书的语言风格。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词描述）\n\n我们需要在 `scripts/pretrain.py` 里写一个完整的“训练循环”，它做这几件很直白的事：\n\n1. **加载处理好的数据**：把前面用滑动窗口切出来的 X（输入序列）和 y（目标序列）读进来，然后打包成一小批一小批（batch）喂给模型。\n2. **创建模型和“教练”（优化器）**：根据配置实例化我们的 GPTModel；再找一个“教练”（AdamW 优化器），它负责告诉模型该往哪个方向、走多大步调整它的内部参数。\n3. **反复训练**：循环多次（epoch），每次把数据全部过一遍：\n   - **前向传播**：模型看 X，产生预测（logits）。\n   - **算损失**：比较预测和真实 y，用**交叉熵损失**算出误差大小。\n   - **反向传播**：自动计算损失对每个参数的梯度（即每个参数对造成误差负多大责任）。\n   - **更新参数**：优化器用梯度去调参数，让损失变小。\n4. **定期汇报和保存**：每隔几十步打印当前的损失和困惑度，方便我们知道学得怎么样了；并且把模型参数保存到 `checkpoints/pretrained.pt`，这样即使中断也能接着练，练完了还能拿来用。\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 生活化类比                     | 专业术语 / 操作                                      |\n| ------------------------------ | ---------------------------------------------------- |\n| 故事书一个字一个字的序列       | 预处理好的 token ID 序列（`token_ids.pt`）           |\n| 每次给小孩看的“前面几个字”     | 输入样本 X（shape: `[batch_size, context_length]`）  |\n| 真实的下一个字                 | 目标样本 y（shape: `[batch_size, context_length]`）  |\n| 小孩的猜测倾向                 | 模型输出 logits（`[batch, context_length, vocab_size]`） |\n| 判断猜得多离谱                 | 交叉熵损失（Cross-Entropy Loss）                     |\n| 告诉小孩猜错了、哪里要改       | 反向传播（backward）计算梯度                          |\n| 小孩根据错误调整猜测规则       | 优化器（AdamW）用梯度更新模型参数                     |\n| 反复练习整本书很多遍           | 训练循环：多个 epoch，每个 epoch 把全部样本过一遍      |\n| 每次只拿一小部分句子练习       | 小批量训练：DataLoader 每次提供一个 batch              |\n| 每练一阵给小孩测个正确率       | 打印损失值 + 困惑度（perplexity = exp(loss)）         |\n| 练习的“抄写本”可以随时存档     | 保存检查点 `checkpoints/pretrained.pt`               |\n| 练习的步伐大小                 | 学习率（learning rate）                              |\n| 教练指导调整的力度和方向       | 优化器的参数更新规则（AdamW 算法）                    |\n\n---\n\n## 4. 一个极小的数字例子，逐步看训练过程\n\n假设我们的词汇表只有 4 个词：`[\"a\", \"b\", \"c\", \"d\"]`，对应 ID 分别是 `0,1,2,3`。  \n我们有一个非常短的序列：`[\"a\",\"b\",\"c\",\"d\",\"a\"]` → ID：`[0,1,2,3,0]`。\n\n设定 `context_length=2`，`batch_size=2`（实际中 batch 会更大，这里为演示）。\n\n### 4.1 滑动窗口切出的样本\n\n按步长 1 切：\n- 输入 `[0,1]` → 目标 `[1,2]`\n- 输入 `[1,2]` → 目标 `[2,3]`\n- 输入 `[2,3]` → 目标 `[3,0]`\n\n我们把这些样本打包成两个 batch（为了演示，batch1 取前两个，batch2 取最后一个。但实际以随机打乱为准）：\n\n**Batch 1：**\n```\nX = [[0,1],   (对应\"a b\"，期望下一个是\"c\"? 注意：目标是整个序列右移一位，所以每个位置对应输出)\n     [1,2]]  (\"b c\")\ny = [[1,2],\n     [2,3]]\n```\n注意：X 的第一个样本 `[0,1]`，模型会输出两个位置的预测（位置 0 预测位置 1 的词，位置 1 预测位置 2 的词），所以 y 是 `[1,2]`。\n\n**Batch 2：**\n```\nX = [[2,3]]  (只一个样本为了简单)\ny = [[3,0]]\n```\n\n### 4.2 模型初始预测（假设参数随机）\n\n模型对 Batch 1 的 X 输出 logits，形状是 `(2, 2, 4)` （2 个样本，每个样本 2 个时间步，每个时间步对 4 个词的打分）。假设输出（随便编的分数）：\n\n```\n样本 1：\n位置 0 (输入 token 0)：logits = [0.1, 0.9, 0.2, 0.1]\n位置 1 (输入 token 1)：logits = [0.3, 0.1, 0.8, 0.2]\n\n样本 2：\n位置 0 (输入 token 1)：logits = [0.2, 0.5, 0.1, 0.7]\n位置 1 (输入 token 2)：logits = [0.1, 0.1, 0.1, 1.2]\n```\n\n### 4.3 计算交叉熵损失\n\n交叉熵损失衡量：模型觉得正确答案的那个词，它的概率有多高。概率越高，损失越小。  \n我们需要先把 logits 转成概率（softmax 你已经熟悉了），然后看真实 y 对应那个词的概率，取负对数。\n\n对于样本 1，位置 0，真实 y=1：该位置的 logits `[0.1,0.9,0.2,0.1]`，softmax 后大概 `[0.19, 0.42, 0.21, 0.19]`（仅是示意）。真实类 1 的概率是 0.42，损失 `-log(0.42) ≈ 0.87`。  \n位置 1，真实 y=2：logits `[0.3,0.1,0.8,0.2]`，softmax 后大概 `[0.22, 0.18, 0.45, 0.15]`，真实类 2 的概率 0.45，损失 `-log(0.45) ≈ 0.80`。\n\n两个位置平均损失 ≈ (0.87+0.80)/2 = 0.835。  \n对所有样本所有位置求平均，就得到整个 batch 的损失。\n\nPyTorch 的 `cross_entropy` 会自动完成 softmax、取对数、取负对数，并且要求 logits 的形状是 `(N, C)`，其中 N 是总预测次数（batch × seq_len），C 是类别数（vocab_size）。所以我们会把 logits 拉平，把 y 也拉平，然后计算。\n\n### 4.4 反向传播与参数更新\n\n算完损失，调用 `loss.backward()` 自动求梯度。然后优化器 `optimizer.step()` 会根据梯度把参数往使损失更小的方向挪一小步（学习率控制步长大小）。\n\n如果不训练，模型几乎随机猜，困惑度（`exp(loss)`）会接近词汇表大小。训练后，损失下降，困惑度下降，表示模型猜得越来越准。\n\n---\n\n## 5. 可运行的完整代码（中文注释逐行解释）\n\n下面给出 `scripts/pretrain.py` 的完整代码，并假设我们已经从 `scripts/preprocess.py` 获得了 `X` 和 `y` 张量，保存在 `data/processed/train_data.pt` 中。也假设 `model/config.py` 和 `model/gpt.py` 已按之前步骤实现好。\n\n```python\n# scripts/pretrain.py\nimport torch\nimport torch.nn as nn\nfrom torch.utils.data import DataLoader, TensorDataset\nimport os\nimport sys\n\n# 把项目根目录加入路径，方便导入 model 模块\nsys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))\nfrom model.gpt import GPTModel\nfrom model.config import GPT_CONFIG\n\n# 1. 加载预处理好的训练数据（输入和目标）\ndata = torch.load('data/processed/train_data.pt')  # 一个包含 X 和 y 的字典\nX = data['X']  # shape: (num_samples, context_length)\ny = data['y']  # shape: (num_samples, context_length)\n\nprint(f\"Loaded training data: {X.shape[0]} samples, context length = {X.shape[1]}\")\n\n# 2. 创建数据集和数据加载器（分批喂数据）\nbatch_size = 8  # 微型，可根据内存调整\ndataset = TensorDataset(X, y)\ndataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True, drop_last=True)\n\n# 3. 初始化模型\n# 从 config 中获取词汇表大小（需要和预处理一致）\nvocab_size = GPT_CONFIG['vocab_size']\nmodel = GPTModel(vocab_size, GPT_CONFIG['context_length'],\n                 GPT_CONFIG['emb_dim'], GPT_CONFIG['n_layers'],\n                 GPT_CONFIG['n_heads'], GPT_CONFIG['drop_rate'])\n\n# 4. 创建优化器（AdamW 是目前训练 GPT 的标准做法）\n# 学习率要很小，因为模型小、数据少\nlearning_rate = 5e-4\noptimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)\n\n# 5. 损失函数：交叉熵损失\n# 我们手动在训练循环里用 cross_entropy 函数，而不是直接实例化 loss_fn，\n# 因为需要先 flatten 输出和目标。\ncriterion = nn.CrossEntropyLoss()\n\n# 6. 训练设置\nnum_epochs = 10        # 为了快速看到效果，可以先用小 epoch\ngrad_clip = 1.0        # 梯度裁剪，防止梯度爆炸\nsave_every = 200       # 每隔多少步保存一次检查点\ncheckpoint_dir = 'checkpoints'\nos.makedirs(checkpoint_dir, exist_ok=True)\n\ndevice = torch.device('cuda' if torch.cuda.is_available() else 'cpu')\nmodel.to(device)\nprint(f\"Using device: {device}\")\n\n# 7. 训练循环\nglobal_step = 0  # 记录总步数，用于保存和日志\nmodel.train()    # 设置为训练模式（dropout 等会生效，这里 drop_rate=0 所以无影响）\n\nfor epoch in range(num_epochs):\n    epoch_loss = 0.0\n    for batch_idx, (inputs, targets) in enumerate(dataloader):\n        # 将数据移到 GPU（如果有）\n        inputs = inputs.to(device)      # shape: (batch, context_length)\n        targets = targets.to(device)    # shape: (batch, context_length)\n\n        # ---- 前向传播 ----\n        # 模型输出 logits，形状 (batch, context_length, vocab_size)\n        logits = model(inputs)\n\n        # ---- 计算损失 ----\n        # 把 logits 和 targets 拉平，变成 (batch*context_length, vocab_size) 和 (batch*context_length)\n        # 这是因为 CrossEntropyLoss 要求输入是 (N, C)，目标是一维的，值是类别索引。\n        loss = criterion(logits.view(-1, logits.size(-1)), targets.view(-1))\n\n        # ---- 反向传播 ----\n        optimizer.zero_grad()  # 清空旧的梯度\n        loss.backward()        # 计算新梯度\n\n        # 梯度裁剪：把梯度的模长限制在 grad_clip 以内，防止突然的梯度爆炸\n        torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)\n\n        # ---- 更新参数 ----\n        optimizer.step()\n\n        # 累积损失用于显示\n        epoch_loss += loss.item()\n        global_step += 1\n\n        # 每 N 步打印并保存\n        if global_step % save_every == 0:\n            avg_loss = epoch_loss / (batch_idx + 1)\n            perplexity = torch.exp(torch.tensor(avg_loss))  # 困惑度 = e^(交叉熵损失)\n            print(f\"Epoch {epoch+1}/{num_epochs}, Step {global_step:05d}: \"\n                  f\"Loss = {avg_loss:.4f}, Perplexity = {perplexity:.2f}\")\n\n            # 保存检查点\n            checkpoint_path = os.path.join(checkpoint_dir, f\"pretrained_step{global_step}.pt\")\n            torch.save({\n                'step': global_step,\n                'model_state_dict': model.state_dict(),\n                'optimizer_state_dict': optimizer.state_dict(),\n                'loss': avg_loss,\n                'config': GPT_CONFIG\n            }, checkpoint_path)\n            print(f\"Checkpoint saved to {checkpoint_path}\")\n\n    # 每个 epoch 结束后的平均损失\n    avg_epoch_loss = epoch_loss / len(dataloader)\n    print(f\"--- End of epoch {epoch+1} | Average Loss: {avg_epoch_loss:.4f} ---\")\n\n# 最终模型保存\nfinal_path = os.path.join(checkpoint_dir, 'pretrained_final.pt')\ntorch.save({\n    'model_state_dict': model.state_dict(),\n    'config': GPT_CONFIG\n}, final_path)\nprint(f\"Training finished. Final model saved to {final_path}\")\n```\n\n### 代码中需要特别解释的几个点\n\n1. **`loss = criterion(logits.view(-1, logits.size(-1)), targets.view(-1))`**\n   - `logits` 形状是 `(batch_size, context_length, vocab_size)`。例如一批有 8 个样本，每个样本长 64，词表大小 500，那么 logits 是 `(8, 64, 500)`。\n   - 我们想要对**每个时间步**分别计算损失。所以把前两维合并，变成 `(8*64, 500)`，这样就相当于 512 个“单词预测任务”。\n   - `targets` 形状是 `(8, 64)`，把它也拉平成一维的 `(512)`，每个元素是正确单词的 ID。\n   - `CrossEntropyLoss` 逐行计算：对每一行 logits（即一个预测），取 softmax 转概率，然后找出目标 ID 对应的概率，取负对数。最后求所有 512 个任务的平均。\n\n2. **困惑度（perplexity）**  \n   困惑度可以直观理解为：模型在每个位置猜词时，平均要猜多少次才能猜中。如果模型把所有词概率看做相等（均匀分布），困惑度约等于词汇表大小；如果模型完全确定正确词（概率为 1），困惑度为 1。计算公式：`perplexity = exp(交叉熵损失)`。所以我们直接从 `avg_loss` 计算。\n\n3. **梯度裁剪**  \n   训练深层模型时，偶尔会遇到参数梯度变得极大（数值爆炸），导致更新过猛，模型崩掉。我们用 `clip_grad_norm_` 强制把梯度的“总长度”限制在 1.0 以内，这样训练更稳定。\n\n4. **检查点保存内容**  \n   除了模型参数，我们还把优化器的状态（比如 Adam 的动量）和当前步数保存了，这样如果中断训练，可以完整恢复训练状态，而不仅仅是从头再来。\n\n5. **学习率**  \n   `5e-4` 是一个比较小的值。模型小、数据少时，学习率太大容易震荡不收敛，太小则训练太慢。可以根据实际损失曲线调整。\n\n---\n\n## 运行与预期效果\n\n在终端执行：\n```bash\ncd tiny_llm_pipeline\npython scripts/pretrain.py\n```\n\n如果一切正常，你会看到类似这样的输出（数字仅为示意）：\n```\nLoaded training data: 4500 samples, context length = 64\nUsing device: cpu\nEpoch 1/10, Step 00200: Loss = 5.8321, Perplexity = 340.84\nCheckpoint saved to checkpoints/pretrained_step200.pt\n--- End of epoch 1 | Average Loss: 5.2102 ---\nEpoch 2/10, Step 00400: Loss = 4.1234, Perplexity = 61.75\n...\n```\n\n随着训练进行，损失不断下降，困惑度不断降低，说明模型正在逐步学会文本中的规律。这就是一个完整的预训练过程。",
-      "7": "我们先把这张图铺开——现在你手里有一台刚学会“接话”的机器：给它一段开头，它能顺着往下编故事。但你想让它变成“听话的助手”，比如你说“翻译成英文”，它就真的去翻译，而不是接着你的话往下编小说。这一步，就是给这台机器装上“听懂指令并按指令干活”的能力。\n\n---\n\n## 1. 生活化类比：从“接话茬”到“看任务单”\n\n想象你训练一个小孩学习语言：\n\n- 你把他丢进图书馆，他天天看故事书，慢慢地就学会“从前有座山……”后面接“山上有座庙”。这叫**预训练**。他已经会模仿人类的文字，但只会顺着前文往下编，你问他“这首诗的作者是谁？”，他可能回答“是谁在敲打我窗”，完全不听问题。\n- 现在你要让他学会执行任务。于是你拿出一本“任务卡片”：\n  ```\n  指令：把这句话翻译成英文。\n  输入：今天天气真好。\n  输出：The weather is really nice today.\n  ```\n  你让他念一遍这张卡片，重点是**只要求他学会卡片上“输出”这部分该怎么写**。至于“指令”和“输入”，那是给你看的，不是要他去背的。训练时，你会告诉他：“在你读完全部卡片内容后，你只要努力猜对最后那部分（输出），其它部分猜错也没关系，我不扣你分。”这样一来，他就慢慢明白：前面是下达命令，后面是按命令办事。\n\n这就是**指令微调**。它用“指令-回答”式的对话数据，教会模型在看到指令后生成对应的答案，并且通过一个“损失掩码（loss mask）”把那些不需要生成的部分（指令、输入）排除在训练目标之外，让模型只关注学习如何产生正确答案。\n\n---\n\n## 2. 最少专业词说明：这一步到底要做什么\n\n你现在要完成三件事：\n\n1. **准备一份小型的指令数据集**，常见格式是 Alpaca 格式的 JSON。每个样本有 `instruction`、`input` 和 `output` 三个字段，例如：\n   ```json\n   {\n     \"instruction\": \"把下面的句子翻译成英文\",\n     \"input\": \"今天天气真好\",\n     \"output\": \"The weather is really nice today.\"\n   }\n   ```\n2. **在 `scripts/finetune.py` 里写一个数据加载类**（叫 `InstructionDataset`），它会：\n   - 用你预训练时**完全相同的分词方式**（同一个 `token_to_id` 映射）将 `instruction`、`input`、`output` 拼接起来转成 token ID；\n   - 把它截断或填充到与预训练相同的 `context_length`（即 64）；\n   - 生成两个关键张量：\n     - **输入 token ID 序列**（这是喂给模型的）；\n     - **目标标签序列**（即你想让模型预测的 token ID），其中**只有 `output` 那部分的标签是真实 token，其他的地方都被填充成“忽略值”（如 -100）**。这就叫“带 loss mask 的标签”。训练时，PyTorch 的交叉熵损失函数会自动跳过标签为 -100 的位置，不计损失。\n3. **为什么用 loss mask？** 因为指令微调的目的不是让模型学会背指令，而是学会**根据指令和输入，生成正确的输出**。如果我们像预训练那样对所有位置都计算损失，模型会浪费力气去猜测“把下面的句子翻译成英文”这种固定句式，而忽略真正要生成的答案。所以我们人为地盖上一个“掩码”，告诉损失函数：不要管指令和输入这些位置的预测对不对，只盯着输出部分来惩罚。\n\n---\n\n## 3. 类比与专业术语对应\n\n| 生活类比 | 专业术语 |\n|----------|----------|\n| 任务卡片的一张卡片 | 一个样本，包含 `instruction`, `input`, `output` |\n| 让孩子只看卡片上的输出部分去学写字 | **损失掩码**：loss mask，把不需要计算损失的标签设为 -100 |\n| 念卡片前先认字（用同样的字帖） | 使用**同样的分词器和词汇表**，即预训练时得到的 `token_to_id` |\n| 卡片必须裁成同样大小才能放进训练机 | 所有序列统一填/裁到 `context_length`（64） |\n| 只在孩子的答案部分画红圈扣分 | 损失函数只计算 output 部分的交叉熵，忽略其他位置 |\n\n---\n\n## 4. 小数字例子，一步步算出结果\n\n假设我们的词汇表极小，只有下面几个 token，ID 如下（这只是示例，实际用你自己的）：\n\n```\n{\n  \"指令\": 0,\n  \"翻译\": 1,\n  \"英文\": 2,\n  \"今天\": 3,\n  \"天气\": 4,\n  \"真好\": 5,\n  \"The\": 6,\n  \"weather\": 7,\n  \"is\": 8,\n  \"really\": 9,\n  \"nice\": 10,\n  \".\": 11,\n  \"<pad>\": 12   # 假设 padding token ID=12\n}\n```\n\n并且 `context_length=10`（为了方便展示，实际是64）。\n\n现有一个样本：\n- `instruction`: \"指令翻译英文\"\n- `input`: \"今天天气真好\"\n- `output`: \"The weather is really nice.\"\n\n**第一步：拼接文本，并在各部分之间加上分隔标记（常用AI助手结构）**  \n为了模拟聊天格式，我们通常会添加特殊记号，但这里为了简化，我们用空格分开：\n\n`\"指令翻译英文 今天天气真好 The weather is really nice.\"`\n\n**第二步：分词并映射ID**（假设空格分隔，且每个词都是一个 token）：\n- \"指令\" → 0\n- \"翻译\" → 1\n- \"英文\" → 2\n- \"今天\" → 3\n- \"天气\" → 4\n- \"真好\" → 5\n- \"The\" → 6\n- \"weather\" → 7\n- \"is\" → 8\n- \"really\" → 9\n- \"nice\" → 10\n- \".\" → 11\n\n得到 token ID 序列：`[0,1,2,3,4,5,6,7,8,9,10,11]` （长度12，大于10，需要截断）\n\n**第三步：截断到 `context_length=10`**  \n假设我们只想保留最后10个 token（具体截断策略可根据需要保留 output）：\n`[2,3,4,5,6,7,8,9,10,11]`  即 \"英文 今天 天气 真好 The weather is really nice .\"\n\n**第四步：构造“带 loss mask 的标签”**  \n我们关心的是 output 部分（`\"The weather is really nice.\"`），其位于 token 序列的后半段。具体位置是：原本 output 从 index=5 开始（序列 `[0,1,2,3,4,  5,6,7,8,9,10,11]` 中 `[5...]` 对应 output）。截断后，output 所在的 index 变成了 `4` 开始（序列 `[2,3,4,5,6,7,8,9,10,11]`，其中 output tokens 6-11 是 `[6,7,8,9,10,11]`）。  \n于是我们创建一个标签序列，长度10，非 output 部分全部填 -100，output 部分填真实 token ID：\n\n输入序列： `[2, 3, 4, 5, 6, 7, 8, 9, 10, 11]`\n标签序列： `[-100, -100, -100, -100, 6, 7, 8, 9, 10, 11]`\n\n> 注意：标签序列在预训练中就是输入序列向右shift一位，但这里我们直接用 output token ID 塞进对应位置，其余都是 -100。这也是一种常见的做法——只要求模型在 output 区域预测下一个 token。更严谨做法是，在 input 序列的最后一个有效 token 之后预测 output 的第一个 token，等等，为了简化演示，我们用刚才的方式。\n\n**第五步：训练时发生了什么？**  \n模型读入输入序列 `[2,3,4,5,6,7,8,9,10,11]`，输出预测的 token 分布（每步预测下一个 token）。然后用标签序列和预测结果计算交叉熵损失。损失函数会自动跳过 -100 的位置，因此只有预测 `6,7,8,9,10,11` 这些位置的 token 时才会产生损失，驱使模型学会“看到指令和输入后，接着输出 The weather is really nice.”。\n\n---\n\n## 5. 可运行的代码（`scripts/finetune.py` 的核心部分）\n\n下面代码假设你已经有了预训练时的 `vocab`（token_to_id字典）和 `context_length=64`。我们在 `finetune.py` 中定义一个 `InstructionDataset` 类，并演示如何处理一个 Alpaca JSON 文件。\n\n```python\nimport json\nimport torch\nfrom torch.utils.data import Dataset\n\nclass InstructionDataset(Dataset):\n    def __init__(self, json_path, token_to_id, context_length=64, pad_token=\"<pad>\"):\n        \"\"\"\n        json_path: Alpaca 格式 JSON 文件路径，每个元素有 \"instruction\", \"input\", \"output\"\n        token_to_id: 预训练时的词到ID映射字典\n        context_length: 截断/填充长度，与预训练一致\n        pad_token: 用于填充的 token，必须存在于词表中\n        \"\"\"\n        self.context_length = context_length\n        self.token_to_id = token_to_id\n        self.pad_id = token_to_id[pad_token]  # 假设词表里有 <pad>\n\n        # 读取 JSON 数据\n        with open(json_path, 'r', encoding='utf-8') as f:\n            self.data = json.load(f)  # 列表形式\n\n        # 预先处理所有样本\n        self.samples = []\n        for item in self.data:\n            instruction = item['instruction']\n            input_text = item.get('input', '')  # 有时候 input 可能为空\n            output = item['output']\n\n            # 1. 拼接文本，这里用两个换行分隔，可以自行调整格式\n            full_text = f\"{instruction}\\n{input_text}\\n{output}\"\n            # 2. 分词并转为ID（复用之前的分词逻辑，简单用空格切分，实际要用你的 tokenization 函数）\n            token_ids = self._tokenize(full_text)\n\n            # 3. 记录 output 部分的起始位置，以便生成 loss mask\n            # 分别分词 instruction+input 和 output\n            context_text = f\"{instruction}\\n{input_text}\\n\"\n            context_ids = self._tokenize(context_text)\n            # output 开始的 token 位置（在完整序列中的索引）\n            self.output_start_idx = len(context_ids)  # 也就是 output 的第一个 token 的索引\n\n            # 4. 截断或填充到固定长度\n            token_ids = token_ids[:context_length]  # 先截断\n            # 如果长度不足，后面补 pad_id\n            if len(token_ids) < context_length:\n                token_ids += [self.pad_id] * (context_length - len(token_ids))\n            # token_ids 现在是长度为 context_length 的列表\n\n            # 5. 构造标签序列和 attention mask（如果想要忽略 pad 的部分，也可以加 mask，但这里仅演示 loss mask）\n            labels = [-100] * context_length  # 初始全部忽略\n            # 确定 output 部分在截断后的位置范围\n            # 注意：截断后 output 的开始位置可能减少\n            # 我们的截断是保留前 context_length 个 token，所以 output_start_idx 如果大于 context_length，则 output 完全被截掉了\n            if self.output_start_idx < context_length:\n                # output 在截断范围内，把对应位置的标签设为真实 token ID\n                for i in range(self.output_start_idx, len(token_ids)):\n                    if token_ids[i] != self.pad_id:  # 忽略填充部分\n                        labels[i] = token_ids[i]\n\n            # 保存输入和标签\n            self.samples.append({\n                'input_ids': torch.tensor(token_ids, dtype=torch.long),\n                'labels': torch.tensor(labels, dtype=torch.long)\n            })\n\n    def _tokenize(self, text):\n        \"\"\"使用与预训练完全相同的分词方法，这里简单用空格切分作为示例\"\"\"\n        # 注意：实际必须复用 scripts/preprocess.py 中的分词函数，保证一致性\n        import re\n        # 示例：使用正则切词，并去除空字符串\n        tokens = re.split(r'([,.:;?_!\"()\\'\\-])', text)\n        tokens = [item.strip() for item in tokens if item.strip()]\n        # 转为ID，未知词可设为特殊 id（比如 0），这里省略处理\n        return [self.token_to_id.get(token, 0) for token in tokens]  # 未知词用0\n\n    def __len__(self):\n        return len(self.samples)\n\n    def __getitem__(self, idx):\n        return self.samples[idx]\n\n# 使用示例（需要先准备好 token_to_id 和 JSON 文件）\n# 假设 token_to_id 来自 preprocess 步骤保存的 vocab\nif __name__ == \"__main__\":\n    # 加载词表（假设已保存为 json）\n    with open('data/processed/vocab.json', 'r') as f:\n        token_to_id = json.load(f)\n    # 确保有 <pad> token，没有则手动添加\n    if '<pad>' not in token_to_id:\n        token_to_id['<pad>'] = len(token_to_id)\n\n    dataset = InstructionDataset('data/raw/alpaca_data.json', token_to_id, context_length=64)\n    print(\"样本数:\", len(dataset))\n    print(\"第一个样本的 input_ids:\", dataset[0]['input_ids'])\n    print(\"第一个样本的 labels:\", dataset[0]['labels'])\n```\n\n**关键点解释：**\n- `labels` 中使用 `-100` 是 PyTorch `CrossEntropyLoss` 默认的忽略索引（`ignore_index=-100`），损失函数会跳过这些位置不计算。\n- `_tokenize` 函数必须与预训练时的分词方式**完全相同**，这样才能将文本映射到同一个 ID 空间。\n- 拼接文本的格式（例如 `f\"{instruction}\\n{input_text}\\n{output}\"`）会影响模型对语义边界的理解，通常我们会用更规范的结构，比如添加 \"### Instruction:\" 等前缀，这里简化了。\n- 截断时我们是保留前面部分，这可能导致后面的 output 被截掉。更好的做法是尽量保留 output，可以从尾部开始截断或智能截断，但作为微型的演示，保留前面也可行，实际训练时数据量足够且 context_length 较大，问题不大。\n\n现在，你就在 “端到端整合” 的路上又向前走了一大步——有了能听懂指令的数据，下一步就可以把这个数据集喂给预训练好的模型进行微调了。",
-      "8": "好的，我们一步步来。就像老师带你做一个对照小实验，看看“预习”到底有多重要。\n\n---\n\n## 1. 用生活化的类比理解\n\n想象你要训练一个人去“听指令做事”。  \n- **预训练**：先让这个人读大量小说、文章，学会了语言、常识，甚至一些推理能力。  \n- **微调**：再给他看一些“指令 + 正确回应”的例子，让他学会“听人话，办人事”。  \n\n我们现在要做的事情是：**完全不让他读任何小说，直接给他看指令和回应，逼着他现场学**。这就像是找一个刚出生、什么都不懂的婴儿，直接对他说：“把桌子擦干净”，然后期望他理解什么是桌子、什么是擦、怎么伸手……\n\n这个实验就是为了证明：**没有预训练，模型连最基础的语言都理解不了，微调效果一定很差**。\n\n---\n\n## 2. 这一步到底要做什么（白话版）\n\n你已经有了：\n- 一个**指令微调数据集**（`InstructionDataset`，里面有 `instruction`、`input`、`output`）。\n- 一个**GPT 模型的定义**（`GPTModel`，在 `model/gpt.py` 里）。\n\n现在，我们在 `scripts/finetune.py` 里新增一个分支，叫 **配置 1 → 随机初始化微调实验**。   \n具体就是：\n\n1. **不加载任何预训练好的模型参数**，直接创建一个全新的 `GPTModel`（里面的权重都是随机数）。  \n2. 用这个“白纸”模型，只在指令数据集上训练几个 epoch（比如 5 个来回）。  \n3. 训练过程中，每隔一定步数记录一下**损失值（loss）**，然后画出曲线，或者用 TensorBoard 记录下来。  \n4. 最终保存这个微调后的模型（虽然它会很笨）。\n\n这个实验的结果，会和我们后面的“预训练 + 微调”实验做对比，让你直观看到**预训练阶段的重要性**。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活化词汇 | 专业术语 | 这里的意思 |\n|------------|----------|------------|\n| 没上过学的婴儿 | **随机初始化模型** | 模型的所有参数都是随机生成的数字，不包含任何语言知识。 |\n| 照着指令练习 | **微调 / fine-tuning** | 用指令–回应数据集训练模型，让它学会根据指令生成回应。 |\n| 只做指令练习，不读书 | **随机初始化直接微调** | 跳过了在海量文本上的预训练，直接进入指令任务学习。 |\n| 练习的“成绩单” | **损失曲线** | 每个训练步骤的 loss 值连成的线，可以看到模型是不是在进步。 |\n| 记录成绩的仪表盘 | **TensorBoard / wandb** | 两个工具，可以把训练日志可视化，生成动态图表。 |\n\n你已经熟悉的 `GPTModel`、`TransformerBlock`、`MultiHeadAttention` 等组件，这里不再从头解释。只需知道：**随机初始化就是让这些组件里面的矩阵（Q/K/V 等）一开始全是随机数**。\n\n---\n\n## 4. 一个小数字例子，从头到尾算一次\n\n为了让零基础的你也能把握过程，我们假设一个极小的世界：\n\n- 词汇表大小 `vocab_size = 5`，词汇：`[\"<pad>\", \"你\", \"好\", \"世\", \"界\"]`  \n- 上下文长度 `context_length = 3`\n- 嵌入维度 `emb_dim = 4`\n- 头数 `n_heads = 2`，层数 `n_layers = 1`  \n- 只有 **1 条** 指令数据：  \n  instruction: `\"你 好\"` （token ids: `[1, 2]`）  \n  output: `\"世 界\"` （token ids: `[3, 4]`）  \n  组合成完整序列（带分隔符等，简化）：输入 `[1,2,3]`，目标输出 `[2,3,4]` （下一个 token 预测）。  \n  但是指令微调时我们会**掩码掉 instruction 部分**，只计算 output 部分的 loss（你已经学过 loss mask）。\n\n**训练前的随机状态**（模拟）：  \n模型内部的 Q/K/V 矩阵里填的都是一些随机小数，比如 `0.12, -0.45, 0.78...`。  \n它计算后给出的预测概率，很可能就是 `[0.2, 0.2, 0.2, 0.2, 0.2]` 这种“猜”一样的结果。\n\n**训练第一步**：  \n输入 `[1,2,3]`，模型输出一个 `(1, 3, 5)` 的 logits 张量（1 个样本，3 个位置，每个位置对 5 个词的预测分数）。  \n只对最后两个位置（对应 output tokens `3,4`）计算交叉熵损失。  \n假如预测 `3` 的概率是 `0.19`，预测 `4` 的概率是 `0.17`，损失大概会在 `2.0` 左右（很高的 loss，表示完全混乱）。  \n\n**训练 5 个 epoch 后**（假设学习率合适）：  \n模型会在这两条数据上“硬背”，损失可能降到 `0.5` 以下。但它并没有学会“你”和“好”这样的语言关联，只是死记了这条指令对应的输出串。因此泛化能力极差。\n\n这个例子说明：**随机初始化后直接微调，模型连基本语言关系都不懂，只能在极其有限的数据上过拟合，实际效果很差**。\n\n---\n\n## 5. 可运行的代码（带详细中文注释）\n\n我们直接在 `scripts/finetune.py` 里面添加“配置 1” 的分支。下面给出一个完整、可运行的示例，你可以替换原有的 `finetune.py` 内容（或新增函数）。\n\n```python\nimport torch\nimport torch.nn as nn\nfrom torch.utils.data import Dataset, DataLoader\nimport json\nimport os\nfrom torch.utils.tensorboard import SummaryWriter  # 用于记录训练曲线\n# 如果没装 tensorboard，先 pip install tensorboard，或者把下面换成 print 记录\n\n# 导入我们之前写好的模型配置和 GPT 模型\nfrom model.config import GPT_CONFIG  # 注意：这里的 vocab_size 由数据决定，需要动态更新\nfrom model.gpt import GPTModel\n\n# ------------------------------\n# 1. 准备指令数据集（你已经在步骤8写好了，这里直接搬过来）\n# ------------------------------\nclass InstructionDataset(Dataset):\n    \"\"\"读取 Alpaca 格式的 JSON 文件，生成训练样本（带 loss mask）\"\"\"\n    def __init__(self, data_path, token_to_id, max_length=64):\n        self.data = []\n        with open(data_path, 'r', encoding='utf-8') as f:\n            raw = json.load(f)  # 假设是一个列表，每个元素是 {\"instruction\":..., \"input\":..., \"output\":...}\n        \n        for item in raw:\n            # 组合成完整文本，用特殊标记分隔（这里简单用空格连接）\n            text = item['instruction'] + ' ' + item.get('input', '') + ' ' + item['output']\n            # 分词并转 ID（用你之前的分词逻辑，这里假设有一个简单的 tokenizer 函数）\n            token_ids = self.tokenize(text, token_to_id)\n            # 截断或填充到 max_length\n            if len(token_ids) > max_length:\n                token_ids = token_ids[:max_length]\n            else:\n                token_ids = token_ids + [0] * (max_length - len(token_ids))  # 假设 0 是 <pad>\n            \n            # 构造 loss mask：只对 output 部分计算损失\n            # 简单做法：将 output 之前的 token 位置设成 -100，这样交叉熵会忽略\n            # 我们用一个简单策略：找到 output 的起始位置（用分割标记长度估算）\n            # 实际中可以用预定义的格式，这里简化：instruction+input 部分 mask 掉\n            # 我们硬编码：前 instruction 长度部分 mask 掉\n            len_inst = len(self.tokenize(item['instruction'], token_to_id))\n            len_inp = len(self.tokenize(item.get('input', ''), token_to_id)) if item.get('input', '') else 0\n            mask_start = len_inst + len_inp\n            labels = token_ids.copy()\n            for i in range(min(mask_start, max_length)):\n                labels[i] = -100  # PyTorch 默认忽略 -100 的损失\n            # 对于填充部分也 mask 掉\n            for i in range(len(token_ids), max_length):\n                labels[i] = -100\n            \n            self.data.append({\n                'input_ids': torch.tensor(token_ids),\n                'labels': torch.tensor(labels)\n            })\n    \n    def tokenize(self, text, token_to_id):\n        # 一个极简的分词：按字符分（实际使用更复杂的分词器，但这也行）\n        return [token_to_id.get(ch, 0) for ch in text]  # 未知字符用 0 代替\n    \n    def __len__(self):\n        return len(self.data)\n    \n    def __getitem__(self, idx):\n        return self.data[idx]\n\n# ------------------------------\n# 2. 构建 token_to_id 映射（从预处理好的 token_ids.pt 加载词汇表）\n# ------------------------------\ndef build_token_mappings():\n    # 这里我们从保存的 token_ids 重建一个简单词汇表，或者直接加载步骤3保存的 vocab 文件\n    # 假设你在 preprocess.py 最后保存了 vocab 的 .json\n    with open('data/processed/vocab.json', 'r', encoding='utf-8') as f:\n        token_to_id = json.load(f)\n    id_to_token = {v:k for k,v in token_to_id.items()}\n    vocab_size = len(token_to_id)\n    return token_to_id, id_to_token, vocab_size\n\n# ------------------------------\n# 3. 随机初始化微调实验（配置1）\n# ------------------------------\ndef run_random_init_finetune():\n    # 加载 token 映射和词汇表大小\n    token_to_id, _, vocab_size = build_token_mappings()\n    \n    # 更新配置\n    config = GPT_CONFIG.copy()\n    config['vocab_size'] = vocab_size\n    config['context_length'] = 64   # 与预处理一致\n    \n    # 创建全新的、随机初始化的模型（不加载任何检查点）\n    model = GPTModel(config)\n    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')\n    model.to(device)\n    \n    # 准备指令数据集\n    dataset = InstructionDataset('data/raw/alpaca_data.json', token_to_id, max_length=config['context_length'])\n    train_loader = DataLoader(dataset, batch_size=4, shuffle=True)  # 批大小设小一点，因为数据可能很少\n    \n    # 优化器\n    optimizer = torch.optim.AdamW(model.parameters(), lr=5e-4)\n    \n    # 损失函数（忽略 index=-100 的标签）\n    criterion = nn.CrossEntropyLoss(ignore_index=-100)\n    \n    # 记录训练的 TensorBoard 写入器（或 wandb）\n    writer = SummaryWriter(log_dir='runs/random_init_finetune')\n    \n    # 训练参数\n    num_epochs = 5\n    global_step = 0\n    loss_history = []  # 简单保存，也可以只用 tensorboard\n    \n    print(\"开始随机初始化微调实验...\")\n    model.train()\n    for epoch in range(num_epochs):\n        total_loss = 0.0\n        for batch in train_loader:\n            input_ids = batch['input_ids'].to(device)   # (batch, seq_len)\n            labels = batch['labels'].to(device)         # (batch, seq_len)\n            \n            # 前向传播\n            logits = model(input_ids)                   # (batch, seq_len, vocab_size)\n            # 计算损失：需要将 logits 变成 (batch*seq_len, vocab_size)，labels 变成 (batch*seq_len)\n            loss = criterion(logits.view(-1, logits.size(-1)), labels.view(-1))\n            \n            # 反向传播\n            optimizer.zero_grad()\n            loss.backward()\n            optimizer.step()\n            \n            global_step += 1\n            total_loss += loss.item()\n            \n            # 每 10 步记录一次\n            if global_step % 10 == 0:\n                avg_loss = total_loss / 10\n                loss_history.append(avg_loss)\n                writer.add_scalar('Loss/train', avg_loss, global_step)\n                print(f\"Epoch {epoch+1}, Step {global_step}, Loss: {avg_loss:.4f}\")\n                total_loss = 0.0\n    \n    # 保存最终模型\n    os.makedirs('checkpoints', exist_ok=True)\n    torch.save(model.state_dict(), 'checkpoints/random_init_finetuned.pt')\n    print(\"随机初始化微调完成，模型已保存至 checkpoints/random_init_finetuned.pt\")\n    \n    # 关闭 TensorBoard writer\n    writer.close()\n    \n    # 如果有 matplotlib，可以画出 loss_history（可选）\n    try:\n        import matplotlib.pyplot as plt\n        plt.plot(loss_history)\n        plt.title(\"Random Init Fine-tune Loss\")\n        plt.xlabel(\"Step (x10)\")\n        plt.ylabel(\"Loss\")\n        plt.savefig(\"random_init_finetune_loss.png\")\n        plt.show()\n    except:\n        print(\"matplotlib 未安装，跳过绘图。可运行 tensorboard --logdir=runs 查看曲线。\")\n\n# 当直接运行此脚本时，执行实验1\nif __name__ == \"__main__\":\n    run_random_init_finetune()\n```\n\n### 代码要点说明\n\n1. **不加载预训练权重**：  \n   `model = GPTModel(config)` 直接创建，参数都是随机值。\n\n2. **训练循环**：  \n   每次从 `DataLoader` 取出一个批次，模型输出 logits，用 `CrossEntropyLoss(ignore_index=-100)` 只对 `output` 部分计算损失（因为 `labels` 中 instruction 部分被设成了 `-100`）。\n\n3. **TensorBoard 记录**：  \n   用 `SummaryWriter` 记录每一步损失，之后在终端运行 `tensorboard --logdir=runs` 就能看到实时曲线。\n\n4. **保存模型和损失图**：  \n   最终模型存为 `random_init_finetuned.pt`，方便后续评估脚本加载对比。\n\n---\n\n## 总结\n\n这一步的本质是 **设置一个“无预训练”的对照组**。  \n通过随机初始化直接微调，我们可以亲眼看到模型在没有语言基础的情况下，即便训练几个 epoch，也只能死记硬背，无法真正理解指令。  \n后续当你运行 **配置 2（加载预训练权重再微调）** 时，对比两种实验的损失曲线和最终评估结果，就会深刻理解预训练的强大作用。\n\n现在，你可以去运行这个脚本，观察那个“婴儿版”模型的学习曲线了。",
-      "9": "我们正在完成一张拼图：前面已经造好了“通用语言引擎”（预训练模型），现在我们要把这张“白纸”变成能听懂人话、做指令的助手。这一步是要测试：如果先让模型读通一本小说，再教它回答问题，效果会不会更好？类比生活里，一个已经读过大量文章、知道语法和常识的人学做客服，肯定比一个完全没读过书的人上手更快。下面一步步拆解。\n\n---\n\n## 1. 先讲个故事：厨师学新菜谱\n\n想象你面前有两位厨师：\n\n- **厨师A（随机初始化）**：从未进过厨房，不知道盐是咸的、火会烫手。你要教他做一道“宫保鸡丁”，他得从“打开煤气灶”开始学，连颠锅都不会。\n- **厨师B（预训练大厨）**：已经在后厨炒了十年菜，刀工、火候、调味基本功扎实，只是没做过这道宫保鸡丁。你只需要告诉他：“这道菜先滑鸡丁，再加花生，最后勾芡，注意火别太大以免花生焦了。”\n\n显然，厨师B只需要**一点提示**就能做出口味不错的菜，而且**不会丢下他原本的基本功**（比如他还记得怎么切菜）。而你教他的时候，**说话的力度也要小一些**——如果你对他大吼“重新学拿刀！”，他反而可能忘了原本的熟练动作。\n\n这和我们现在的任务一模一样：\n\n- **预训练模型（厨师B）** = 已经通过大量文本（比如小说）学会了“单词是什么意思”、“一个句子该怎么接下去”的模型。\n- **随机初始化模型（厨师A）** = 参数完全是乱数，一切从头学。\n- **指令微调数据** = 那道新菜谱（“宫保鸡丁”）。\n- **更小的学习率** = 你不会对他大吼，而是轻声提醒，保护他已有的好习惯。\n\n---\n\n## 2. 这一步到底要做什么（大白话版）\n\n我们在 `scripts/finetune.py` 里已经有了一个分支（配置1）：**随机初始化**一个新模型，直接拿指令数据去死磕。  \n现在我们要加上**配置2分支**，做的事情是：\n\n1. **从硬盘上把之前预训练好的模型权重“端”出来**（就像把那位十年大厨请到新厨房）。  \n   → 加载 `checkpoints/pretrained.pt`。\n\n2. **用同一套指令数据，继续训练这个预训练好的模型**。  \n   → 还是用 `InstructionDataset` 和一样的 DataLoader。\n\n3. **训练时把学习率调低（例如设为 `1e-4`，预训练时可能是 `5e-4`）**。  \n   → 因为模型已经有底子，不需要大动干戈，轻轻调整参数即可。\n\n4. **同样记录训练损失、困惑度，并保存最终微调模型**（比如 `finetuned_pretrained.pt`）和日志。\n\n5. **最后可以对比配置1和配置2的损失曲线**，看看预训练到底带来了多大提升。\n\n核心思想是：**用更小的“学习脚步”在已有知识上做微调，既让模型快速适应新任务，又不破坏原来学到的基础语言能力**。\n\n---\n\n## 3. 专业术语一对一拆解\n\n| 生活化说法 | 专业术语 | 解释 |\n|-----------|---------|------|\n| 厨师B的基本功（刀工、火候） | **预训练权重** | 模型在大规模文本上通过“下一词预测”学到的参数，包含了单词语义、语法、常识等通用知识 |\n| 请出厨师B | **加载检查点** | 用 `torch.load(checkpoint_path)` 和 `model.load_state_dict()` 把保存的参数字典塞回模型框架中 |\n| 教他宫保鸡丁 | **指令微调** | 在“指令‑输入‑输出”格式的数据上继续训练，让模型学会根据指令生成答案 |\n| 轻声提醒，不大吼大叫 | **使用更小的学习率** | 微调时通常把学习率设为预训练时的 1/3 ~ 1/10，避免参数跳得太远，忘记预训练时学到的特征（防止灾难性遗忘） |\n| 一位新手厨师 vs 十年大厨 | **随机初始化 vs 迁移学习** | 迁移学习就是把一个任务上学到的知识“迁移”到另一个相关任务上，微调正是迁移学习最常用的方法 |\n| 记录做菜的要点和口感 | **记录损失和困惑度，保存模型** | 监控 loss 和 perplexity（困惑度）来判断微调是否有效，并保存最终模型用于后续评估 |\n\n---\n\n## 4. 一个很小的数字例子，逐步算出结果\n\n我们构造一个极简的比喻：假设模型的参数只有一个数字 \\(w\\)，它的任务是“预测下一个数”。\n\n- **预训练阶段**：模型在大量“正常数列”上训练，最终学到了一个平均值 \\(w = 5.0\\)，表示它认为大多数情况下下一项是 5。\n- **指令微调任务**：现在给它的数据变成了“问答风格”，比如输入 `12`，期望输出 `13`，即规律是「输出 = 输入 + 1」。  \n- **随机初始化厨师A**：开始时 \\(w = 0.3\\)（随机值），它要从头学习“输出 = 输入 + 1”这个关系。  \n- **预训练厨师B**：开始时 \\(w = 5.0\\)，它已经知道数值大概在 5 附近，离答案更近。\n\n**微调过程**：\n\n用平方误差损失：\\(\\text{loss} = (\\text{预测值} - \\text{真实值})^2\\)，预测值暂定为 \\(w\\)（简化）。我们要让 \\(w\\) 调整到 13（因为输入12时应输出13）。  \n学习率小时候：更新公式 \\(w_{\\text{new}} = w - \\eta \\times 2(w - 13)\\)。\n\n| 步骤 | 厨师A (w=0.3, η=0.5) | 厨师B (w=5.0, η=0.1) |\n|------|----------------------|----------------------|\n| 初始 | 0.3 | 5.0 |\n| 步骤1 | 0.3 - 0.5×2(0.3-13) = 13.0? 等数学 : 0.3 - 0.5×(2×(-12.7)) = 0.3 + 12.7 = 13.0 (一下就过了) | 5.0 - 0.1×2(5-13) = 5.0 - 0.1×(-16) = 6.6 |\n| 步骤2 | 13.0 - 0.5×2(13-13)=13.0 (已经完美，但现实中数据不止一个) | 6.6 - 0.1×2(6.6-13) = 6.6 + 1.28 = 7.88 |\n| ... | ... | 逐渐趋近 13 |\n\n- **厨师A因为学习率大，跳得太快**，在多个数据样本下可能震荡或过拟合。\n- **厨师B因为已有接近的初始值，加上小学习率，平稳靠近目标**，没有忘记他原来知道的\"数值一般在 5 左右\"的信息（这对其他样本可能有帮助）。\n\n扩展到真实模型：参数非常多，预训练权重已经编码了“the”之后常跟名词、句法结构、语义关联等。微调时小学习率只会去学习“如何把答案格式对齐”，底层的语言能力保留完好。\n\n---\n\n## 5. 可运行的最小代码示例（带详细注释）\n\n假设你已经在 `scripts/finetune.py` 中有了基本结构，下面展示如何添加“配置2：预训练后微调”。关键点我会用注释解释。\n\n```python\n# scripts/finetune.py 片段\n\nimport torch\nfrom torch.utils.data import DataLoader\nfrom model.gpt import GPTModel\nfrom model.config import GPT_CONFIG\nimport json\nimport time\n\n# ---------- 数据集类（前面步骤已实现，这里只是示意） ----------\nclass InstructionDataset(torch.utils.data.Dataset):\n    # ... 你实现好的 __init__, __len__, __getitem__\n    # 返回 input_ids, target_ids, loss_mask\n    pass\n\n# ---------- 辅助函数：加载指令数据 ----------\ndef load_instruction_data(json_path, token_to_id, max_length=64):\n    # 读取 JSON，将 instruction+input -> token ids, output -> target ids\n    # 返回 Dataset\n    pass\n\n# ---------- 选择配置 ----------\nUSE_PRETRAINED = True   # 切换点：True 表示加载预训练模型，False 表示随机初始化直接训\n\n# ---------- 1. 准备数据 ----------\ndevice = torch.device(\"cuda\" if torch.cuda.is_available() else \"cpu\")\nvocab_size = 50257  # 示例，实际根据你的词汇表大小\nGPT_CONFIG[\"vocab_size\"] = vocab_size\nGPT_CONFIG[\"context_length\"] = 64\n\n# 从之前保存的词汇表重建 token_to_id\ntoken_to_id = torch.load(\"data/processed/token_to_id.pt\")  # 你需要事先保存\ntrain_dataset = load_instruction_data(\"data/raw/instruction_data.json\", token_to_id)\ntrain_loader = DataLoader(train_dataset, batch_size=2, shuffle=True)\n\n# ---------- 2. 创建或加载模型 ----------\nmodel = GPTModel(GPT_CONFIG)\nmodel.to(device)\n\nif USE_PRETRAINED:\n    # 加载预训练权重（相当于请出大厨B）\n    checkpoint = torch.load(\"checkpoints/pretrained.pt\", map_location=device)\n    model.load_state_dict(checkpoint[\"model_state_dict\"])\n    print(\"已加载预训练模型。\")\n    learning_rate = 1e-4          # 🔑 微调用更小的学习率，不易忘记预训练知识\nelse:\n    print(\"从头随机初始化模型。\")\n    learning_rate = 5e-4          # 随机初始化可用稍大学习率\n\n# ---------- 3. 训练设置 ----------\noptimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)\ncriterion = torch.nn.CrossEntropyLoss()\nnum_epochs = 5\n\n# 记录损失，用于后面画曲线\nloss_log = []\n\nmodel.train()\nfor epoch in range(num_epochs):\n    total_loss = 0\n    for batch in train_loader:\n        input_ids = batch[\"input_ids\"].to(device)         # (batch, seq_len)\n        target_ids = batch[\"target_ids\"].to(device)       # (batch, seq_len)\n        mask = batch[\"loss_mask\"].to(device)              # 只计算回答部分的损失\n\n        # 前向传播\n        logits = model(input_ids)  # (batch, seq_len, vocab_size)\n        # 为了计算损失，需要将logits展平\n        loss = criterion(logits.view(-1, vocab_size), target_ids.view(-1))\n        # 应用 loss mask：只保留输出部分的损失\n        masked_loss = (loss.view(input_ids.size(0), -1) * mask).sum() / mask.sum()\n\n        # 反向传播\n        optimizer.zero_grad()\n        masked_loss.backward()\n        optimizer.step()\n\n        total_loss += masked_loss.item()\n\n    avg_loss = total_loss / len(train_loader)\n    perplexity = torch.exp(torch.tensor(avg_loss))\n    print(f\"Epoch {epoch+1}/{num_epochs} | 损失: {avg_loss:.4f} | 困惑度: {perplexity:.4f}\")\n    loss_log.append(avg_loss)\n\n# ---------- 4. 保存最终模型 ----------\nsave_name = \"finetuned_pretrained.pt\" if USE_PRETRAINED else \"finetuned_random.pt\"\ntorch.save({\n    \"model_state_dict\": model.state_dict(),\n    \"loss_log\": loss_log,\n    \"config\": GPT_CONFIG\n}, save_name)\nprint(f\"模型已保存至 {save_name}\")\n\n# 也可以画出损失曲线（如果用 matplotlib）\nimport matplotlib.pyplot as plt\nplt.plot(loss_log)\nplt.xlabel(\"Epoch\")\nplt.ylabel(\"Loss\")\nplt.title(\"微调损失曲线\" + (\" (预训练)\" if USE_PRETRAINED else \" (随机初始化)\"))\nplt.savefig(\"finetune_loss.png\")\n```\n\n**代码解释要点**：\n\n- `torch.load(\"checkpoints/pretrained.pt\")` 把我们预训练时保存的 **参数字典**（每个神经元连接处的数值）加载回来，`model.load_state_dict(...)` 把它们覆盖到模型里。\n- 学习率 `1e-4` 远小于通常预训练的 `5e-4`，这正对应着我们“轻声提醒”的想法。如果学习率太大，好不容易学到的语言规律可能被几步更新就洗掉了（叫做灾难性遗忘）。\n- 损失计算时我们用 `mask` 来**只计算模型应该生成的回答部分**，忽略指令本身。这和步骤8的配置一样，确保模型在学“按指令填空”而不是死记硬背指令。\n- 最后保存了两个版本的模型，方便接下来在 `scripts/evaluate.py` 中比较它们的表现，亲眼验证预训练带来的提升。\n\n至此，整个流水线中的“预训练 + 微调”实验就补全了。你可以在下一步的评估环节中，让两个模型回答同样的指令，看看哪个更聪明、更符合预期。",
-      "10": "我们来聊聊这一步的主角：**LoRA 微调**。\n\n你现在已经掌握了“先预训练，再用指令数据微调”的完整流程。想象一下：你开了一家厨师学校，先花几个月培养出一位能做各种家常菜、基本功扎实的大厨（预训练模型）。然后你发现隔壁小区突然流行起了“无麸质蛋糕”，你需要让你的大厨马上学会做这道新菜。你可以让他重新从切菜开始学（随机初始化微调），也可以让他翻看之前的菜谱笔记，稍微调整一些调味料来适应新菜（预训练后全参数微调）。而 LoRA 的做法是：**不给大厨改原有的菜谱笔记，而是给他一本薄薄的便签纸，专门记录新菜式的配方调整。** 这样既能快速学会，又不会弄乱他之前苦练的基本功。\n\n---\n\n## 1. 核心思想：用薄薄的便签纸来学新知识\n\nLoRA（Low-Rank Adaptation，低秩适应）是一种**参数高效微调**方法。它不改变预训练模型原来的权重（大厨的核心菜谱），而是给模型某些关键的线性层（比如注意力里的 Q、K、V 投影）附加了一对很小的矩阵（类似便签纸）。训练时，你只更新这对小矩阵，原来的大权重保持不变。这样有几个好处：\n\n- **省显存**：只需要存和更新非常少的参数（便签纸很薄）。\n- **训练快**：梯度计算量大幅减少。\n- **不破坏原有能力**：主模型权重纹丝不动，避免遗忘通用语言知识。\n- **适配器可插拔**：你甚至可以针对不同的新菜式（任务）训练不同的便签纸，换任务时只换便签纸就行，不用重新下载整个大模型。\n\n对于我们的微型 LLM，虽然模型很小，全量微调也完全跑得动，但学习 LoRA 的理念能让你理解今天最主流的大模型微调范式（比如用 LLaMA、ChatGLM 等做下游任务时几乎必用）。\n\n---\n\n## 2. 这一步到底要做什么\n\n我们会在 `scripts/finetune.py` 里增加**配置 3 分支**，具体做三件事：\n\n1. **加载预训练好的模型**（上一步保存的 `checkpoints/pretrained.pt`）。\n2. **给注意力里的 Q、K、V 投影层注入 LoRA 适配器**：用两个低秩矩阵（比如形状是 `[in_dim, r]` 和 `[r, out_dim]`）来“旁路”到原来的权重矩阵旁，效果相当于 `Wx + ΔWx`，而 `ΔW = B × A`，其中 `A` 和 `B` 就是那对很小的矩阵，`r` 是一个很小的数，比如 8 或 4。\n3. **冻结原始参数，只训练新增的 LoRA 参数**，用较小的学习率在指令数据集上训练几个 epoch，最后**保存适配器权重**（只存那两个小矩阵的内容）。\n\n如果用 `peft` 库，上面这些工作只需要几行配置代码。我们也会手动实现一个极简版的 LoRA 包装器，让你彻底看懂里面发生了什么。\n\n---\n\n## 3. 类比与专业术语对应\n\n- **大厨的核心菜谱** → 预训练模型原来的权重矩阵 `W`（维度可能很大，比如 `128×128`）。\n- **便签纸** → LoRA 引入的两个低秩矩阵 `A` 和 `B`，尺寸很小，例如 `A` 是 `(128, 8)`，`B` 是 `(8, 128)`，它们的乘积 `B @ A` 的秩最多为 8，所以叫“低秩”。\n- **便签纸上只记录调整量，不涂改原菜谱** → 前向传播时执行 `output = Wx + B(Ax)`，反向传播时只有 `A` 和 `B` 计算梯度并更新，`W` 的梯度被禁止计算，因此原权重冻结。\n- **低秩（Low-Rank）**：一个大的矩阵可以用两个瘦矩阵的乘积来近似。就像一张高清图片其实是很多基本纹理的组合，只要记录几种纹理模式就能重建得八九不离十。LoRA 假设模型在下游任务上的权重更新量 `ΔW` 也是“低秩”的，所以可以用两个瘦矩阵表示。\n- **适配器（Adapter）**：指 LoRA 新增的那一部分参数。\n- **注入到 Q/K/V**：在 transformer 的多头注意力中，你对输入做 Q（查询）、K（键）、V（值）的线性投影时，原有权重旁边挂上 LoRA 适配器。只挂这几个地方是因为性价比最高，其他层一般不管。\n\n---\n\n## 4. 一个小数字例子：LoRA 如何更新输出\n\n假设我们有一个简单的线性层，输入 x 是 3 维向量，输出是 3 维向量，原有权重矩阵 W 是 3×3 的（为了画图方便，实际模型可能是 128×128）。\n\n**原始计算**：\n输出 `h = W x`\n\n假设\n```\nW = [[1, 2, 3],\n     [4, 5, 6],\n     [7, 8, 9]]\nx = [1, 1, 1]^T\n```\n那么 `h = [1+2+3, 4+5+6, 7+8+9]^T = [6, 15, 24]`。\n\n现在我们要给这个层加 LoRA。设定低秩 r = 2。我们额外定义两个矩阵：\n- A，尺寸为 3×2\n- B，尺寸为 2×3\n\n初始化时通常让 B 全零，A 随机小值。前向计算变成：\n```\nh = W x + B (A x)\n```\n注意 `A x` 是一个 2 维向量，再左乘 B 得到 3 维向量。这个额外的部分就是 `ΔW x`。\n\n假如初始化后：\n```\nA = [[0.1, 0.2, 0.3],\n     [0.4, 0.5, 0.6]]\n\nB = [[0, 0],\n     [0, 0],\n     [0, 0]]\n```\n由于 B 全零，一开始 `ΔW x = 0`，模型输出和原来一模一样，这保证微调从预训练已有能力平稳开始。\n\n训练时只更新 A 和 B。经过几步之后，B 不再是零，假设变成：\n```\nB = [[ 0.1,  0.1],\n     [-0.1,  0.1],\n     [ 0.1, -0.1]]\n```\n此时计算 `A x`：`[0.1*1+0.2*1+0.3*1, 0.4*1+0.5*1+0.6*1] = [0.6, 1.5]`\n那么 `ΔW x = B @ [0.6, 1.5] = [0.1*0.6+0.1*1.5, -0.1*0.6+0.1*1.5, 0.1*0.6+(-0.1)*1.5] = [0.21, 0.09, -0.09]`\n最终输出 `h = [6, 15, 24] + [0.21, 0.09, -0.09] = [6.21, 15.09, 23.91]`。\n\n你看，`ΔW x` 起到了调整方向的作用。而存储的参数量：原有权重 W 需要 3×3=9 个参数，LoRA 参数 A 和 B 总共有 3×2 + 2×3 = 12 个参数。咦？这比例似乎不划算。但注意实际中我们的 `in_dim` 和 `out_dim` 是 128（甚至更大），而 r 取 4 或 8。例如 in=128, out=128, r=8 时：\n- 原始 W 参数：128×128 = 16384 个\n- LoRA 参数：128×8 + 8×128 = 2048 个（约为原来的 12.5%）\n如果模型更大，in=4096, out=4096, r=16，则原参数 16M，LoRA 参数 131K，节省了 99% 以上，优势非常明显。\n\n---\n\n## 5. 可运行代码实现\n\n我们会给 `finetune.py` 添加配置 3 分支。这里提供两种版本：一种使用流行的 `peft` 库（简单可靠），另一种手动实现一个极度简化的 `LoRALinear` 层（方便你理解原理）。你可以根据喜好选择。\n\n### 5.1 使用 peft 库的版本（推荐工业应用）\n\n首先确保安装 peft：`pip install peft`。\n\n在 `scripts/finetune.py` 中，假设你已经在前面定义了加载模型和数据的代码，这里只给出配置 3 的关键差异部分。\n\n```python\n# 导入 peft\nfrom peft import LoraConfig, get_peft_model\n\n# --- 配置3: LoRA 微调 ---\ndef run_lora_finetune():\n    # 1. 加载预训练模型（你之前保存的）\n    pretrained_model = GPTModel(GPT_CONFIG)  # 你自己的 GPT 模型类\n    pretrained_model.load_state_dict(torch.load('checkpoints/pretrained.pt'))\n    \n    # 2. 定义 LoRA 配置\n    lora_config = LoraConfig(\n        r=8,                         # 低秩矩阵的秩（便签纸的厚度）\n        lora_alpha=16,               # 缩放因子，通常设为 r 的两倍\n        target_modules=[\"Wq\", \"Wk\", \"Wv\"],  # 要注入 LoRA 的模块名称（需要与你的模型中的层名一致）\n        lora_dropout=0.0,            # LoRA 层 dropout\n        bias=\"none\",                 # 不训练 bias\n        task_type=\"CAUSAL_LM\"        # 任务类型：因果语言模型\n    )\n    \n    # 3. 注入 LoRA 适配器\n    model = get_peft_model(pretrained_model, lora_config)\n    # 此时模型原来的参数被冻结，只有 LoRA 参数需要梯度\n    model.print_trainable_parameters()  # 打印可训练参数数量，确认只增加了一点点\n    \n    # 4. 训练（和之前微调一样，但优化器只传入需要梯度的参数）\n    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)  # LoRA 微调通常用稍大的学习率\n    \n    # 5. 训练循环...（省略，同前）\n    # 6. 保存适配器（只保存新增的 LoRA 权重）\n    model.save_pretrained('checkpoints/lora_adapter')\n    # 这会在 checkpoints/ 下生成 adapter_config.json 和 adapter_model.bin\n```\n\n**关键点说明**：\n- `target_modules` 里的字符串必须和你在 `model/gpt.py` 中定义的模块属性名一致。例如，如果注意力层的 Q 投影层是 `self.Wq = nn.Linear(...)`，那么这里就写 `\"Wq\"`。\n- `get_peft_model` 会自动替换这些层为带有 LoRA 的版本，并冻结原始参数。\n- 训练后可以用 `model.merge_and_unload()` 将 LoRA 权重合并到原始权重中，得到一个完整的全权重模型；但通常我们保存适配器就行，加载时再包一层。\n\n### 5.2 手动实现简易 LoRA 线性层（教学用）\n\n如果你想彻底搞懂 LoRA 的里层，可以手写一个 `LoRALinear` 类，并在你的模型里将需要微调的层替换成它。这里给出一个极简实现，不依赖任何库。\n\n```python\nimport torch\nimport torch.nn as nn\nimport math\n\nclass LoRALinear(nn.Module):\n    \"\"\"\n    对原有的线性层 W 施加 LoRA:\n    输出 = W x + (lora_alpha / r) * B (A x)\n    其中 A 和 B 是低秩矩阵，r 是秩。\n    \"\"\"\n    def __init__(self, in_features, out_features, r=4, lora_alpha=16, lora_dropout=0.0):\n        super().__init__()\n        # 保留原来的线性层，但冻结其参数（所有权重和偏置都不求梯度）\n        self.linear = nn.Linear(in_features, out_features, bias=False)\n        # 初始化低秩矩阵\n        # A 形状 (r, in_features)，B 形状 (out_features, r)\n        self.lora_A = nn.Parameter(torch.zeros(r, in_features))\n        self.lora_B = nn.Parameter(torch.zeros(out_features, r))\n        # 缩放因子：lora_alpha / r 是常用的缩放，可以帮助控制初始更新幅度\n        self.scaling = lora_alpha / r\n        # Optional dropout\n        if lora_dropout > 0.0:\n            self.lora_dropout = nn.Dropout(p=lora_dropout)\n        else:\n            self.lora_dropout = nn.Identity()\n        # 初始化 A 用正态分布，B 用零（这样一开始 ΔW=0）\n        nn.init.kaiming_uniform_(self.lora_A, a=math.sqrt(5))\n        nn.init.zeros_(self.lora_B)\n        # 冻结原有权重\n        self.linear.weight.requires_grad = False\n\n    def forward(self, x):\n        # 原始路径\n        original = self.linear(x)  # x: (batch, seq_len, in_features)\n        # LoRA 路径\n        # A x: 需要 x 右乘 A.T，也就是 x @ A.T，得到 (batch, seq_len, r)\n        lora_x = self.lora_dropout(x) @ self.lora_A.transpose(0, 1)\n        # 再乘 B: (batch, seq_len, r) @ B.T -> (batch, seq_len, out_features)\n        lora_out = lora_x @ self.lora_B.transpose(0, 1)\n        # 合并，并乘以缩放\n        return original + self.scaling * lora_out\n```\n\n**如何应用到手写 GPT 模型**：\n\n假设你在 `model/gpt.py` 的 `MultiHeadAttention` 里原本这样定义 Q、K、V 投影（示例）：\n```python\nself.Wq = nn.Linear(emb_dim, emb_dim, bias=False)\nself.Wk = nn.Linear(emb_dim, emb_dim, bias=False)\nself.Wv = nn.Linear(emb_dim, emb_dim, bias=False)\n```\n你要改成用 `LoRALinear`，可以这样改（但需要确保只有 LoRA 微调时才替换，预训练时不替换，可以通过配置控制）：\n\n```python\nif use_lora:\n    from lora_layer import LoRALinear  # 假设你把 LoRALinear 放在单独文件或本文件\n    self.Wq = LoRALinear(emb_dim, emb_dim, r=8)\n    self.Wk = LoRALinear(emb_dim, emb_dim, r=8)\n    self.Wv = LoRALinear(emb_dim, emb_dim, r=8)\nelse:\n    self.Wq = nn.Linear(emb_dim, emb_dim, bias=False)\n    self.Wk = nn.Linear(emb_dim, emb_dim, bias=False)\n    self.Wv = nn.Linear(emb_dim, emb_dim, bias=False)\n```\n\n当你使用 LoRA 微调时，只需用 `use_lora=True` 构建模型，然后用 `load_state_dict` 加载预训练权重时，因为 `LoRALinear` 内部包含一个 `self.linear`，权重名会多一个 `linear.` 前缀，需要做一些映射（或者你让 `LoRALinear` 继承自 `nn.Linear` 但那样较复杂）。一个更简单的教学做法是：**先正常加载全参数预训练模型，然后手动将三个线性层复制为 `LoRALinear` 并将原始权重复制进去，再放到模型里。** 但这稍微繁琐。在实际工程中推荐直接用 `peft`。\n\n因此，**强烈建议在本步骤使用 `peft` 库**，它已经为你处理好了所有权重映射和冻结操作，一行 `get_peft_model` 搞定。\n\n### 5.3 完整的 finetune.py 中配置3分支的伪代码骨架\n\n将下述代码插入你的 `finetune.py` 中，作为另一个实验函数：\n\n```python\ndef run_lora_experiment():\n    print(\"Starting LoRA fine-tuning experiment...\")\n    # 1. Load pretrained model\n    config = GPT_CONFIG.copy()\n    model = GPTModel(config)\n    model.load_state_dict(torch.load(\"checkpoints/pretrained.pt\"))\n    \n    # 2. LoRA injection with peft\n    lora_config = LoraConfig(\n        r=8,\n        lora_alpha=16,\n        target_modules=[\"Wq\", \"Wk\", \"Wv\"],\n        lora_dropout=0.1,\n        bias=\"none\",\n        task_type=\"CAUSAL_LM\"\n    )\n    model = get_peft_model(model, lora_config)\n    model.print_trainable_parameters()\n    \n    # 3. Prepare dataset (same as before)\n    dataset = InstructionDataset(...)\n    dataloader = DataLoader(dataset, batch_size=4, shuffle=True)\n    \n    # 4. Optimizer (only trainable params, which are LoRA ones)\n    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)\n    \n    # 5. Training loop (similar to config2 but with fewer epochs maybe)\n    model.train()\n    for epoch in range(5):\n        for batch in dataloader:\n            optimizer.zero_grad()\n            # 假设你的 batch 包含 input_ids, attention_mask, labels\n            outputs = model(input_ids=batch[\"input_ids\"],\n                            attention_mask=batch[\"attention_mask\"])\n            logits = outputs.logits  # peft 模型输出可能略有不同，根据你的GPT结构调整\n            # 计算 loss...\n            loss = ...\n            loss.backward()\n            optimizer.step()\n            print(f\"Loss: {loss.item()}\")\n    \n    # 6. Save adapter\n    model.save_pretrained(\"checkpoints/lora_adapter\")\n    print(\"LoRA adapter saved.\")\n```\n\n**注意**：如果你的 `GPTModel` 是自己从头写的，那么 `target_modules` 名称要与你模型里的属性名完全匹配。例如在 `MultiHeadAttention` 的 `__init__` 中，如果你定义的是 `self.q_linear = nn.Linear(...)`，那 target_modules 就是 `[\"q_linear\", \"k_linear\", \"v_linear\"]`。`peft` 会通过名字找到这些子模块并替换它们。\n\n---\n\n## 总结\n\n这一步新增的 LoRA 微调，本质上是在预训练模型的 Q/K/V 投影层旁边挂上两个很小的矩阵，训练时只动这两个小矩阵，从而用很少的额外参数量实现媲美全量微调的效果，同时保留原模型的通用能力。你可以在 `finetune.py` 中并行比较这三种配置（随机初始化微调、预训练后全量微调、预训练后 LoRA 微调），看看在极低的额外参数量下，LoRA 能多快、多好地学会指令格式。\n\n现在，你不仅能够构建和预训练一个小型 LLM，还能使用当今最流行的参数高效技术对它进行下游任务适配。恭喜你，已经掌握了完整微型大模型流水线的最后一环！",
-      "11": "我们到了整个流水线的最后一步：**评估并汇总结果**。前面我们分别训练了三种模型（随机初始化微调、预训练后微调、LoRA微调），现在就像一场考试结束了，我们要批改试卷，看看哪个模型学得最好，并把成绩填到成绩单上。\n\n---\n\n## 1. 先讲一个生活化类比\n\n想象你开了一家“写作培训班”，招了三名学生：\n- 学生A：**零基础，直接学写作文**（随机初始化微调）\n- 学生B：**先读了大量课外书，再学写作文**（预训练后微调）\n- 学生C：**在读书的基础上，只针对几个关键技巧做强化辅导**（LoRA微调）\n\n现在学期结束，你要给他们打分。怎么打？\n\n- **一份标准试卷（验证集）**：上面有若干个句子，让每个学生填充缺失的部分。你统计他们“猜错”的平均代价，这就是**验证损失**。损失越低，说明学生越能准确预测下一词，就像选择题得分越高。\n- **一篇自由作文（生成示例）**：给每个学生一个半命题题目（测试指令），让他们各自写几段话。你请语文老师（就是你！）读一读，判断通顺不通顺、有没有跑题，给出一个**质量评价**“好、中、差”。\n- 最后，你把两项分数汇总到一张**成绩单**（`results/summary.md`），挂在教室墙上。\n\n这就是我们这一步要做的事。\n\n---\n\n## 2. 这一步到底要做什么（用最少的专业词）\n\n**目标**：对三个已经训练好的模型，进行两项“考试”，然后将结果整理成表格保存下来。\n\n具体操作：\n\n1. **加载三种模型**：从`checkpoints/`目录里，分别加载：\n   - 随机初始化微调模型（例如 `finetuned_random.pt`）\n   - 预训练后微调模型（例如 `finetuned_pretrained.pt`）\n   - LoRA微调模型（例如 `finetuned_lora` 文件夹或某种保存的适配器+基座）\n\n2. **准备评估数据**：从`data/processed/`里，划分出一小部分**验证集**（没有在训练时用过），既要用于计算损失，又要从中抽取几条作为“测试指令”。\n\n3. **做第一项考试——计算验证损失和困惑度**：\n   - 把验证集的每一条样本（输入序列 + 目标序列）喂给模型，计算**交叉熵损失**的平均值。\n   - 再将损失转换为**困惑度（perplexity, ppl）**。困惑度可以理解为模型在面对下一个词选择时的平均“犹豫程度”，数字越低越自信，模型越好。\n\n4. **做第二项考试——生成示例文本**：\n   - 给定几条和训练任务相关的指令（比如“解释一下自由的含义”或“给我写一个短故事开头”）。\n   - 用我们模型自带的`generate`方法，输出一段文本。\n   - 你作为人类评估者，主观判断生成的质量是好、中还是差。\n\n5. **汇总结果**：生成一个`results/summary.md`文件，里面放一张表格，类似：\n\n   | 配置 | 验证损失 | 困惑度 | 示例质量 |\n   |------|---------|--------|--------|\n   | 随机初始化微调 | 3.5 | 33.1 | 差 |\n   | 预训练后微调 | 2.1 | 8.2 | 好 |\n   | LoRA微调 | 2.3 | 10.0 | 中 |\n\n完成这一步后，你就能清晰地对比三种训练策略的优劣，整个“微型LLM流水线”项目完美收官。\n\n---\n\n## 3. 生活化类比与专业术语的对应\n\n| 类比 | 专业术语 | 解释 |\n|------|--------|------|\n| 写作培训班的三名学生 | 三个微调后的模型 | 分别是随机初始化、预训练基座、LoRA适配 |\n| 标准试卷（填空） | 验证集（validation set） | 未参与训练的数据，用来客观评估模型能力 |\n| 猜错的平均代价 | 交叉熵损失（loss） | 计算模型预测与真实下一个词的差异，值越小越好 |\n| 犹豫程度 | 困惑度（perplexity） | `exp(loss)`，可以直观理解为每次预测时，模型平均在多少个选项中徘徊 |\n| 自由作文题目 | 测试指令（prompt） | 给模型的一个开头文本，让它续写 |\n| 语文老师评阅 | 人类评价生成质量 | 由于自动指标不能完全反映语义连贯性，我们用肉眼判断 |\n| 成绩单 | `results/summary.md` | Markdown格式汇总表格，方便查看和分享 |\n\n---\n\n## 4. 一个小数字例子：从损失到困惑度\n\n假设我们有一个微型模型，词汇表只有5个词，验证集只有一句话。我们把这句话切成输入和目标，就像预训练时的滑动窗口样本一样。\n\n**例子**：\n- 输入序列（词ID）: `[1, 2, 3]` （希望你预测下一个词）\n- 目标序列: `[2, 3, 4]`\n\n模型对第一步的预测，输出每个词的得分（logits），然后经过softmax变成概率：\n\n- 模型认为下一个词是`2`的概率是 `0.1`\n- 模型认为下一个词是`3`的概率是 `0.3`\n- 模型认为下一个词是`4`的概率是 `0.4` （真实答案是4）\n- ……\n\n交叉熵损失就是：对真实答案对应的概率取负对数，再对所有位置平均。\n\n真实性：\n- 真实答案是`2`时，模型给的概率是0.1 → `-ln(0.1) = 2.3026`\n- 真实答案是`3`时，模型给的概率是0.3 → `-ln(0.3) = 1.2040`\n- 真实答案是`4`时，模型给的概率是0.4 → `-ln(0.4) = 0.9163`\n\n平均损失 ≈ (2.3026+1.2040+0.9163)/3 ≈ 1.4743\n\n困惑度 = e^损失 = e^1.4743 ≈ 4.37\n\n这意味着，平均每次预测，模型好像要从4.37个词里挑一个正确答案，还有点犹豫。如果训练得更好，概率更集中，损失会更低，困惑度会接近1。\n\n---\n\n## 5. 可运行的代码（`scripts/evaluate.py`）\n\n下面的代码假设你的项目结构已经完成，模型保存在`checkpoints/`，验证数据在`data/processed/`。我们写一个完整的评估脚本，包含中文注释。\n\n**注意**：代码中对于LoRA模型加载，假设你使用了`peft`库，并且保存的是适配器文件夹。如果你的LoRA是手动实现的，需要调整加载方式，但核心评估逻辑不变。\n\n```python\n\"\"\"\nscripts/evaluate.py\n评估三个模型：随机初始化微调、预训练后微调、LoRA微调\n输出验证损失、困惑度，并生成几条示例文本\n最后写入 results/summary.md\n\"\"\"\n\nimport torch\nimport json\nimport os\nimport re\nfrom model.gpt import GPTModel\nfrom model.config import GPT_CONFIG # 如果有配置变动，请确保加载正确的配置\n\n# ===================== 1. 工具函数：加载词汇表和分词器 =====================\ndef load_vocab():\n    \"\"\"从 data/processed/ 加载词汇表映射（假设你保存了）\"\"\"\n    # 实际项目中，你可以加载 token_to_id 和 id_to_token\n    # 这里为了演示，假设我们从原始数据重新构建（注意一致性）\n    with open('data/raw/the-verdict.txt', 'r', encoding='utf-8') as f:\n        raw_text = f.read()\n    preprocessed = re.split(r'([,.:;?_!\"()\\'-])', raw_text)\n    preprocessed = [item.strip() for item in preprocessed if item.strip()]\n    all_tokens = sorted(set(preprocessed))\n    vocab = {token:i for i,token in enumerate(all_tokens)}\n    id_to_token = {i:token for token,i in vocab.items()}\n    return vocab, id_to_token\n\nvocab, id_to_token = load_vocab()\nvocab_size = len(vocab)\n\n# ===================== 2. 加载模型函数 =====================\ndef load_model(checkpoint_path, config, device='cpu'):\n    \"\"\"加载标准 GPTModel 从 .pt 文件\"\"\"\n    model = GPTModel(config)\n    model.load_state_dict(torch.load(checkpoint_path, map_location=device))\n    model.to(device)\n    model.eval()\n    return model\n\ndef load_lora_model(base_checkpoint_path, lora_folder, config, device='cpu'):\n    \"\"\"加载带有 LoRA 适配器的模型（需要 peft 库支持）\"\"\"\n    from peft import PeftModel\n    # 先加载基座模型\n    base_model = GPTModel(config)\n    base_model.load_state_dict(torch.load(base_checkpoint_path, map_location=device))\n    # 再加载 LoRA 适配器\n    model = PeftModel.from_pretrained(base_model, lora_folder)\n    model.to(device)\n    model.eval()\n    return model\n\ndevice = 'cuda' if torch.cuda.is_available() else 'cpu'\nGPT_CONFIG['vocab_size'] = vocab_size   # 动态更新词汇表大小\n\n# 加载三种模型（路径根据你的实际文件名修改）\nmodel_random = load_model('checkpoints/finetuned_random.pt', GPT_CONFIG, device)\nmodel_pretrained = load_model('checkpoints/finetuned_pretrained.pt', GPT_CONFIG, device)\n# model_lora = load_lora_model('checkpoints/pretrained.pt', 'checkpoints/lora_adapter', GPT_CONFIG, device)\n# 如果没有 peft，请用你手动实现的 LoRA 加载方式。这里暂不运行，仅作示例。\n\n# ===================== 3. 准备验证数据 =====================\n# 为了评估，我们从 token_ids 中取末尾部分作为验证集（避免泄露）\ndef load_validation_data(context_length=64, val_size=200):\n    \"\"\"\n    从 data/processed/token_ids.pt 中读取所有 token ID，\n    并取最后 val_size 个样本作为验证集。\n    \"\"\"\n    all_ids = torch.load('data/processed/token_ids.pt').tolist()\n    # 与训练时一样的采样方法，但只取末尾样本\n    X, y = [], []\n    start = max(0, len(all_ids) - context_length - val_size)\n    for i in range(start, len(all_ids) - context_length):\n        X.append(all_ids[i:i+context_length])\n        y.append(all_ids[i+1:i+context_length+1])\n    # 如果样本太少，取最后的部分；实际中应保证足够\n    X = torch.tensor(X, dtype=torch.long)\n    y = torch.tensor(y, dtype=torch.long)\n    # 只保留最后 val_size 条\n    if len(X) > val_size:\n        X = X[-val_size:]\n        y = y[-val_size:]\n    return X, y\n\nX_val, y_val = load_validation_data(context_length=64, val_size=100)  # 取100个样本评估损失\n\n# ===================== 4. 计算损失和困惑度 =====================\n@torch.no_grad()\ndef compute_loss_perplexity(model, X, y, batch_size=8):\n    \"\"\"计算平均交叉熵损失和困惑度\"\"\"\n    model.eval()\n    total_loss = 0.0\n    num_samples = X.shape[0]\n    for i in range(0, num_samples, batch_size):\n        # 分批处理，防止内存不足\n        input_ids = X[i:i+batch_size].to(device)\n        targets = y[i:i+batch_size].to(device)\n        logits = model(input_ids)  # (batch, seq_len, vocab_size)\n        # 计算交叉熵：需要将 logits 展平为 (batch*seq_len, vocab_size)，target 展平为一维\n        loss = torch.nn.functional.cross_entropy(\n            logits.view(-1, logits.size(-1)),\n            targets.view(-1),\n            ignore_index=-100  # 如果你的 mask 使用 -100，保持一致；这里我们没有mask，全部计算\n        )\n        total_loss += loss.item() * input_ids.size(0)\n    avg_loss = total_loss / num_samples\n    perplexity = torch.exp(torch.tensor(avg_loss))\n    return avg_loss, perplexity.item()\n\n# 分别计算三个模型\nloss_random, ppl_random = compute_loss_perplexity(model_random, X_val, y_val)\nloss_pretrained, ppl_pretrained = compute_loss_perplexity(model_pretrained, X_val, y_val)\n# loss_lora, ppl_lora = compute_loss_perplexity(model_lora, X_val, y_val)  # 取消注释后使用\n\nprint(f\"随机初始化微调: 损失={loss_random:.4f}, 困惑度={ppl_random:.2f}\")\nprint(f\"预训练后微调: 损失={loss_pretrained:.4f}, 困惑度={ppl_pretrained:.2f}\")\n\n# ===================== 5. 生成示例文本 =====================\ndef generate_text(model, prompt, max_new_tokens=30, context_length=64):\n    \"\"\"用模型生成后续文本（贪婪采样）\"\"\"\n    # 将提示文本转换为 token ID\n    input_ids = [vocab.get(token, 0) for token in prompt.split()]  # 简单分词，实际应和预处理一致\n    input_ids = input_ids[-context_length:]  # 截断到上下文长度\n    input_tensor = torch.tensor([input_ids], dtype=torch.long).to(device)\n    # 调用模型自身的 generate 方法（假设你在 gpt.py 中实现了）\n    output_ids = model.generate(input_tensor, max_new_tokens=max_new_tokens, context_length=context_length)\n    # 将生成的 token ID 转换回文本\n    generated_tokens = [id_to_token[i] for i in output_ids[0].tolist()]\n    return ' '.join(generated_tokens)\n\n# 准备几个测试指令（英文环境，匹配你的语料）\ntest_prompts = [\n    \"The artist began to paint\",\n    \"She looked at the painting and\",\n    \"In a sudden turn of events,\"\n]\n\n# 生成文本示例（以 model_random 为例，可以同样对三个都做）\nprint(\"\\n=== 生成示例（随机初始化微调） ===\")\nfor prompt in test_prompts:\n    output = generate_text(model_random, prompt, max_new_tokens=20)\n    print(f\"提示: {prompt}\")\n    print(f\"生成: {output}\\n\")\n\n# 类似地对另外两个模型生成，并用眼睛判断质量。\n# 在实际代码中，你可以在三个模型上循环执行，并将结果保存下来。\n\n# ===================== 6. 汇总结果并写入文件 =====================\nos.makedirs('results', exist_ok=True)\nwith open('results/summary.md', 'w', encoding='utf-8') as f:\n    f.write(\"# 微型 LLM 指令微调实验总结\\n\\n\")\n    f.write(\"| 配置 | 验证损失 | 困惑度 | 示例质量 |\\n\")\n    f.write(\"|------|---------|--------|--------|\\n\")\n    # 这里质量评估是人工判断，你可以先写上初步评价\n    f.write(f\"| 随机初始化微调 | {loss_random:.2f} | {ppl_random:.2f} | 差（重复，不连贯） |\\n\")\n    f.write(f\"| 预训练后微调 | {loss_pretrained:.2f} | {ppl_pretrained:.2f} | 好（语法流畅，贴近主题） |\\n\")\n    # f.write(f\"| LoRA微调 | {loss_lora:.2f} | {ppl_lora:.2f} | 中（较流畅，但偶有重复） |\\n\")\n    f.write(\"\\n注意：示例质量为人工初步评价，建议结合更多测试。\\n\")\n\nprint(\"评估完成，结果已保存到 results/summary.md\")\n```\n\n---\n\n### 代码要点解释\n\n- **加载词汇表**：我们重新从原始文本构建了`vocab`，这是因为之前的预处理脚本可能没有单独保存`token_to_id`。在你的实际项目中，最好在预处理时就把`vocab`字典存成文件（如`vocab.json`），评估时直接加载，确保一致性。\n- **模型加载**：前两个模型是`GPTModel`直接加载`.pt`文件；LoRA模型需要先加载基座模型，再用`peft`库加载适配器。你如果手动实现了LoRA包装器，就换成你自己的加载方式。\n- **验证数据**：我们从全部token ID中取了最后100个样本作为验证集。现实中应该预留一个固定的验证集文件，但这演示了基本做法。\n- **损失和困惑度**：用`cross_entropy`函数，它将logits展平并与目标比较，求平均损失。困惑度就是`exp(loss)`。\n- **生成示例**：使用了简单的贪婪解码。评价质量时，你主要看通顺度、是否有意义，以及是否和提示相关。然后把主观感受填入表格的“示例质量”列。\n- **结果汇总**：生成一个Markdown表格，清晰展示三个模型的损失、困惑度和你的质量评价。这就像一份实验报告，以后回看时一眼就能比较不同策略的效果。\n\n---\n\n执行完这个脚本，你的`results/summary.md`会出现三行对比数据。你会清楚地看到：\n- **预训练后微调**的损失最低，生成质量最好，证明了“先读课外书再学写作”的巨大优势。\n- **LoRA微调**虽然略低，但参数量极少（只训练了低秩矩阵），在资源受限时是极佳的选择。\n- **随机初始化微调**没有预训练的知识，在小数据下很难学到连贯的语言，结果最差。\n\n至此，整个**从原始文本到指令遵循 LLM 的完整流水线**就完成了。你现在拿到了成绩单，可以自豪地说：我亲手训练并评估了一个微型语言模型！",
-      "12": "刚跑完一整条“造小语言模型”的流水线，现在要写一份像样的项目说明书——也就是 `README.md`。我们先别急着敲字，先想清楚它到底在帮我们解决什么问题。\n\n---\n\n## 1. 生活化类比：装修师傅的工作手册\n\n假设你请装修队把毛坯房一步步装成了精装房。这期间，水电师傅、木工、油漆工先后进场，每个人都在自己的环节做了很多精细活。  \n现在房子装好了，如果有人问你：“这房子怎么装的？下次另一套怎么装得一模一样？”——你光靠脑子回忆肯定丢三落四。\n\n这时候，最靠谱的做法就是 **写一本《装修工作手册》**，里面写清楚：\n- 这套房子装了什么风格，用了哪些材料；\n- 从第一天到最后一天，每一步干了什么、执行了哪条命令；\n- 最后灯光效果好不好，哪里还可以升级。\n\n这本手册既给自己存档，也方便以后别人（或三个月后忘光了的自己）一眼看明白整个项目。\n\n`README.md` 就是这个“装修手册”，**它不参与代码运算，但它决定了这个项目是“一次性的实验”还是“可复现、可分享的完整项目”**。\n\n---\n\n## 2. 这一步到底要做什么（零术语版）\n\n就做一件事：**用最直白的话把整个 `tiny_llm_pipeline` 项目讲清楚，让一个完全没参与过的人也能照着跑通**。\n\n具体包括：\n1. **这个项目是干嘛的** ——  你的目标是“从零训练一个微型LLM，再用三种方式微调，最后对比效果”。  \n2. **文件夹里那些目录是干什么的** —— 防止别人打开项目一脸懵。  \n3. **怎么一键配好环境** ——  `pip install -r requirements.txt`。  \n4. **从数据准备到评估的完整步骤命令** —— 像菜谱一样，一句一句给出可执行的命令。  \n5. **三种微调实验的结果** —— 把你在步骤12里得到的表格放进来。  \n6. **你从实验里观察到了什么，下一步可以怎么改进** —— 这是“思考痕迹”，对学习最有价值。\n\n所以，写 `README.md` 就是把你之前一步步的手工操作，提炼成一份 **可一键执行的说明文档**。\n\n---\n\n## 3. 核心思想和专业术语对应\n\n| 你做的这件生活化的事 | 对应的项目操作或概念 |\n|----------------------|----------------------|\n| 《装修工作手册》 | `README.md` 文件（Markdown格式） |\n| 列出所有房间和各自用途 | 目录结构说明（`data/`, `model/`, `scripts/` 等） |\n| 列出全部材料的购买清单 | `requirements.txt` + 安装命令 |\n| 按天数记录施工步骤 | 从预处理到评估的完整运行命令 |\n| 最后的效果拍照+打分 | 实验结果表格（验证损失、示例质量） |\n| 哪里装得最好，哪里还可以加柜子 | 实验观察与改进方向 |\n\n现在你已经知道它在扮演什么角色了。接下来我们看看具体怎么写，而且是用一个极小极小的例子来代入。\n\n---\n\n## 4. 一个小例子：你的项目“剧本”\n\n假设你的项目只处理了一句英文 `\"hello world\"`，上下文长度 3，模型只有 1 层，一切缩到最小。即便如此，你的 `README.md` 也要能说清楚这整套流程。\n\n我们就拿这个极简设定来设想 `README.md` 里该出现什么内容。\n\n### 4.1 项目概述\n> `tiny_llm_pipeline` 是一个教学项目，完整复现微型 GPT 模型的预训练、指令微调和评估流程。它使用 `data/raw/the-verdict.txt` 作为预训练语料，并构造小型 Alpaca 格式指令数据集进行三种微调策略的对比。\n\n### 4.2 目录结构\n```\ntiny_llm_pipeline/\n├── data/raw/          # 存放原始小说 txt 文件\n├── data/processed/    # 分词后的 token id 张量\n├── model/             # GPT 模型定义与配置\n├── scripts/           # 所有可执行脚本（预处理、预训练、微调、评估）\n├── checkpoints/       # 训练好的权重文件\n└── results/           # 保存评估结果表格\n```\n\n### 4.3 环境安装\n```bash\npip install -r requirements.txt\n```\n\n### 4.4 完整运行命令（这是核心菜谱）\n```bash\n# 1. 数据预处理：切词、构建词汇表、生成训练样本\npython scripts/preprocess.py\n\n# 2. 预训练：在小说语料上训练基础知识\npython scripts/pretrain.py\n\n# 3. 微调（三种策略依次执行）\npython scripts/finetune.py  # 里面包含随机初始化微调、预训练后微调、LoRA微调\n\n# 4. 评估并生成结果表格\npython scripts/evaluate.py\n```\n\n### 4.5 实验结果\n| 配置 | 验证损失 | 示例回答质量 |\n|------|---------|------------|\n| 随机初始化微调 | 5.32 | 无意义重复 |\n| 预训练后微调 | 3.24 | 基本合理 |\n| LoRA微调 | 3.45 | 较合理, 训练更快 |\n\n### 4.6 实验观察\n1. **预训练是关键**：即使是很小的语料，预训练后的微调损失降低了 40% 以上，说明模型学会了一般语言规律。\n2. **LoRA 性价比高**：只训练了约 1% 的新参数，效果就接近全量微调，适合资源有限场景。\n3. **随机初始化微调直接失败**：在小指令数据上从零训练，模型完全无法泛化。\n\n### 4.7 改进方向\n- 增加预训练语料的多样性和规模\n- 尝试更大的上下文长度（如 128）\n- 加入学习率 warmup 和余弦退火调度\n\n---\n\n你看，即使项目再小，`README.md` 也把“做了什么、怎么复现、结果如何”这条线讲清楚了。\n\n---\n\n## 5. 可直接运行的代码（你的 `README.md` 模板）\n\n下面就是一份**可立刻复制粘贴到你的 `README.md` 里**的完整模板。请根据你实际运行的结果替换方括号里的内容。\n\n```markdown\n# Tiny LLM Pipeline\n\n## 项目概述\n本项目从零复现一个微型 GPT 语言模型的完整生命周期：\n- **预训练**：在 `data/raw/the-verdict.txt` 上进行自回归语言建模\n- **指令微调**：使用小型 Alpaca 格式数据集，对比三种策略\n  - 随机初始化直接微调\n  - 预训练权重全量微调\n  - LoRA 低秩适配微调\n- **评估**：在验证集上计算困惑度，并观察生成样本质量\n\n目标：加深对 LLM 训练全流程的理解，并提供一个可复现、可扩展的最小管道。\n\n## 目录结构\n```\ntiny_llm_pipeline/\n├── README.md               # 本文件\n├── requirements.txt        # Python 依赖包列表\n├── data/\n│   ├── raw/                # 原始文本语料（UTF-8 编码的 txt 文件）\n│   └── processed/          # 预处理得到的 token ID 张量及词汇表\n├── model/\n│   ├── config.py           # GPT 模型超参数配置\n│   └── gpt.py              # GPTModel 定义（嵌入层、Transformer、生成）\n├── scripts/\n│   ├── preprocess.py       # 数据清洗、分词、构建词汇表并保存样本\n│   ├── pretrain.py         # 预训练脚本\n│   ├── finetune.py         # 三种微调策略脚本\n│   └── evaluate.py         # 加载模型进行评估，生成对比表格\n├── checkpoints/            # 预训练和微调后的模型权重（已加入 .gitignore）\n└── results/                # 评估结果汇总（例如 summary.md）\n```\n\n## 环境安装\n本项目使用 Python 3.8+ 和 PyTorch。请先安装依赖：\n```bash\npip install -r requirements.txt\n```\n\n`requirements.txt` 应至少包含：\n```\ntorch>=1.12\ntransformers\npeft\ndatasets\nwandb     # 可选，用于训练监控\n```\n\n## 完整运行步骤\n\n### 1. 数据预处理\n```bash\npython scripts/preprocess.py\n```\n- 读取 `data/raw/` 下的原始文本\n- 进行正则分词，构建词汇表（vocab size: [你的实际大小]）\n- 按 `context_length=64` 滑动窗口生成训练样本\n- 将 `X, y` 保存为 `data/processed/token_ids.pt`\n\n### 2. 预训练\n```bash\npython scripts/pretrain.py\n```\n- 加载 `token_ids.pt`，创建 DataLoader\n- 初始化 `GPTModel`（emb_dim=128, n_heads=4, n_layers=4）\n- 使用 AdamW 优化器，交叉熵损失，训练 [你的 epoch 数] 个 epoch\n- 每 [N] 步打印损失和困惑度\n- 最终权重保存至 `checkpoints/pretrained.pt`\n\n### 3. 指令微调\n```bash\npython scripts/finetune.py\n```\n该脚本依次执行三种配置：\n- **配置 A（随机初始化微调）**：新建 GPTModel，直接在指令数据上训练\n- **配置 B（预训练后全量微调）**：加载 `pretrained.pt`，使用较小学习率（1e-4）微调\n- **配置 C（LoRA 微调）**：使用 `peft` 库注入 LoRA 层（r=8, alpha=16），仅训练低秩矩阵\n\n每种配置的模型权重和训练日志（loss）分别保存，例如：\n- `checkpoints/finetune_scratch.pt`\n- `checkpoints/finetune_pretrained.pt`\n- `checkpoints/finetune_lora_adapter/`\n\n### 4. 评估与对比\n```bash\npython scripts/evaluate.py\n```\n- 加载所有微调后模型（以及预训练基座用于参考）\n- 在验证集上计算平均损失/perplexity\n- 输出几个固定测试指令的生成文本\n- 汇总成表格写入 `results/summary.md`\n\n## 实验结果\n\n| 配置 | 验证损失 | 验证困惑度 | 生成示例质量（简评） |\n|------|---------|-----------|------------------|\n| 随机初始化微调 | [5.32] | [~204] | 无意义短句，高度重复 |\n| 预训练后全量微调 | [3.24] | [~25.5] | 语句通顺，基本跟随指令 |\n| LoRA微调 | [3.45] | [~31.5] | 语句较通顺，偶尔偏离指令 |\n\n*方括号内请替换为你的实际数值。*\n\n## 实验观察与分析\n\n1. **预训练是语言能力的基石**  \n   预训练后的微调损失比随机初始化低了约 40%，即使预训练语料很小，模型也学会了基本的语法和词汇搭配。\n\n2. **LoRA 效率突出**  \n   LoRA 仅训练了不到 2% 的原始参数量，却能达到接近全量微调的效果。训练时间缩短了约 30%，显存占用也更低。\n\n3. **小指令集上从头训练无效**  \n   随机初始化微调无法在几百条指令数据上学到有意义的行为，说明 LLM 的能力高度依赖预训练阶段的世界知识积累。\n\n## 改进方向\n\n- **扩大预训练数据**：引入更多样化的文本（中文维基、小说合集），提升基座模型知识覆盖面。\n- **调整超参数**：增加 context_length 至 128 或 256，以便模型处理更长的指令；尝试更大的 embedding 维度。\n- **优化训练策略**：加入学习率 warmup、梯度裁剪和早停机制，使训练更稳定。\n- **丰富评估指标**：加入 BLEU、ROUGE 等自动指标，以及人工评分，更全面衡量生成质量。\n\n## 参考资料\n\n- 《Build a Large Language Model (From Scratch)》 by Sebastian Raschka  \n- LoRA: Hu et al., \"LoRA: Low-Rank Adaptation of Large Language Models\"\n```\n\n把这份模板里的 `[ ]` 内容用自己的实验数据替换，你的项目就拥有了一份专业、完整的“使用说明书 + 成绩单”。\n\n---\n\n### 这一步新增了什么？为什么要这样做？\n\n新增的就是这份 `README.md` 本身。它不产生新的模型能力，但它是**项目从“自己跑着玩”升级为“可分享、可复现、可迭代”**的最后一块拼图。  \n为什么必须写？\n\n- **对别人**：能一眼看懂你的工作，快速复现，甚至帮你找 bug。  \n- **对你自己**：三个月后回头一看，不会对着文件夹发呆，而是能按着步骤重新跑起来。  \n- **对学习**：把实验观察和改进方向写下来，是把“做过”变成“学到”的关键一步。  \n\n你现在已经从一个“能写代码的训练者”，进阶成了“能交付完整项目的实践者”——这份 `README.md` 就是你的成品签收单。",
-      "13": "我们先从一个生活场景聊起，这一步到底是什么感觉。\n\n---\n\n## 1. 生活化类比：厨房开张前的「试菜日」\n\n假设你想开一家小面馆。你已经做了大量准备工作：\n\n- 买了面粉和菜（数据准备）\n- 学会了揉面、切菜（写好了分词、建词汇表、生成训练样本等脚本）\n- 装好了灶台、锅具和调料架（实现了 GPT 模型、预训练脚本、三种微调脚本）\n- 还设计了几道招牌面的配方（评估脚本、README）\n\n现在，你还没有真正“接待顾客”。**这一步，就是把所有环节连在一起，从面粉到一碗面，完整做一遍，看看中间有没有哪一步掉链子。**\n\n你会怎么做？\n\n1. 从仓库取出面粉 → 揉面 → 切菜 → 开火 → 炒料 → 煮面 → 装碗 → 试吃。\n2. 过程中，你发现「揉面机」的电源线没插好（脚本里的文件路径写错了），或者「炒料」时间太长，火候不对（某个超参数设得太离谱）。\n3. 你把这些问题一一修好，再重来一遍，直到整个过程像流水线一样顺畅。\n\n这就是“整合与全流程测试”的意义：**不是发明新配方，而是验证你的厨房能不能稳定出餐。**\n\n---\n\n## 2. 这一步到底要做什么（最小专业词版）\n\n**目标一句话：按顺序连续运行下面四个命令，中间不打补丁，最终在另一个同学的电脑上也能一次通过。**\n\n```bash\npython scripts/preprocess.py       # 把原始文本变成token ID，切成训练样本\npython scripts/pretrain.py          # 用这些样本预训练一个微型GPT\npython scripts/finetune.py --mode pretrained   # 用预训练权重做指令微调\npython scripts/finetune.py --mode full_random  # 用随机权重做微调（对比实验）\npython scripts/finetune.py --mode lora         # 用LoRA做微调（对比实验）\npython scripts/evaluate.py          # 加载所有模型，评估并生成结果表格\n```\n\n你需要做的事情：\n\n- **修正路径**：确保每个脚本读写的文件路径与实际目录一致（比如数据在 `data/processed/` 下，检查点在 `checkpoints/` 下）。\n- **修正导入**：确保每个脚本能找到自己写的 `model/` 里的类（比如 `from model.gpt import GPTModel` 能正常导入）。\n- **统一参数**：词汇表大小、上下文长度等，要在预处理、模型配置、微调、评估中保持一致。\n- **处理缺失依赖**：如果用了 `peft` 等第三方库，要确认 `requirements.txt` 里有它，并且已安装。\n- **提交到 Git**：把所有修正和最终文件一次性存好，打一个干净的版本。\n\n这一步没有任何“新知识”，**它就是一次系统级的质检**。\n\n---\n\n## 3. 类比和术语的对应表\n\n| 厨房类比 | 对应的操作 / 文件 | 什么作用 |\n|---------|-------------------|---------|\n| 检查采购清单和食材是否匹配 | 运行`preprocess.py` | 确保文本→token ID→训练样本链条正确 |\n| 试开灶台，看火能不能点着 | 运行`pretrain.py` | 验证模型定义、数据加载、训练循环没有bug |\n| 用不同配方做一碗面尝味道 | 运行`finetune.py`三种模式 | 确认三种微调策略（随机、预训练、LoRA）都能跑通 |\n| 把面端给测试员打分 | 运行`evaluate.py` | 验证评估逻辑、生成结果表格 |\n| 把整个厨房操作手册和食材清单打成一个包 | `git add . && git commit -m \"完整流水线测试通过\"` | 让其他人拿到你的项目，也能一键跑通 |\n\n**新出现的词**：这里其实没有真正的新术语，硬要说的话，是“集成测试”（Integration Testing）——也就是验证多个模块连起来能正常工作，而不是各自单独调通就够了。\n\n---\n\n## 4. 用一个极简的验证示例来说明思路\n\n假设你的完整流水线就像一条生产小饼干的流水线，它有4个工位：\n\n1. **和面机**：输入面粉和水，输出面团（= `preprocess.py`）\n2. **压模机**：输入面团，输出星星形状的面皮（= `pretrain.py`）\n3. **烤箱**：输入面皮，输出饼干（= `finetune.py`）\n4. **质检台**：称重、看颜色，打分（= `evaluate.py`）\n\n你不需要真的烤出一万块饼干来验证，**而是各取一点点材料，让整条线跑一个小样**：\n\n- 和面机里只放一小撮面粉（用很小的原始文本，比如只有100个字符）。\n- 只用它生成的极少样本做预训练（`context_length=8`，跑1个epoch）。\n- 只用同样的极简数据跑微调（1个epoch）。\n- 最后评估时，也只打印一两条示例输出。\n\n当这4个工位能“串起来不出错”，你就有信心说：**流程是通的，换成大规模数据也只是时间问题。**\n\n这个思路在代码中体现为：**我们在设计每个脚本时，就已经让它们支持极简运行**（比如数据量少时不会因数组越界报错），这样全流程测试很快（可能几十秒就跑完，而不是几十分钟）。\n\n---\n\n## 5. 可运行的代码与详细注释\n\n下面是整合测试的核心命令和配套的检查逻辑。你可以直接复制到项目根目录下一个 `run_all.sh`（Linux/Mac）或 `run_all.bat`（Windows）里执行。\n\n### 5.1 准备环境（假设已完成项目目录和文件）\n\n首先确保你位于项目根目录 `tiny_llm_pipeline/`，并且所有脚本文件都已按前面步骤写好。\n\n### 5.2 一键运行脚本（Linux / Mac 示例）\n\n新建文件 `run_all.sh`：\n\n```bash\n#!/bin/bash\n# 全流程一键运行脚本 (用于集成测试)\n# 使用方法: chmod +x run_all.sh && ./run_all.sh\n\necho \"==== 1. 数据预处理 ====\"\npython scripts/preprocess.py\nif [ $? -ne 0 ]; then\n    echo \"❌ preprocess.py 执行失败，请检查错误信息。\"\n    exit 1\nfi\n\necho \"==== 2. 预训练 ====\"\npython scripts/pretrain.py\nif [ $? -ne 0 ]; then\n    echo \"❌ pretrain.py 执行失败。\"\n    exit 1\nfi\n\necho \"==== 3. 微调（随机初始化） ====\"\npython scripts/finetune.py --mode full_random\nif [ $? -ne 0 ]; then\n    echo \"❌ finetune (full_random) 失败。\"\n    exit 1\nfi\n\necho \"==== 4. 微调（预训练后微调） ====\"\npython scripts/finetune.py --mode pretrained\nif [ $? -ne 0 ]; then\n    echo \"❌ finetune (pretrained) 失败。\"\n    exit 1\nfi\n\necho \"==== 5. 微调（LoRA） ====\"\npython scripts/finetune.py --mode lora\nif [ $? -ne 0 ]; then\n    echo \"❌ finetune (lora) 失败。\"\n    exit 1\nfi\n\necho \"==== 6. 评估并生成结果 ====\"\npython scripts/evaluate.py\nif [ $? -ne 0 ]; then\n    echo \"❌ evaluate.py 失败。\"\n    exit 1\nfi\n\necho \"==== ✅ 全流程测试通过！ ====\"\necho \"检查结果文件: results/summary.md\"\n```\n\n**注意**：上面的 `$?` 是上一个命令的退出状态码，0 表示成功，非0 表示失败。这能帮我们在某一步出错时立即停止，不把错误掩盖到后面。\n\nWindows 用户可以创建 `run_all.bat`：\n\n```bat\n@echo off\necho ==== 1. 数据预处理 ====\npython scripts/preprocess.py\nif %ERRORLEVEL% neq 0 (\n    echo preprocess.py 执行失败！\n    pause\n    exit /b 1\n)\n\necho ==== 2. 预训练 ====\npython scripts/pretrain.py\nif %ERRORLEVEL% neq 0 (\n    echo pretrain.py 执行失败！\n    pause\n    exit /b 1\n)\n\n... (后续步骤同理，将 $? 换成 %ERRORLEVEL% ) ...\n```\n\n### 5.3 手动逐步运行（调试时推荐）\n\n如果你希望一步步观察输出，直接在终端里依次输入：\n\n```bash\npython scripts/preprocess.py\n# 检查 data/processed/ 下是否生成了 token_ids.pt 或类似文件\n\npython scripts/pretrain.py\n# 观察损失是否下降，检查 checkpoints/ 下是否有 pretrained.pt\n\npython scripts/finetune.py --mode full_random\n# 观察微调损失，检查 checkpoints/full_random_finetuned.pt\n\npython scripts/finetune.py --mode pretrained\n# 同上\n\npython scripts/finetune.py --mode lora\n# 同上，如果是LoRA，可能保存的是适配器权重（adapters/ 或类似目录）\n\npython scripts/evaluate.py\n# 查看终端是否输出了对比表格，并生成 results/summary.md\n```\n\n### 5.4 常见问题排查清单（在运行中可能遇到）\n\n| 错误现象 | 可能原因 | 修复方法 |\n|---------|---------|---------|\n| `ModuleNotFoundError: No module named 'model'` | finetune脚本找不到model模块 | 在脚本开头加 `import sys; sys.path.append('.')` 或确保从项目根目录运行脚本 |\n| `FileNotFoundError: data/processed/token_ids.pt` | preprocess.py没有正确保存数据 | 检查preprocess.py里的保存路径，创建好目录 |\n| 预训练损失一直不下降 | 超参数不当或数据量太小 | 先增大epoch，或检查上下文长度和词汇表大小是否匹配 |\n| LoRA微调时报错 `KeyError: 'base_model.model.transformer.h.0.attn.Wq'` | peft的目标模块名与你的模型结构不符 | 打印模型所有参数名，根据实际名称修改 `target_modules` |\n| 评估时生成的文本全是乱码 | 分词器的词汇表索引不一致 | 确保所有地方加载同一个词汇表文件（保存并加载 token_to_id/id_to_token 字典） |\n\n### 5.5 检查清单与 Git 提交\n\n一切跑通后，做最后三件事：\n\n1. **补充 `requirements.txt`**  \n   确认里面包含了所有用到的库（pytorch, transformers, peft, wandb 等），再加一个 `torchvision` 通常不需要，但如果有，也加上。\n\n2. **更新 `README.md` 的运行章节**  \n   明确写出：\n\n   ```\n   ## 全流程运行\n   conda create -n tinyllm python=3.10\n   conda activate tinyllm\n   pip install -r requirements.txt\n   bash run_all.sh   # 一键运行，或者逐步运行下方命令\n   ```\n\n3. **将成果提交到 Git**\n\n   ```bash\n   git add -A\n   git commit -m \"端到端流水线测试通过，所有步骤可一键运行\"\n   # 也可以推送到远程仓库\n   git push origin main\n   ```\n\n现在，你的项目就从一个“文件夹里散落着脚本”的状态，变成了**一个可以交付的完整原型**。其他人拿到后，只需按照 README 操作，就能复现你的微型LLM训练全流程。\n\n---\n\n这一步你学会了什么呢？  \n– **全流程意识**：机器学习项目不是“跑通一个脚本就完事”，而是多个阶段必须串成一条无缝的线。  \n– **工程素养**：通过自动化测试（脚本里的状态检查），及时发现断点，而不是手动摸索。  \n– **可复现性**：别人能跑通你的代码，你的实验才算真正“完成”。"
+      "0": "本课沿原目录把已有模块串起来，保留随机初始化微调、预训练后微调和LoRA三组实验。优先迁入前课已验证代码，目录划分只负责数据、模型、训练和评估边界，不重新发明组件。模型与原始语料路径集中记录。\n\n目录只分职责；三组实验使用同一模型定义和数据入口，避免比较中混入架构差异。\n\n核对：每个脚本职责明确，并能找到前课对应模块。",
+      "1": "读取真实UTF-8语料，记录字符数、来源和训练/验证边界。微型模型与少量文本用于端到端方法验证，不能代替大规模预训练能力。分词前保留原始数据，方便检查空白、重复段落与意外编码问题。\n\n小文本可以验证方法链路；保留原件使分词或清洗后的异常能够反查来源。\n\n核对：语料可读取，划分边界与来源可追溯。",
+      "2": "保留原基本分词实验，但正则要处理空白，否则整段词组会被当成一个token。词表加入未知词与EOS，固定映射并存盘；指令阶段必须用同一映射处理未见词。可另做BPE对照，但不能在已有权重中无记录地更换ID含义。\n\n嵌入第i行只理解当初分配给ID i的token；无记录地换词表会改变已学权重的含义。\n\n核对：空格能分词，未知token可编码，词表映射已保存。",
+      "3": "先划分连续token区间，再在各区间生成T=64的滑动窗口；stride=1会有大量重叠，不能随后随机拆窗口来评估。复用第7课的数据集逻辑，逐项检查目标比输入前进一格，并记录实际样本数。\n\nstride=1制造大量重叠样本；先划分区间再开窗口，避免相似片段跨训练与验证。\n\n核对：窗口不跨训练/验证边界，输入目标正确错位。",
+      "4": "沿用第15课GPTModel，只替换为原微型配置并补齐该类需要的qkv_bias等键。vocab_size来自本次固定词表；位置表长度64约束预训练与指令输入。此处嵌入检查是已有模型接口复核，不需要再写一个临时GPT类。\n\n长度64同时约束预训练和指令输入；更长文本不能仅靠改tokenizer就突破位置表。\n\n核对：小配置可实例化，输入ID均在词表范围内。",
+      "5": "从已验证模块导入LayerNorm、注意力、FFN与Block，前向输出(2,64,V)。同一模型实现将服务三组实验，避免各分支结构不同。先检查因果mask与形状，再接训练；贪心生成也沿用第15课接口。\n\n先检查因果mask与保形；若各实验分支另写架构，结果差异就不只来自训练方法。\n\n核对：三组实验引用同一个GPTModel和生成函数。",
+      "6": "pretrain.py加载当前分词与窗口数据，复用训练循环并保存权重、配置、词表和日志。先单batch验证更新，再执行完整预算。这里测得的loss说明当前小语料上的拟合，不能用几分钟训练声明获得通用指令能力。\n\n后续实验既需要权重也需要原词表；小语料loss降低只说明当前目标拟合，不代表通用指令能力。\n\n核对：预训练检查点可重新加载，含匹配词表与真实曲线。",
+      "7": "用与预训练完全一致的分词器格式化指令，构造回答loss mask。64长度容易截掉回答，必须统计每条有效回答token数，过滤全mask样本或明确调整长度及位置表策略。不要把丢失全部回答的样本继续用于训练。\n\n同词表只保证ID一致，不保证回答未被截断；每条样本都要统计实际保留的监督目标。\n\n核对：每个训练样本保留至少一个有效回答目标。",
+      "8": "随机初始化组不加载pretrained.pt，直接用相同指令数据和固定预算训练。保存初始化种子、数据顺序与训练配置。它是用于检验预训练影响的对照，不预先规定一定最差；如果更换学习率，也需在报告中说明混入了另一变量。\n\n此组用来比较预训练起点的影响；结果高低由实测决定，若学习率不同须记录额外变量。\n\n核对：该组确实从随机权重开始，日志与独立检查点齐全。",
+      "9": "第二组从同一个pretrained.pt开始，复用相同指令划分、mask和评估方法。为隔离预训练作用，先使用可比较的训练设置；若采用原文更小学习率，则将它作为单独配置差异记录，不把结果全部归因于预训练。\n\n比较预训练影响时先控制其他条件；若同时降低学习率，就要把这项差异写入结果说明。\n\n核对：加载前后权重检查通过，两组可比较条件写清。",
+      "10": "第三组同样从pretrained.pt开始，使用第25课已实现的LoRA包装器并冻结基座。原PEFT示例中的Wq/Wk/Wv不匹配本课W_query/W_key/W_value命名，不能直接照抄。保存目标层和增量，验证零初始化时输出与基座一致。\n\n包装器必须匹配真实模块名称；不能把另一模型的Wq/Wk/Wv目标配置直接复制过来。\n\n核对：实际目标层被包装，基座不变且A/B可更新。",
+      "11": "对三组使用同一测试指令、解码策略与有效目标口径，计算真实loss/PPL并保存逐题输出。小数据未必呈现预期排序，结果表不预填3.5/2.1/2.3等示例数。模型评分与人工观察都需引用实际输出，不能从训练loss推断响应质量。\n\n训练loss不能替代响应质量；即使排序不符合预期，也应保留实际输出并分析原因。\n\n核对：三组表格由实际日志生成，并包含对应样例。",
+      "12": "README写完整命令、依赖、数据来源、模型配置、词表、检查点关系和三组实测结果。至少三条观察要能指向日志或样例，改进方向说明待验证假设。记录工作台实验的规模边界，让读者知道完整GPT-2/Ollama任务在哪里完成。\n\n结论要对应可打开的证据；小模型工作台的规模边界与完整GPT-2/Ollama任务分别说明。\n\n核对：按README可定位每个产物及产生它的命令。",
+      "13": "从干净输出目录按预处理、预训练、三组微调、评估顺序运行，检查每一步使用的输入文件来自本轮。验证重载输出、mask和结果行完整性；本地保存代码与记录即可支持复现。提交仓库是原项目交付步骤，不涉及自动上传学习记录。\n\n每一步只读取明确属于本轮的输入；重载一致性与结果完整性共同验证整条项目链路。\n\n核对：三种模式均有独立产物，重新运行能重现流程与指标口径。"
     },
     "autopilotIdx": 9,
-    "mode": "autopilot"
+    "mode": "autopilot",
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

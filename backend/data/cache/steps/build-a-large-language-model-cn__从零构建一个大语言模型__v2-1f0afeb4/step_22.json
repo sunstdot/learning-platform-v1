@@ -1,0 +1,126 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "模型怎样分清要做的事、提供的材料和期望的回答？",
+    "previous": "复用第7课的错位目标，以及第21课处理不同长度文本的经验。",
+    "outcome": "能构造指令样本，区分填充屏蔽与仅响应位置参与损失的策略。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_119",
+        "title": "7.1 指令遵循微调简介",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_120",
+        "title": "7.2 为监督指令微调准备数据集",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_122",
+        "title": "Listing 7.2 Implementing the prompt formatting function",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_129",
+        "title": "7.3 将数据组织成训练批次",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_130",
+        "title": "Listing 7.4 Implementing an instruction dataset class",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      },
+      {
+        "chunk_id": "chunk_131",
+        "title": "Listing 7.5 Implementing a custom batch collate function",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/7.%E6%8C%87%E4%BB%A4%E9%81%B5%E5%BE%AA%E5%BE%AE%E8%B0%83.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "指令样本",
+        "explanation": "包含任务指令、可选输入材料和期望回答的数据记录。",
+        "analogy": "",
+        "first_step": "step_22"
+      },
+      {
+        "name": "损失掩码",
+        "explanation": "指定哪些目标位置参与损失；填充或提示位置可按训练策略被忽略。",
+        "analogy": "",
+        "first_step": "step_22"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "词元编号",
+        "from_step": "step_5",
+        "reminder": "词汇表中标识一个词元的整数索引，本身不表示语义大小。"
+      },
+      {
+        "name": "填充",
+        "from_step": "step_21",
+        "reminder": "用特定词元把不同长度的序列补成批次所需的统一长度。"
+      },
+      {
+        "name": "滑动窗口",
+        "from_step": "step_7",
+        "reminder": "从连续词元序列中按固定长度和步幅截取训练片段。"
+      },
+      {
+        "name": "交叉熵损失",
+        "from_step": "step_16",
+        "reminder": "以正确目标的负对数概率衡量预测误差，再对有效位置求平均。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 22",
+      "file": "run.py",
+      "focus": "指令、输入、回答与有效目标位置"
+    },
+    "sessions": [
+      {
+        "title": "先让一条样本的边界可见",
+        "minutes": 15,
+        "explanation": "分类样本提供文本和类别，指令样本提供“要做什么”、可选材料，以及期望模型生成的回答。先把一条记录按稳定模板拼成文本，再分词；训练和生成时提示格式应保持一致。下面的任务是把输入词转换为大写，回答由数据作者提供，不是模型现场生成。显式分隔符帮助我们辨认边界，但它们没有自动赋予模型遵循指令的能力，模型仍须从样本中学习。生成时只给指令和材料，不能把参考回答一起塞进去后再宣称模型答对。现在先检查有无输入材料的两种格式。",
+        "code": "sample = {'instruction': '转换为大写', 'input': 'apple', 'output': 'APPLE'}\nprompt = f\"指令：{sample['instruction']}\\n输入：{sample['input']}\\n回答：\"\nprint('生成时的输入：', prompt)\nprint('训练时的完整样本：', prompt + sample['output'])",
+        "expected": "生成提示止于“回答：”，训练文本才追加 APPLE 作为期望后续。",
+        "check": {
+          "question": "评估时为什么不应把参考回答放进提示？",
+          "options": [
+            "回答会自动变成整数",
+            "参考回答不能被编码",
+            "它会泄漏本应由模型生成的结果"
+          ],
+          "answer": 2,
+          "explanation": "把答案作为已知输入会污染评估，不能再据此判断模型能否独立完成指令。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "分清两种屏蔽的目的",
+        "minutes": 20,
+        "explanation": "批次中的样本长度不同，需要填充到统一长度；填充位置通常不应作为语言目标。还可以选择只让回答部分参与损失，同时保留提示作为输入条件。两种屏蔽分别解决“补齐内容不是任务答案”和“训练关注哪些文本位置”，不能混为一谈。原书主线先屏蔽多余填充，课程的微型指令实验采用仅响应损失作为明确扩展。工作台会展示目标与有效位置，忽略值只放在目标里，不能当作词元编号送进嵌入层。错位后重新核对回答第一个目标的位置，避免误屏蔽或意外纳入提示。",
+        "code": "from run import run_lesson\nprint(run_lesson(22))",
+        "expected": "能区分输入 token、目标 token 与忽略位置；回答目标保留，填充目标被忽略。",
+        "check": {
+          "question": "提示位置不计入损失，是否意味着模型输入中也要删掉提示？",
+          "options": [
+            "不是，提示仍提供生成回答所需的条件",
+            "是，模型只能看到回答",
+            "是，所有位置必须使用同样掩码"
+          ],
+          "answer": 0,
+          "explanation": "损失掩码决定哪些预测被评分，不等于从输入中删除相关上下文。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "instruction",
+      "title": "指令、输入、回答与有效目标位置"
+    },
+    "reflection": "记录一个本应参与或不参与损失的位置，并解释你的选择。",
+    "next_preview": "下一课保持这些数据规则，直接复用训练循环进行指令训练。"
+  },
+  "aiCache": {}
+}

@@ -149,7 +149,7 @@
       {
         "order": 10,
         "action": "训练后评估并打印准确率",
-        "detail": "调用 evaluate 函数，输出测试准确率，保证 >80%。\n```python\ntrain_acc = evaluate(model, train_loader)\ntest_acc = evaluate(model, test_loader)\nprint(f'Train Accuracy: {train_acc*100:.2f}%')\nprint(f'Test Accuracy: {test_acc*100:.2f}%')\n```",
+        "detail": "调用 evaluate 函数，输出真实训练与测试准确率。>80% 是本练习目标，而非随机初始化与划分下的保证；未达到时检查数据、训练与超参数，不能更改输出冒充通过。\n```python\ntrain_acc = evaluate(model, train_loader)\ntest_acc = evaluate(model, test_loader)\nprint(f'Train Accuracy: {train_acc*100:.2f}%')\nprint(f'Test Accuracy: {test_acc*100:.2f}%')\n```",
         "related_knowledge": [
           "k5"
         ]
@@ -410,23 +410,685 @@
           "why_needed": "训练循环中梯度计算不可或缺，理解 backward 确保 loss 能正确下降。"
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "上一课已分清前向、求梯度和更新参数；本课把这些动作接成处理多批数据的训练循环。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_175",
+          "title": "Listing A.4 A multilayer perceptron with two hidden layers",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+        },
+        {
+          "chunk_id": "chunk_179",
+          "title": "Listing A.7 Instantiating data loaders",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+        },
+        {
+          "chunk_id": "chunk_182",
+          "title": "Listing A.9 Neural network training in PyTorch",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+        },
+        {
+          "chunk_id": "chunk_183",
+          "title": "Listing A.10 A function to compute the prediction accuracy",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "梯度与参数更新",
+          "first_step": "step_2",
+          "reminder": "backward 产生梯度，step 使用梯度更新参数；本课只把它们组织成循环。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "导入依赖库",
+          "concise": "沿用同一环境，torch 负责张量，nn 提供可训练层，optim 执行参数更新，DataLoader 负责组织批次。matplotlib 只负责显示结果。先把导入放在文件顶部，后面的各段才能组合成一个从头可运行的脚本。",
+          "expected": "所有依赖可导入，尚未创建或训练模型。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_175",
+              "title": "Listing A.4 A multilayer perceptron with two hidden layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_179",
+              "title": "Listing A.7 Instantiating data loaders",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_182",
+              "title": "Listing A.9 Neural network training in PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "训练脚本里的依赖分别负责什么？",
+            "nodes": [
+              {
+                "label": "nn 模块",
+                "detail": "定义带权重的层，计算预测"
+              },
+              {
+                "label": "optim 模块",
+                "detail": "读取层的参数与梯度，执行更新"
+              },
+              {
+                "label": "DataLoader",
+                "detail": "输出配对的 inputs 与 labels"
+              },
+              {
+                "label": "训练循环",
+                "detail": "取得一批、调用模型、求导并更新"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 3,
+                "label": "提供模型"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "提供更新规则"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "提供批数据"
+              }
+            ],
+            "takeaway": "导入库提供能力；只有循环把数据、模型与优化器连接起来后才会训练。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "生成或加载示例数据集",
+          "concise": "X 的每一行是一条样本、每一列是一项特征；y 是对应类别编号。本例用合成数据学习循环，不涉及文本。输入转 float32，类别标签转 long，才能匹配线性层和交叉熵接口。训练集用于更新参数，留出的测试集用于最后评估。",
+          "expected": "X_train 为 [800,20]，y_train 为 [800]，标签 dtype 为 long。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_177",
+              "title": "Listing A.5 Creating a small toy dataset",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_178",
+              "title": "Listing A.6 Defining a custom Dataset class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "一条特征记录必须配一个类别",
+            "nodes": [
+              {
+                "label": "原数据",
+                "detail": "1000 条样本，每条 20 项特征"
+              },
+              {
+                "label": "训练部分",
+                "detail": "X_train [800,20]；y_train [800]"
+              },
+              {
+                "label": "测试部分",
+                "detail": "留出的 200 条样本用于最终评估"
+              },
+              {
+                "label": "数据类型",
+                "detail": "X 用 float32；y 用 long 类别编号"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "划分训练集"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "划分留出集"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "适配模型与损失"
+              }
+            ],
+            "takeaway": "特征行与标签索引一一对应；训练数据用于更新，测试数据用于观察未见样本表现。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "创建 DataLoader",
+          "concise": "TensorDataset 把同一行的特征和标签绑在一起，DataLoader 每次取出最多 32 对样本。shuffle=True 只打乱训练样本顺序，不拆散 X 与 y 的配对。800 条训练数据组成 25 批；迭代完整个 loader 才算一个 epoch。",
+          "expected": "一批 inputs 为 [32,20]、targets 为 [32]，二者首维一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_178",
+              "title": "Listing A.6 Defining a custom Dataset class",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_179",
+              "title": "Listing A.7 Instantiating data loaders",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "打乱样本不会拆散特征与标签",
+            "nodes": [
+              {
+                "label": "配对数据集",
+                "detail": "第 i 项为 (X[i],y[i])"
+              },
+              {
+                "label": "打乱索引",
+                "detail": "例如按 7、2、9… 取样本对"
+              },
+              {
+                "label": "一批 32 对",
+                "detail": "inputs [32,20]；labels [32]"
+              },
+              {
+                "label": "一轮 25 批",
+                "detail": "800÷32=25，遍历完才是一个 epoch"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "对整对样本重排"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "取 32 条并堆叠"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "遍历剩余批次"
+              }
+            ],
+            "takeaway": "shuffle 改变取样顺序，配对关系与样本总数不变。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "定义模型类",
+          "concise": "nn.Module 会注册 fc1、fc2、fc3 的权重，让优化器找到它们。每个样本依次经过 20→64→64→2 的映射；ReLU 让中间层不只是多次线性变换。末尾两个数是类别 logits，尚未转成概率，保留给交叉熵处理。",
+          "expected": "输入 [B,20] 得到 [B,2]，model.parameters() 包含三层参数。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_175",
+              "title": "Listing A.4 A multilayer perceptron with two hidden layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "20 个特征如何变成两个类别分数？",
+            "nodes": [
+              {
+                "label": "输入特征",
+                "detail": "一批 [B,20]"
+              },
+              {
+                "label": "第一隐藏层",
+                "detail": "Linear：20→64，再接 ReLU"
+              },
+              {
+                "label": "第二隐藏层",
+                "detail": "Linear：64→64，再接 ReLU"
+              },
+              {
+                "label": "类别 logits",
+                "detail": "Linear：64→2，得到 [B,2]"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "加权组合特征"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "非线性变换"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "映射到两类"
+              }
+            ],
+            "takeaway": "最后两个数是未归一化的类别分数；交叉熵直接使用它们。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "实例化模型、损失函数和优化器",
+          "concise": "CrossEntropyLoss 接收未经 softmax 的 logits 和整数类别标签，内部完成相应的归一化与负对数计算。Adam 保存需要更新的参数及更新状态；声明优化器不会立即训练，只有后面的 step() 才修改权重。",
+          "expected": "单批输出和标签可计算出标量 loss；优化器持有模型参数。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_182",
+              "title": "Listing A.9 Neural network training in PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "check": {
+            "question": "把 logits 交给 CrossEntropyLoss 前应做什么？",
+            "options": [
+              "先做 softmax",
+              "直接传 logits 和整数标签",
+              "只传 argmax 类别"
+            ],
+            "answer": 1,
+            "explanation": "交叉熵内部处理 logits 的归一化；提前 argmax 会丢失分数和可用的梯度路径。"
+          },
+          "illustration": {
+            "title": "损失与优化器围绕同一份参数工作",
+            "nodes": [
+              {
+                "label": "模型参数 w",
+                "detail": "model.parameters() 暴露已注册权重"
+              },
+              {
+                "label": "预测与标签",
+                "detail": "logits [B,2]；labels [B]"
+              },
+              {
+                "label": "交叉熵 loss",
+                "detail": "用正确类别编号计算标量误差"
+              },
+              {
+                "label": "Adam",
+                "detail": "持有 w 引用；step 才更新 w"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "前向计算"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "比较目标类别"
+              },
+              {
+                "from": 0,
+                "to": 3,
+                "label": "传入同一参数"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "反向后提供梯度"
+              }
+            ],
+            "takeaway": "创建 Adam 不会立即训练，也不会创建第二个模型；它更新原模型的参数。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "设置训练超参数",
+          "concise": "epoch 是完整遍历一次训练集，不是一次参数更新。本例每 epoch 有 25 批，因此 50 个 epoch 最多执行 1250 次 step。train_losses 记录每轮平均值，后面才能比较整个训练过程，不能只看最后一批。",
+          "expected": "num_epochs 与空列表已准备好，能解释 epoch、batch 和 step 的区别。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_182",
+              "title": "Listing A.9 Neural network training in PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "50 个 epoch 对应多少次更新？",
+            "nodes": [
+              {
+                "label": "训练集 800 条",
+                "detail": "每批 32 条，共 25 批"
+              },
+              {
+                "label": "遍历一轮",
+                "detail": "25 个 batch → 25 次 optimizer.step"
+              },
+              {
+                "label": "训练 50 轮",
+                "detail": "25×50=1250 次更新"
+              },
+              {
+                "label": "记录曲线",
+                "detail": "每轮保存一个平均损失，共 50 点"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "按批迭代"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "完整重复 50 次"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "汇总本轮损失"
+              }
+            ],
+            "takeaway": "epoch 计数与 step 计数不同；曲线记录的是每轮平均值。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "编写训练循环主体",
+          "concise": "每批依次清梯度、计算 logits 和 loss、backward、step。loss.item() 只取数值记录；乘 inputs.size(0) 是把批平均损失还原为批损失总和，最终按样本数平均。即使最后一批较小，也不会被错误地赋予同样权重。",
+          "expected": "参数在 step 后发生变化，train_losses 每个 epoch 增加一个平均损失。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_182",
+              "title": "Listing A.9 Neural network training in PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "check": {
+            "question": "哪个调用真正按照梯度更新模型参数？",
+            "options": [
+              "loss.backward()",
+              "optimizer.zero_grad()",
+              "optimizer.step()"
+            ],
+            "answer": 2,
+            "explanation": "backward 计算梯度，zero_grad 清旧梯度，step 使用这些梯度更新参数。"
+          },
+          "visualization": {
+            "type": "training",
+            "title": "一个 batch 的前向、损失、反向与更新"
+          },
+          "workbench": {
+            "command": "python original_course.py 3",
+            "file": "course.py",
+            "focus": "补充小网络训练：运行 2→4→2 网络，检查损失和参数变化。它只验证训练循环，原课 20→64→64→2 的数据与准确率验收仍需独立完成。"
+          },
+          "illustration": {
+            "title": "批平均损失为何要乘批大小？",
+            "nodes": [
+              {
+                "label": "本批前向",
+                "detail": "清梯度后计算 logits 与平均 loss"
+              },
+              {
+                "label": "梯度与更新",
+                "detail": "backward 写梯度；step 改权重"
+              },
+              {
+                "label": "累计损失总和",
+                "detail": "例如 32×0.5 + 8×1.0 = 24"
+              },
+              {
+                "label": "按样本平均",
+                "detail": "24÷40=0.6，而非两批均值 0.75"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "完成一批训练"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "按批大小加权"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "除总样本数"
+              }
+            ],
+            "takeaway": "训练的求导使用 batch loss；展示整轮损失时，要让每条样本权重相同。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "绘制损失曲线",
+          "concise": "横轴是 epoch，纵轴是每轮平均训练损失。总体下降说明模型更贴合训练样本，但随机批次可能造成局部波动，不要求每一点严格更低。只看这条曲线不能判断泛化；还要结合后面的留出集结果。",
+          "expected": "图上点数等于 num_epochs，能够描述总体趋势及波动。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_182",
+              "title": "Listing A.9 Neural network training in PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "曲线上的一个点代表一整轮",
+            "nodes": [
+              {
+                "label": "每批损失",
+                "detail": "同一轮内会随批数据波动"
+              },
+              {
+                "label": "本轮平均",
+                "detail": "按样本数加权汇总成一个值"
+              },
+              {
+                "label": "epoch 曲线",
+                "detail": "横轴轮数，纵轴本轮平均损失"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "汇总一轮"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "每轮添加一点"
+              }
+            ],
+            "takeaway": "训练损失总体下降表示拟合训练集在改善；局部波动正常，泛化还需留出集验证。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "实现评估函数",
+          "concise": "eval 切换 Dropout 等模块的行为，no_grad 关闭梯度记录，两者配合做评估。沿类别轴取最大 logit 的索引就是预测类别；累计正确样本数除以总样本数得到准确率。这里不调用 backward 或 step，因此参数不改变。",
+          "expected": "evaluate 返回 0 到 1 之间的准确率，评估前后参数一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_182",
+              "title": "Listing A.9 Neural network training in PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_183",
+              "title": "Listing A.10 A function to compute the prediction accuracy",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "visualization": {
+            "type": "classification",
+            "title": "两个类别 logits 与准确率"
+          },
+          "illustration": {
+            "title": "准确率由类别索引逐条比较得到",
+            "nodes": [
+              {
+                "label": "评估模式",
+                "detail": "eval + no_grad，冻结本次参数更新"
+              },
+              {
+                "label": "模型 logits",
+                "detail": "示例两条为 [0.2,1.1]、[2.0,0.3]"
+              },
+              {
+                "label": "预测与标签",
+                "detail": "argmax → [1,0]；标签为 [1,1]"
+              },
+              {
+                "label": "准确率",
+                "detail": "正确 1 条 ÷ 总共 2 条 = 50%"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "前向而不求导"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "沿类别轴取最大"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "累计正确个数"
+              }
+            ],
+            "takeaway": "准确率比较的是类别索引；评估过程不调用 backward 或 step。"
+          }
+        },
+        {
+          "order": 10,
+          "action": "训练后评估并打印准确率",
+          "concise": "分别计算训练集和测试集准确率，观察模型是否只记住训练样本。80% 是原练习的目标，不是随机数据、划分和初始化下的保证；未达到时应检查划分、标签、训练循环与学习率，并记录实际结果，避免反复挑选测试集。",
+          "expected": "打印真实的两组准确率，并能解释两者差距。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_183",
+              "title": "Listing A.10 A function to compute the prediction accuracy",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "detail_override": "调用 evaluate 函数，输出真实训练与测试准确率。>80% 是本练习目标，而非随机初始化与划分下的保证；未达到时检查数据、训练与超参数，不能更改输出冒充通过。\n```python\ntrain_acc = evaluate(model, train_loader)\ntest_acc = evaluate(model, test_loader)\nprint(f'Train Accuracy: {train_acc*100:.2f}%')\nprint(f'Test Accuracy: {test_acc*100:.2f}%')\n```",
+          "illustration": {
+            "title": "训练集与测试集回答两个不同问题",
+            "nodes": [
+              {
+                "label": "同一训练后模型",
+                "detail": "固定参数，分别运行两个 loader"
+              },
+              {
+                "label": "训练准确率",
+                "detail": "衡量见过样本上的分类表现"
+              },
+              {
+                "label": "测试准确率",
+                "detail": "衡量留出样本上的分类表现"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "评估训练数据"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "评估留出数据"
+              }
+            ],
+            "takeaway": "两者差距大可能提示泛化问题；80% 是练习目标，应如实记录实际结果。"
+          }
+        },
+        {
+          "order": 11,
+          "action": "保存完整脚本",
+          "concise": "把数据、模型、训练与评估按依赖顺序放进 mlp_train.py。新进程从头运行能暴露 Notebook 中隐藏的变量依赖。保留随机种子、超参数和训练曲线；以后替换成文本模型，训练循环的核心顺序仍然相同。",
+          "expected": "脚本独立运行后产生训练曲线和两组准确率。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_175",
+              "title": "Listing A.4 A multilayer perceptron with two hidden layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_182",
+              "title": "Listing A.9 Neural network training in PyTorch",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            },
+            {
+              "chunk_id": "chunk_183",
+              "title": "Listing A.10 A function to compute the prediction accuracy",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+            }
+          ],
+          "illustration": {
+            "title": "新进程能否从零运行完整脚本？",
+            "nodes": [
+              {
+                "label": "mlp_train.py",
+                "detail": "依赖、数据、模型、训练、评估顺序保存"
+              },
+              {
+                "label": "全新 Python 进程",
+                "detail": "没有 Notebook 中之前的变量"
+              },
+              {
+                "label": "可复现输出",
+                "detail": "由脚本自身创建模型并得到曲线与指标"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "命令行启动"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "执行全部定义"
+              }
+            ],
+            "takeaway": "从头运行能发现隐藏变量依赖；随机种子与超参数也要跟脚本一起保存。"
+          }
+        }
+      ],
+      "practice_support": {
+        "3": {
+          "solution": "在创建训练 loader 前，从现有训练集再划分验证集；测试集保留到最终评估。可对 TensorDataset 做可复现划分：\n```python\nfull_train = TensorDataset(X_train, y_train)\nn_val = len(full_train) // 5\ntrain_set, val_set = torch.utils.data.random_split(\n    full_train, [len(full_train) - n_val, n_val],\n    generator=torch.Generator().manual_seed(42))\ntrain_loader = DataLoader(train_set, batch_size=32, shuffle=True)\nval_loader = DataLoader(val_set, batch_size=32, shuffle=False)\n\ndef validation_metrics(model, loader):\n    model.eval()\n    loss_sum, correct, total = 0.0, 0, 0\n    with torch.no_grad():\n        for xb, yb in loader:\n            logits = model(xb)\n            n = len(yb)\n            loss_sum += criterion(logits, yb).item() * n\n            correct += (logits.argmax(1) == yb).sum().item()\n            total += n\n    return loss_sum / total, correct / total\n```\n训练前创建 val_losses=[]、val_accuracies=[]。在原循环每个 epoch 的训练结束后调用 validation_metrics，分别追加结果；下一轮开头仍调用 model.train()。最后 plt.plot(train_losses,label='train')、plt.plot(val_losses,label='validation')，加图例并输出准确率。如果训练损失继续下降而验证损失上升，这是过拟合的信号，不能用测试集反复挑选 epoch。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "autopilot": {
-      "0": "我们来拆解这一步：**导入依赖库**。想象一下，你正要开始做一道复杂的菜，但你现在连锅碗瓢盆、菜谱、调料都还没拿出来。这一步，就是把你需要用到的所有“工具包”从柜子里拿出来，摆到操作台上。\n\n---\n\n## 1. 生活化类比：开餐厅前的准备\n\n假设你要开一家小面馆，你需要提前准备四类东西：\n\n- **基础工具**：炉灶、菜刀、锅。它们什么菜都能做，但只有它们，你得自己从零开始切菜、生火，非常慢。（对应 `torch`，最基础的张量计算）\n- **预制料理包**：现成的红烧牛肉、酸菜鱼调理包。你不用从头研究配方，拆开就能用，省时省力。（对应 `torch.nn`，里面装着现成的层、激活函数、损失函数）\n- **调味机器人**：一个自动帮你尝味道、调整盐和糖的智能调料盒。你告诉它“太淡了”，它就自动按规则加盐。（对应 `torch.optim`，帮你自动调整模型参数）\n- **采购助手**：每天帮你洗菜、切菜、按份量分装好，随叫随到。（对应 `torch.utils.data`，负责加载数据、分批、打乱）\n- **摆盘装饰**：最后你可以拍张美照发朋友圈。（对应 `matplotlib.pyplot`，用来画损失曲线、看训练过程）\n\n现在，你需要做的第一件事就是把它们“叫”到厨房里来，用代码告诉 Python：“我要开工了，把这几箱工具打开！”\n\n---\n\n## 2. 这一步到底要做什么（白话核心）\n\n用最少的专业词讲，**这一步就是把你写神经网络时会用到的现成工具箱加载进来**，让 Python 知道它们都在哪里。如果不加载，你就得自己手写所有计算，比如：\n\n- 没了 `torch`，你得自己写矩阵乘法。\n- 没了 `nn`，你得自己写一个线性层（`y = wx + b`）的公式和梯度？\n- 没了 `optim`，你得自己写更新参数的规则。\n- 没了 `DataLoader`，你得自己写循环来切分数据、打乱顺序。\n\n这些现成工具就像你手机里的 App，不用它们当然也能打电话（直接拨号），但你会错过拍照、导航、聊天这些强大功能。导入它们，就是为了**站在巨人的肩膀上，用几行代码完成复杂的事情**。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化概念 | 代码里导入的东西 | 它在训练循环中的角色 |\n|------------|------------------|----------------------|\n| 基础工具（炉灶、菜刀） | `import torch` | 提供核心计算能力：张量（带梯度的多维数组）、自动求梯度，所有神经网络操作的地基。 |\n| 预制料理包（红烧牛肉包） | `import torch.nn as nn` | 神经网络模块库：里面有全连接层、卷积层、激活函数、损失函数等“菜谱组件”，搭积木一样拼出网络。 |\n| 调味机器人（自动放盐） | `import torch.optim as optim` | 优化器库：里面装着 SGD、Adam 等调整参数（即“菜的口味”）的策略。你告诉它梯度，它负责更新模型参数。 |\n| 采购助手（洗切分装） | `from torch.utils.data import DataLoader, TensorDataset` | 数据工具：`TensorDataset` 把数据（特征和标签）打包成一组；`DataLoader` 负责分批、打乱、多线程读取，像外卖小哥一样批量送菜。 |\n| 摆盘装饰（拍照发朋友圈） | `import matplotlib.pyplot as plt` | 画图库：训练时画出损失下降的曲线图，让你一眼看出模型正在“越学越好”，还是卡住了。 |\n\n我们经常给长模块起小名，比如 `import torch.nn as nn`，以后写 `nn.Linear` 就很方便，不用每次都打 `torch.nn.Linear`。\n\n---\n\n## 4. 一个很小的数字例子，逐步算出结果\n\n这里我们不用复杂的数字计算，而是用一个**微观例子**来展示：为什么需要它们，以及它们一起工作的样子。\n\n假设你有一条数据：房屋面积 `x = 80 平米`，房价 `y = 200 万`。你希望模型是简单的直线方程：`房价 ≈ w × 面积 + b`。\n\n### 第一步：用 `torch` 创建数据（厨房现场打鸡蛋）\n\n```python\nimport torch\nx = torch.tensor([[80.0]])   # 面积，一个数字\ny = torch.tensor([[200.0]])  # 价格，一个数字\n```\n\n`torch.tensor` 就像一个带有记忆功能的纸，它会记住所有在上面进行的计算，以便将来“复盘”（求梯度）。如果不用 `torch`，你用的就是普通 Python 数字，根本没法自动算梯度。\n\n### 第二步：用 `nn.Linear` 搭一个“空壳直线”（拆一包现成香料）\n\n```python\nimport torch.nn as nn\nmodel = nn.Linear(in_features=1, out_features=1)  # 输入1个数，输出1个数\n```\n\n`nn.Linear` 里面自动包含了你要的 `w` 和 `b`，它们是随机初始化的。不信我们看看它们的值：\n\n```python\nprint(f\"当前 w = {model.weight.item():.4f}\")   # item() 取出数字\nprint(f\"当前 b = {model.bias.item():.4f}\")\n```\n输出可能是：\n```\n当前 w = 0.4532\n当前 b = -0.1234\n```\n你看，一行代码就有了一个完整的“方程”。如果纯手写，你得自己定义 `w` 和 `b`，然后自己写 `y_pred = w*x + b`，还得手动处理梯度。`nn` 就是帮你做了这些脏活。\n\n### 第三步：用 `optim` 喊来“调盐机器人”\n\n```python\nimport torch.optim as optim\noptimizer = optim.SGD(model.parameters(), lr=0.01)\n```\n\n`model.parameters()` 就是模型里所有需要调整的参数（这里的 `w` 和 `b`）。`optim.SGD` 是一种基本的优化策略（随机梯度下降），它会按 `学习率 (lr) = 0.01` 的步子去扭 `w` 和 `b`。你只需往后说一句 `optimizer.step()`，它自己就会更新参数。\n\n### 第四步：用 `DataLoader` 准备批量送菜\n\n假设不止一间房，而是两间房：\n\n```python\nfrom torch.utils.data import DataLoader, TensorDataset\nX = torch.tensor([[80.0], [100.0]])  # 两间房的面积\nY = torch.tensor([[200.0], [250.0]]) # 对应房价\ndataset = TensorDataset(X, Y)\nloader = DataLoader(dataset, batch_size=2, shuffle=True)\n```\n\n`DataLoader` 把你这两条数据一次性装进一个锅里（batch），打乱顺序（shuffle），并准备好循环。如果你有上百万条数据，它会每次只送一小批，不会撑爆你的电脑内存。\n\n### 第五步：用 `matplotlib` 画图看看\n\n等训练了几步之后，你可以这么画：\n\n```python\nimport matplotlib.pyplot as plt\nloss_values = [100.0, 64.0, 36.0]  # 举例的损失值\nplt.plot(loss_values)\nplt.xlabel(\"训练步数\")\nplt.ylabel(\"损失（误差）\")\nplt.title(\"训练过程中误差越来越小\")\nplt.show()\n```\n\n这让你直观地看到损失有没有在下降。没有 `pyplot`，你就得盯着控制台上的一串数字瞎猜。\n\n你看看，就这 `import` 的几行代码，帮我们省去了从头造轮子的巨大工作量。\n\n---\n\n## 5. 可运行代码（附中文注释）\n\n下面就是这一步的完整导入代码。你可以直接复制到一个 `.py` 文件，或 Jupyter notebook 里运行。这里不会做任何训练，只是把所有工具叫醒。\n\n```python\nimport torch  # 核心：张量计算 + 自动求梯度（即自动帮你算“怎样调味最好”）\n\nimport torch.nn as nn  # 神经网络模块：包含各种层、激活函数、损失函数等“菜谱”\n# as nn 是个别名，以后直接写 nn.Linear 就行了\n\nimport torch.optim as optim  # 优化器：SGD、Adam 等，用来更新模型参数（相当于自动调味）\n\nfrom torch.utils.data import DataLoader, TensorDataset  \n# 从数据工具包里取出两个最常用的家伙：\n# - TensorDataset: 把特征 X 和标签 Y 包成一对，方便一起拿\n# - DataLoader: 负责分批(batch)、洗牌(shuffle)、多线程加载数据\n\nimport matplotlib.pyplot as plt  \n# 画图工具：训练时画损失曲线、看预测结果，让训练过程一目了然\n```\n\n---\n\n到这里，你已经把所有“厨房设备”都启动好了。接下来的步骤，才是真正用它们来训练一个能自动识别的神经网络。走稳这一步，后面就会像拼乐高一样丝滑。",
-      "1": "把这一步想象成：**我们要学做菜，首先得有食材，而且得把食材分成“练习用”和“考试用”两堆**。现在你还没能力去菜市场买真菜（真实数据），那怎么办呢？我们先用一台“自动食材制造机”，调好几个旋钮，它就能唰唰唰吐出我们需要的模拟食材。这台机器就是 `make_classification`。\n\n---\n\n## 1. 生活化类比：厨师学做菜，先拿到练习食材\n\n你想当一个能分辨“辣菜”和“不辣菜”的厨师（这就是**二分类**问题）。  \n但你还不会做菜，所以你需要一堆已经贴好标签的菜来练习：每个菜盘子里有 20 种调料的信息（比如盐、糖、酱油…的用量），盘子外面贴着“辣/不辣”的标签。  \n\n为了确保你最后不是“只记住了练习菜的样子”，我们会把所有菜**随机分成两堆**：\n- 一堆 800 盘，给你平时练手（**训练集**）\n- 一堆 200 盘，锁在柜子里，等你觉得自己练好了，再拿出来考你（**测试集**）\n\n这个“拿到食材并分成练习堆和考试堆”的动作，就是今天这一步要做的全部事情。\n\n---\n\n## 2. 用最少专业词，讲清楚这一步到底做什么\n\n这一步我们从 `sklearn`（一个 Python 机器学习工具包）里借来一个数据生成器，它会帮我们“伪造”一份表格数据：\n- **输入 X**：一个二维表格，每一行是一个样本，每一列是一个特征（比如刚才说的调料用量）。这里我们有 `n_features=20` 个特征，`n_samples=1000` 个样本。\n- **标签 y**：每一行对应的类别，`0` 或 `1`，表示“不辣”或“辣”（因为 `n_classes=2`）。\n- 然后我们用 `train_test_split` 把这份数据随机切成训练集（80%）和测试集（20%）。\n- 最后，我们把普通的 `numpy` 数组转换成 PyTorch 认识的 **张量（Tensor）**。你可以把“张量”简单理解为 PyTorch 里的“超级数组”——它能自动记录运算轨迹，方便后面做自动求导。\n\n**为什么需要这一步？**  \n因为后续的训练循环必须有一份“看得见摸得着”的数据来喂给网络。没有数据，我们定义的那些 `nn.Linear`、损失函数、优化器就都像没米下锅的巧妇。\n\n**新增的专业概念只有三个**，我会马上解释：\n1. **`make_classification`**：创造仿真分类数据的函数。\n2. **`train_test_split`**：把数据随机分成训练/测试两部分的函数。\n3. **`torch.tensor(…, dtype=…)`**：把普通数组转成 PyTorch 张量，并指定数据类型。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化说法 | 对应代码 / 术语 | 通俗解释 |\n|-----------|----------------|---------|\n| 自动食材制造机 | `make_classification(…)` | 根据你给的“菜单参数”，自动生成一堆符合规则的假数据和一个正确答案标签。 |\n| 旋钮：做多少盘菜 | `n_samples=1000` | 总共生成 1000 条数据。 |\n| 每盘菜有多少种调料信息 | `n_features=20` | 每个样本有 20 个输入特征（比如 20 个传感器读数）。 |\n| 菜分成几类 | `n_classes=2` | 标签是 0 和 1 两类。 |\n| 配方固定，每次生成一样 | `random_state=42` | 随机种子，保证每次运行生成的数据完全一样（方便调试）。 |\n| 把菜随机分成练习堆和考试堆 | `train_test_split(X, y, test_size=0.2)` | 把 X 和 y 按 8:2 比例随机拆分，train 拿 80%，test 拿 20%。 |\n| 把菜放进 PyTorch 专用保鲜盒 | `torch.tensor(…, dtype=torch.float32)` / `torch.long` | 转换数据格式，使其能被 PyTorch 的模型识别。`float32` 用于输入特征，`long`（即 int64）用于类别标签。 |\n\n---\n\n## 4. 小数字例子，手算一遍过程\n\n假设我们想用一个极小的例子来理解数据长什么样。我们调小参数模拟：\n\n```python\nX, y = make_classification(\n    n_samples=6,      # 只要6个样本\n    n_features=3,     # 每个样本3个特征\n    n_classes=2,\n    random_state=1\n)\n```\n\n`X` 可能长这样（数字完全随机，仅示意）：\n\n| 样本 | 特征1 | 特征2 | 特征3 |\n|------|-------|-------|-------|\n| 0    | -0.5  | 1.2   | -0.3  |\n| 1    | 1.1   | -0.9  | 0.8   |\n| 2    | -1.3  | 0.4   | -1.1  |\n| 3    | 2.0   | 1.5   | -0.7  |\n| 4    | -0.2  | -1.8  | 1.0   |\n| 5    | 0.7   | 2.2   | 0.1   |\n\n`y` 对应的标签：\n\n```\n[0, 1, 0, 1, 0, 1]\n```\n\n这表示第0、2、4盘菜是“不辣”（0），第1、3、5盘是“辣”（1）。\n\n现在用 `train_test_split` 拆分（设 `test_size=0.33`，即 1/3 做测试）：\n\n```python\nX_train, X_test, y_train, y_test = train_test_split(\n    X, y, test_size=0.33, random_state=42\n)\n```\n\n按 33% 比例，测试集大概拿 2 个样本（6 × 0.33 ≈ 2）。结果可能是：\n\n- **训练集 X_train**：4 个样本，维度 `(4, 3)`\n- **训练集标签 y_train**：`[1, 0, 1, 0]`\n- **测试集 X_test**：2 个样本，维度 `(2, 3)`\n- **测试集标签 y_test**：`[0, 1]`\n\n这时候我们再把它们转成 PyTorch 张量：\n\n```python\nX_train = torch.tensor(X_train, dtype=torch.float32)\ny_train = torch.tensor(y_train, dtype=torch.long)\nX_test  = torch.tensor(X_test,  dtype=torch.float32)\ny_test  = torch.tensor(y_test,  dtype=torch.long)\n```\n\n现在 `X_train` 不再是一个普通的 `numpy` 数组，而是一个 `Tensor`，你可以把它喂进神经网络了。\n\n---\n\n## 5. 可运行代码与逐行注释\n\n```python\n# 0. 先导入上一步已经学过的 PyTorch 核心包\nimport torch\nimport torch.nn as nn\nimport torch.optim as optim\nfrom torch.utils.data import DataLoader, TensorDataset\n\n# === 第2步：生成示例数据集 ===\n\n# 1. 从 sklearn 引入“数据制造机”和“随机切分工具”\nfrom sklearn.datasets import make_classification\nfrom sklearn.model_selection import train_test_split\n\n# 2. 用 make_classification 生成 1000 条虚拟数据\n#    n_samples=1000   → 总共生成 1000 个样本\n#    n_features=20    → 每个样本有 20 个输入特征（例如 20 种测量值）\n#    n_classes=2      → 标签分成两类（0 和 1）\n#    random_state=42  → 固定随机种子，保证每次运行生成的 X, y 完全一致\nX, y = make_classification(\n    n_samples=1000,\n    n_features=20,\n    n_classes=2,\n    random_state=42\n)\n\n# 3. 将数据随机拆分成训练集（80%）和测试集（20%）\n#    test_size=0.2 表示测试集占 20%，训练集占剩下的 80%\n#    random_state 确保每次拆分结果一致\nX_train, X_test, y_train, y_test = train_test_split(\n    X, y,\n    test_size=0.2,\n    random_state=42\n)\n\n# 4. 把 numpy 数组转换成 PyTorch 的张量（Tensor）\n#    dtype=torch.float32   → 输入特征用 32 位浮点数（绝大多数网络输入的标准格式）\n#    dtype=torch.long      → 标签用长整型（分类任务中标准的整数标签格式）\nX_train = torch.tensor(X_train, dtype=torch.float32)\ny_train = torch.tensor(y_train, dtype=torch.long)\nX_test  = torch.tensor(X_test,  dtype=torch.float32)\ny_test  = torch.tensor(y_test,  dtype=torch.long)\n\n# 5. 打印一下各张量的形状，确认大小没错\nprint(\"训练集输入形状:\", X_train.shape)  # 预期: torch.Size([800, 20])\nprint(\"训练集标签形状:\", y_train.shape)  # 预期: torch.Size([800])\nprint(\"测试集输入形状:\", X_test.shape)   # 预期: torch.Size([200, 20])\nprint(\"测试集标签形状:\", y_test.shape)   # 预期: torch.Size([200])\n```\n\n运行这段代码，你会看到形状分别是 `(800,20)` 和 `(200,20)`，说明数据已经成功分好并转换成张量。\n\n**现在我们手上有了一份“练习食材”和一份“考试食材”，下一步就可以把它们装进“盘子”（DataLoader），然后开始训练了。**\n\n---\n\n这一小步的本质总结：  \n我们用 `sklearn` 的“假数据工厂”快速生成了一份带标签的数据，并把它切割成训练/测试两个部分，最后全部转成 PyTorch 能吃的张量格式。这是整个训练循环的“起手式”——没有数据，后续的前向传播、损失计算、反向传播都无从谈起。",
-      "2": "好，我们这一步要做的事情，用一句话说就是：**把之前准备好的“题目本”和“答案本”装订在一起，然后指定每一次练习做几道题，并且决定是顺序做题还是随机抽题**。下面我用最生活化的方式给你拆开讲。\n\n---\n\n## 1. 生活化的核心类比：餐馆流水线\n\n想象你开了一家小型餐馆，负责做便当。\n\n- 你有一堆**食材**（特征数据 `X`），比如一筐一筐的蔬菜、肉。\n- 每一筐食材都对应一张**点菜单**（标签 `y`），写着这份食材最后应该做成“红烧肉”还是“清蒸鱼”。\n- 你不可能把今天所有 200 份食材同时倒进一口锅里炒，锅没那么大，火候也会乱。所以你必须**分批次**下锅，比如一次炒 32 份。\n- 厨房有一个**自动传送带**，你可以设置它：\n  - 每次从仓库里抽 **32 份食材** + 对应的 **32 张点菜单**，一起送到你手边（这就是 `batch_size=32`）。\n  - 在把你今天要练习的 800 份食材送来时，是**按照上午进料顺序取**，还是**先随机打乱顺序**再取？如果打乱，就像把所有食材筐倒在地上，闭着眼睛重新摞起来，这样每次练习的顺序都不一样（这就是 `shuffle=True`）。\n\n而到了晚上营业结束，你要**考核自己一下**（测试集），那时你会把剩下的 200 份食材原封不动地，按照固定顺序一批批送过来，不打乱，这样你才知道自己的真实水平，不会因为顺序不同导致考核结果忽高忽低（`shuffle=False`）。\n\n---\n\n## 2. 这一步到底在做什么？（白话版）\n\n在代码里，我们已经有了：\n- `X_train`：一个**大表格**（行 = 样本数，列 = 特征数），里面存放训练用的特征。\n- `y_train`：一个**列**，存放每个样本对应的正确类别编号。\n- `X_test`、`y_test`：同样的结构，但留作测试。\n\n现在我们做的，分两个动作：\n\n### 动作 1：把它们“绑”在一起 —— `TensorDataset`\n`TensorDataset` 就像一个透明文件袋，你把 `X_train` 和 `y_train` 放进去，它就自动形成**一对一配对**。你往后取出第 3 份时，它会同时给你第 3 行的特征和第 3 个标签，永远不串行。\n- 训练集文件袋：`train_dataset`\n- 测试集文件袋：`test_dataset`\n\n### 动作 2：交给“传送带机器” —— `DataLoader`\n`DataLoader` 从这个文件袋里，按你指定的规则一批一批往外拿数据。你可以设置两个最重要的开关：\n- **`batch_size`**：一次拿几个样本。比如 32，就是一次给你 32 条特征 + 32 个标签。\n- **`shuffle`**：是否先随机打乱文件袋里的顺序再取。\n  - 训练时：`shuffle=True`，打乱后每次送来的批次内容都不同，防止网络死记顺序。\n  - 测试时：`shuffle=False`，不打乱，保证每次评估结果可复现。\n\n这样，后面写训练循环时，你只需要写：\n```python\nfor data, target in train_loader:\n    # data 就是一批特征，target 就是对应的标签\n    ...\n```\n每次循环都自动拿到一小批，直到所有数据都轮完一遍（一个 epoch）。\n\n---\n\n## 3. 类比与专业术语逐一对应\n\n| 生活场景 | 代码中的概念 | 通俗解释 |\n|---------|-------------|---------|\n| 一筐食材 | 一个样本（一行特征向量，20 个数字） | 就是具体的一条数据 |\n| 点菜单（这道菜叫什么） | 标签 `y`（一个整数，0 或 1） | 这个样本对应的正确类别 |\n| 把食材和点菜单订在一起 | `TensorDataset(X, y)` | 把特征张量和标签张量一对一配对，形成一个数据集对象 |\n| 传送带机器，能分批出料 | `DataLoader(dataset, batch_size, shuffle)` | 一个可以按批次（batch）遍历的数据加载器 |\n| 每次炒 32 份 | `batch_size=32` | 每次从数据集中取出的样本数 |\n| 把今天的食材筐随机打乱 | `shuffle=True` | 在每个训练轮次开始时，随机打乱数据集顺序，防止模型依赖顺序 |\n| 晚上考核食材原样拿来 | `shuffle=False` | 测试时保持原有顺序，确保评估稳定、可比 |\n\n---\n\n## 4. 用一个极小数字例子，走一遍流程\n\n假设我们有 4 个训练样本，特征维度只有 2（方便看清），标签是 0 或 1：\n\n```python\nX_train = [[1.0, 2.0],   # 样本0\n           [3.0, 4.0],   # 样本1\n           [5.0, 6.0],   # 样本2\n           [7.0, 8.0]]   # 样本3\ny_train = [0, 1, 0, 1]   # 对应标签\n```\n\n**第一步：用 `TensorDataset` 绑定**\n`train_dataset = TensorDataset(X_train, y_train)`\n内部就相当于一个花名册：\n索引 0 → 特征 `[1,2]`，标签 `0`\n索引 1 → 特征 `[3,4]`，标签 `1`\n索引 2 → 特征 `[5,6]`，标签 `0`\n索引 3 → 特征 `[7,8]`，标签 `1`\n\n**第二步：用 `DataLoader` 分批次，`batch_size=2`，`shuffle=True`**\n假设内部随机洗牌后，索引顺序变成了 `[3,1,0,2]`，那么 DataLoader 第一次迭代时抛出：\n- 第一批：样本3和样本1 → `data = [[7,8], [3,4]]`，`target = [1, 1]`\n- 第二批：样本0和样本2 → `data = [[1,2], [5,6]]`，`target = [0, 0]`\n\n如果把 `shuffle` 设为 `False`，则完全按原始顺序 `[0,1,2,3]`：\n- 第一批：样本0和1 → `data = [[1,2],[3,4]]`，`target = [0,1]`\n- 第二批：样本2和3 → ...\n\n你看到了，**shuffle 只改变了样本索引的出现顺序，但每一批内，特征和标签的配对关系始终正确**，因为 `TensorDataset` 已经牢牢绑定了它们。\n\n---\n\n## 5. 可运行代码 + 逐行中文注释\n\n```python\nimport torch\nfrom torch.utils.data import TensorDataset, DataLoader\n\n# ----- 假设前面已经得到了 X_train, y_train, X_test, y_test -----\n# X_train: 形状 [800, 20] 的浮点张量（800个样本，20个特征）\n# y_train: 形状 [800] 的整数张量（800个标签，值为0或1）\n# X_test:  [200, 20]\n# y_test:  [200]\n\n# ---- 第1步: 将特征和标签打包成 \"数据集对象\" ----\n# TensorDataset 就像订书机，把两个张量按第0维（样本维）一对一钉合\ntrain_dataset = TensorDataset(X_train, y_train)\ntest_dataset  = TensorDataset(X_test, y_test)\n\n# ---- 第2步: 创建数据加载器，设置“传送带”规则 ----\n# batch_size=32: 每批送32个样本（最后一期如果不够32个，就剩几个给几个）\n# shuffle=True: 每个训练轮次（epoch）开始时，随机打乱样本顺序\ntrain_loader = DataLoader(\n    train_dataset,\n    batch_size=32,\n    shuffle=True      # 训练时打乱，破坏顺序相关性\n)\n\n# shuffle=False: 测试时保持原序，评估结果稳定\ntest_loader = DataLoader(\n    test_dataset,\n    batch_size=32,\n    shuffle=False     # 测试时不打乱\n)\n\n# ---- 验证一下：打印第一批数据的形状 ----\n# 我们取出 train_loader 的第一个批次，看看长什么样\nfor batch_idx, (data, target) in enumerate(train_loader):\n    print(f\"批次 {batch_idx}:\")\n    print(f\"  数据形状: {data.shape}\")    # 应该是 [32, 20]\n    print(f\"  标签形状: {target.shape}\")  # 应该是 [32]\n    # 只看第一批就退出循环\n    break\n```\n\n运行这段代码，你会看到类似输出：\n```\n批次 0:\n  数据形状: torch.Size([32, 20])\n  标签形状: torch.Size([32])\n```\n说明 DataLoader 已经正确工作，一次把 32 个样本的特征和标签递到你手上了。\n\n---\n\n**小结**：这一步没有复杂的数学，纯粹是“数据包装”和“分批取用”的工程准备。有了 `train_loader` 和 `test_loader`，下一步我们就可以写一个 `for` 循环，一批一批地把数据喂给神经网络，开始真正的训练了。",
-      "3": "好，我们来到了非常关键的一步：**亲手搭一个神经网络模型**。前面的操作相当于准备好了食材（数据）和餐具（DataLoader），现在我们要开始设计厨房的“做菜流程”——这就是定义模型。\n\n---\n\n## 1. 生活化类比：一个多层质检流水线\n\n想象你是一家玩具厂的厂长，你要设计一条流水线来判断一个玩具是“合格”还是“次品”。\n\n这条流水线有三个车间（三层处理）：\n\n- **车间1（输入→第一隐藏层）**：20个质检员每人负责测量玩具的一个特征（比如颜色、重量、尺寸等）。每个质检员给测量结果打个分数，然后车间主管把这些分数**按一定权重汇总**，得到一个综合分。接着，车间有一个“激活”环节——只放行那些真正有价值的信息（例如，综合分大于0才算有效，否则记为0），这样就把无关的噪音过滤掉了。\n- **车间2（第一隐藏层→第二隐藏层）**：车间1的输出（64个过滤后的信号）递交给车间2的64个新质检员。他们再次**对前一车间的信号加权汇总**，然后同样经过一次“激活”过滤，进一步提取更高级的模式（比如“重量偏轻但颜色合格”这种组合特征）。\n- **车间3（第二隐藏层→输出）**：车间2的64个信号交给最后的决策小组（2个人，分别代表“合格”和“次品”）。他们把收到的信号加权汇总，输出两个最终的分数，分数高的那个就是最后的判断。\n\n整个流水线在 PyTorch 里就是一个 `nn.Module` 子类，而每个车间的“加权汇总”就是一个 `nn.Linear`（全连接层），每个车间的“过滤激活”就是 `nn.ReLU`。`forward` 函数就是描述数据如何从第一个车间流向最后一个车间。\n\n---\n\n## 2. 这一步到底要做什么？\n\n我们这次的任务是：**定义一个具备双隐藏层的多层感知机（MLP）**。在代码层面，就是写一个继承自 `nn.Module` 的类，并在里面完成三件事：\n\n- 在 `__init__` 里声明我们要用的“层”（线性变换和激活函数），就像我们列出流水线上的每个工序。\n- 在 `forward` 函数里规定数据流经这些工序的顺序。\n- 最终，这个类接收一个批次的输入（形状 `[batch_size, 20]`），输出预测分值（形状 `[batch_size, 2]`）。\n\n**新概念**：\n- `nn.Module`：所有神经网络模块的基类。继承它就是告诉 PyTorch：“我这个类是一个网络模型，请自动管理它的参数和训练状态。”\n- `nn.Linear(in_features, out_features)`：全连接层，又称线性层。它对输入做 `y = xW^T + b`，其中 `W` 是权重（好比质检员对各个特征的重视程度），`b` 是偏置（一个基础分）。这是网络可学习的核心部分。\n- `nn.ReLU()`：修正线性单元，激活函数的一种。它的作用是对每个数值执行 `max(0, x)`，即小于0的值全部变成0，大于0的值保留。这样做可以引入非线性，让网络有能力学习更复杂的关系。\n- `forward(self, x)`：你定义的前向传播逻辑。输入 `x` 经过你写好的层序列，最后输出预测。**你永远不需要直接调用 `forward`**，而是通过 `model(x)` 间接调用，因为 `nn.Module` 内部有特殊处理（例如钩子函数）。\n\n**为什么需要两个隐藏层？**  \n如果只有输入直接到输出，那模型只能学到简单的线性边界；加入隐藏层和激活函数后，网络就能学到弯曲的、复杂的决策边界，提高分类能力。\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 流水线概念             | 代码/术语                               | 解释                                                         |\n| ---------------------- | --------------------------------------- | ------------------------------------------------------------ |\n| 车间                   | 层（layer）                             | 数据处理的一个阶段，由线性变换+激活函数构成                  |\n| 质检员按权重汇总打分   | `nn.Linear(in, out)`                    | 对输入特征进行加权求和（矩阵乘法），加上偏置，得到新的特征表示 |\n| 过滤掉负面的、无用的信号 | `nn.ReLU()`                           | 对所有输出数值逐元素取 `max(0, x)`，抑制负值，非线性变换    |\n| 流水线的连接顺序       | `forward` 方法                          | 定义了数据从输入到输出依次经过哪些层                         |\n| 整个流水线的设计图纸   | 继承 `nn.Module` 的类                   | 所有层的容器，PyTorch 通过它追踪梯度、管理参数               |\n| 玩具特征（20个）       | 输入特征维度 `input_size=20`            | 上一步 `make_classification` 的数据有20个特征                 |\n| 最终“合格/次品”决定    | 输出维度 `num_classes=2`                | 二分类任务，输出两个分数，分别对应两个类别                   |\n\n---\n\n## 4. 用很小的数字例子，逐步算出结果\n\n假设我们已经有一个训练好的模型（参数已知）。为了演示计算过程，我们取一个简化的网络：输入3个特征，隐藏层2个神经元，输出2个类别。和我们的真实网络结构类似，只是尺寸缩小。\n\n**样本**：一个玩具，它的三个特征分别是 `[2.0, -1.0, 3.0]`。\n\n**车间1 (fc1)：3输入 → 2输出**  \n假设权重 `W1` 和偏置 `b1` 为：\n```\nW1 = [[0.5, -0.3, 0.8],    # 神经元1的权重\n     [0.1,  0.4, -0.2]]    # 神经元2的权重\nb1 = [0.1, -0.2]\n```\n计算：\n```\n神经元1输出 = 0.5*2.0 + (-0.3)*(-1.0) + 0.8*3.0 + 0.1 = 1.0 - (-0.3) + 2.4 + 0.1 = 3.8\n神经元2输出 = 0.1*2.0 + 0.4*(-1.0) + (-0.2)*3.0 + (-0.2) = 0.2 - 0.4 - 0.6 - 0.2 = -1.0\n```\n所以 `fc1` 的输出为 `[3.8, -1.0]`。\n\n**激活函数 ReLU**：`relu1` 作用后变成 `[3.8, 0.0]`（因为-1.0被置为0）。\n\n**车间2 (fc2)：2输入 → 2输出**  \n假设权重 `W2` 和偏置 `b2`：\n```\nW2 = [[0.7, 0.2],\n      [0.3, -0.5]]\nb2 = [0.0, 0.1]\n```\n对 `[3.8, 0.0]` 计算：\n```\n神经元1输出 = 0.7*3.8 + 0.2*0.0 + 0.0 = 2.66\n神经元2输出 = 0.3*3.8 + (-0.5)*0.0 + 0.1 = 1.14 + 0.1 = 1.24\n```\n经过 `relu2`：`[2.66, 1.24]` 都是正数，不变。\n\n**车间3 (fc3)：2输入 → 2输出（最终预测）**  \n假设权重 `W3` 和偏置 `b3`：\n```\nW3 = [[0.6, -0.4],\n      [0.1,  0.9]]\nb3 = [0.2, -0.1]\n```\n计算：\n```\n类别0分数 = 0.6*2.66 + (-0.4)*1.24 + 0.2 = 1.596 - 0.496 + 0.2 = 1.3\n类别1分数 = 0.1*2.66 + 0.9*1.24 - 0.1 = 0.266 + 1.116 - 0.1 = 1.282\n```\n最终输出 `[1.3, 1.282]`。通常我们会接一个 softmax 得到概率，不过在这个训练循环中，`nn.CrossEntropyLoss` 会自动包含 softmax，所以模型直接输出原始分值（logits）即可。\n\n---\n\n## 5. 可运行代码与注释\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 定义模型类，继承 nn.Module\nclass MLP(nn.Module):\n    def __init__(self, input_size, hidden_size, num_classes):\n        \"\"\"\n        参数:\n            input_size:  输入特征的数量 (我们的例子是 20)\n            hidden_size: 隐藏层神经元的数量 (64)\n            num_classes: 输出类别数 (2)\n        \"\"\"\n        super(MLP, self).__init__()  # 必须调用父类的构造函数，注册模块\n        \n        # 第一全连接层：从 input_size 个输入特征变换到 hidden_size 维\n        # 可以把它理解为第一个车间的“加权汇总”环节\n        self.fc1 = nn.Linear(input_size, hidden_size)\n        \n        # 第一个激活函数：对 fc1 的输出逐个取 max(0, x)\n        # 引入非线性，让网络能学习复杂的模式\n        self.relu1 = nn.ReLU()\n        \n        # 第二全连接层：隐藏层到隐藏层\n        self.fc2 = nn.Linear(hidden_size, hidden_size)\n        self.relu2 = nn.ReLU()\n        \n        # 第三全连接层：隐藏层到输出层，输出 num_classes 个分数 (logits)\n        self.fc3 = nn.Linear(hidden_size, num_classes)\n        \n        # 注意：这里没有在 __init__ 里直接连接它们，连接顺序写在 forward 里\n\n    def forward(self, x):\n        \"\"\"前向传播：定义数据如何经过各层\"\"\"\n        # x 的形状是 [batch_size, input_size]\n        out = self.fc1(x)       # 经过第一线性层\n        out = self.relu1(out)   # 激活\n        out = self.fc2(out)     # 第二线性层\n        out = self.relu2(out)   # 激活\n        out = self.fc3(out)     # 第三线性层，得到最终输出 (logits)\n        return out\n        # 返回的 out 形状是 [batch_size, num_classes]\n```\n\n**使用示例（接上前面已创建的数据）：**\n\n```python\n# 实例化模型：输入20维，隐藏层64，输出2类\nmodel = MLP(input_size=20, hidden_size=64, num_classes=2)\n\n# 假设从 train_loader 取一个批次\ndata_iter = iter(train_loader)\nbatch_X, batch_y = next(data_iter)  # batch_X 形状 [32, 20]\n\n# 让模型预测（自动调用 forward）\noutputs = model(batch_X)  # outputs 形状 [32, 2]\n\nprint(outputs.shape)  # torch.Size([32, 2])\n```\n\n此时模型输出的 `outputs` 就是32个样本各自的两个类别分数（logits）。接下来我们会计算损失，反向传播，更新参数——这就是完整的训练循环，会在后面步骤展开。\n\n---\n\n**小结**：这一步我们定义了神经网络的结构骨架，就像画好了流水线图纸。接下来，我们会让数据流过这条流水线（前向传播），计算出“这条流水线做得有多差”（损失），然后通过梯度反传来调整每个质检员的权重（反向传播和优化），让以后做得越来越好。",
-      "4": "好，我们来到了训练准备工作的最后一步：把“设计图纸”变成“可以训练的实际物件”。你已经定义了模型类（房子的设计图），现在要真正创建出一栋“模型实例”，并准备好“评分老师”（损失函数）和“教练”（优化器）。\n\n---\n\n## 1. 先用一个生活化类比解释核心思想\n\n想象你在训练一只小狗做分类任务：看到红球就坐下，看到蓝球就站立。\n\n- **实例化模型**：就像你根据狗狗的“品种说明书”（之前定义的模型类）真的从宠物店抱回来一只具体的狗。这只狗现在有大脑（网络参数/权重）了，虽然里面的神经连接还是随机初始的乱麻，等着被训练。\n- **损失函数（损失就是误差）**：相当于你制定了一套“打分规则”。比如小狗做对奖励一个零食，做错就记一次分。交叉熵损失就是专门给“选择题”打分用的，它特别擅长告诉我们：**小狗的“自信程度”和“真实答案”之间的差距有多大**。如果小狗非常自信地选了错的动作，扣分就特别狠；如果只是有点犹豫地选错，扣分就轻一些。\n- **优化器（优化就是调整）**：这是你的“训练教练”。教练根据打分规则的结果（损失），告诉小狗该往哪个方向调整大脑里的连接（更新模型参数），下次才能得分更高。Adam教练很聪明，它能自己根据情况调节“调整的幅度”（学习率）和“用多大力气去改”（自适应学习率），不用我们总操心。\n\n---\n\n## 2. 用最少的专业词，把这一步到底要做什么讲清楚\n\n这一步我们要做三件事：\n\n1. **造出模型实体**：`model = MLP(...)` 就是用之前写好的设计图，创建出一个真正能接收数据、做出预测的网络。此时网络里的所有参数（权重和偏置）都是随机数字，就像刚出生小狗的随机神经连接。\n\n2. **选择评分标准**：`criterion = nn.CrossEntropyLoss()` 。我们做的分类任务，模型输出的是每个类别的“可能性分数”（后面会通过 softmax 变成概率），而真实标签是一个类别编号（0 或 1）。交叉熵损失就是专门衡量“预测概率分布”和“真实分布”之间差距的公式。它会把模型输出的分数先转换成概率（内置了 softmax），然后计算负对数似然，数值越小说明预测越准。\n\n3. **请一个教练**：`optimizer = optim.Adam(model.parameters(), lr=0.001)` 。教练需要知道两件事：一是要训练谁（`model.parameters()` 就是模型里所有可调整的“神经连接”），二是训练的基础步速（学习率 `lr=0.001`，每次调整的幅度有多大）。Adam 教练会根据梯度（损失对每个参数的“影响程度”）智能地更新参数，比最原始的梯度下降更稳定、收敛更快。\n\n这三样东西就像“运动员、计分板、教练”三位一体，少了谁训练都进行不了。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活化类比 | PyTorch 代码 / 专业术语 | 含义 |\n|------------|------------------------|------|\n| 小狗的具体个体 | `model = MLP(20, 64, 2)` | 创建一个 MLP 类的实例，分配内存，初始化随机参数 |\n| 打分规则（选择题专用） | `criterion = nn.CrossEntropyLoss()` | 交叉熵损失函数。内部包含 softmax（把分数变成概率）和负对数似然计算（衡量预测与真实的差距） |\n| 训练教练 Adam | `optimizer = optim.Adam(model.parameters(), lr=0.001)` | Adam 优化器，一种自适应学习率的梯度下降算法。`model.parameters()` 提取网络中所有需要训练的参数。`lr` 是学习步长 |\n| 小狗的大脑连接 | `model.parameters()` | 模型里所有的权重和偏置（可训练参数），是一堆张量的集合 |\n| 教练调整力道 | 学习率 `lr` | 控制每次参数更新时走多大一步。太小训练慢，太大会跳过头不稳定 |\n| 打分越低越好 | 损失值 `loss` | 损失函数计算出的标量值（一个数字），代表预测与真实差距，训练目标是最小化它 |\n\n---\n\n## 4. 一个小数字例子，逐步算出结果\n\n我们假设有一个超级迷你的二分类模型，输入 2 个特征，输出 2 个类别。并且我们随便给一点输入，看看模型实例化后第一次预测、损失计算的样子。\n\n### 4.1 实例化模型\n\n```python\n# 假装我们已经定义了 MiniMLP 类（类似之前的 MLP 但输入为 2，隐藏层 4，输出 2）\nmodel = MiniMLP(input_size=2, hidden_size=4, num_classes=2)\n```\n此时模型内部参数都是随机数。例如输出层的权重可能是：\n```\n权重 w = [[0.1, -0.2], [0.3, 0.4]]   # 2个输出神经元，每个有2个输入权重\n偏置 b = [0.0, 0.1]\n```\n\n### 4.2 拿一个样本，前向传播\n\n假设样本特征 `x = [1.0, 2.0]`，真实标签 `y = 0`（表示属于类别0）。\n\n经过隐藏层到输出层，最终可能得到 **未归一化的分数（logits）**：\n```\nz = w * x + b\n  = [0.1*1 + (-0.2)*2 + 0.0,  0.3*1 + 0.4*2 + 0.1]\n  = [0.1 - 0.4, 0.3 + 0.8 + 0.1]\n  = [-0.3, 1.2]\n```\n模型认为类别0得分 -0.3，类别1得分 1.2，更倾向于类别1。\n\n### 4.3 损失计算：交叉熵\n\n`nn.CrossEntropyLoss()` 内部会先做 **softmax**（把分数变成概率，所有概率加起来为1）：\n```\np_0 = exp(-0.3) / (exp(-0.3) + exp(1.2)) = 0.7408 / (0.7408 + 3.3201) = 0.1824\np_1 = exp(1.2) / (exp(-0.3) + exp(1.2)) = 3.3201 / 4.0609 = 0.8176\n```\n概率分布：[0.1824, 0.8176]，模型“觉得”有 81.76% 是类别1。\n\n真实标签是 0，但我们取真实类别的概率 p_true = p_0 = 0.1824。交叉熵损失就是这个概率的负对数：\n```\nloss = -log(p_0) = -log(0.1824) ≈ 1.701\n```\n如果模型预测得很准（比如 p_0 接近 1），那么 `-log(1) = 0`，损失为 0；如果很离谱，损失会很大。这个值就是“教练”用来纠正小狗的依据。\n\n### 4.4 优化器更新一次（简述概念）\n\n优化器拿到 `loss`，可以反向传播求出每个参数对该损失的贡献（梯度）。Adam 会根据梯度来更新参数，比如：\n```\n新权重 = 旧权重 - 学习率 * 某种智能调整后的梯度\n```\n因为 Adam 会累积历史梯度信息，步子走得更平滑。\n\n---\n\n## 5. 可运行代码与中文注释\n\n下面的代码会完整跑通“实例化模型、定义损失函数和优化器”这一步，并且用一个小规模测试演示前向和损失计算，证明一切就绪。注意，我们已经在前几步完成了数据加载和模型类定义，这里直接复用。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.optim as optim\nfrom torch.utils.data import DataLoader, TensorDataset\nfrom sklearn.datasets import make_classification\nfrom sklearn.model_selection import train_test_split\n\n# ---------- 前面步骤的快速复现（已学内容，简略） ----------\n# 生成数据\nX, y = make_classification(n_samples=1000, n_features=20, n_classes=2, random_state=42)\nX_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)\nX_train = torch.tensor(X_train, dtype=torch.float32)\ny_train = torch.tensor(y_train, dtype=torch.long)\nX_test = torch.tensor(X_test, dtype=torch.float32)\ny_test = torch.tensor(y_test, dtype=torch.long)\n# 封装 DataLoader\ntrain_dataset = TensorDataset(X_train, y_train)\ntrain_loader = DataLoader(train_dataset, batch_size=32, shuffle=True)\n\n# 定义模型类（沿用你之前的设计）\nclass MLP(nn.Module):\n    def __init__(self, input_size, hidden_size, num_classes):\n        super(MLP, self).__init__()\n        self.fc1 = nn.Linear(input_size, hidden_size)\n        self.relu1 = nn.ReLU()\n        self.fc2 = nn.Linear(hidden_size, hidden_size)\n        self.relu2 = nn.ReLU()\n        self.fc3 = nn.Linear(hidden_size, num_classes)\n\n    def forward(self, x):\n        out = self.fc1(x)\n        out = self.relu1(out)\n        out = self.fc2(out)\n        out = self.relu2(out)\n        out = self.fc3(out)  # 输出 logits（未归一化分数）\n        return out\n\n# ---------- 本步骤重点：实例化模型、损失函数和优化器 ----------\n# 1. 实例化模型：根据设计图造出实际网络\nmodel = MLP(input_size=20, hidden_size=64, num_classes=2)\nprint(\"模型结构：\")\nprint(model)  # 会打印各层信息，方便查看\n\n# 2. 定义损失函数：交叉熵损失（内置 softmax，所以模型输出不要加 softmax）\ncriterion = nn.CrossEntropyLoss()\n\n# 3. 定义优化器：Adam，它会自动收集 model.parameters() 进行更新\noptimizer = optim.Adam(model.parameters(), lr=0.001)\n\n# ---------- 快速测试：用一批数据演示前向传播和损失计算 ----------\n# 从 DataLoader 取一个批次的样本\ndata_iter = iter(train_loader)\ninputs, labels = next(data_iter)  # inputs 形状 [32, 20], labels 形状 [32]\n\n# 前向传播：得到预测分数（logits）\noutputs = model(inputs)  # 形状 [32, 2]\n\n# 计算损失：比较预测输出和真实标签\nloss = criterion(outputs, labels)\n\nprint(f\"第一个批次的损失值: {loss.item():.4f}\")  # 因为是随机参数，损失大概在 0.7 - 1.0 附近\n\n# 反向传播（之后会正式循环），这里只是验证优化器能工作\noptimizer.zero_grad()  # 清空旧梯度\nloss.backward()        # 计算所有参数的梯度\noptimizer.step()       # 优化器用梯度更新参数\nprint(\"优化器完成一次参数更新！\")\n```\n\n**代码解释：**\n\n- `model = MLP(...)`：创建模型实例，内部参数自动随机初始化。\n- `criterion = nn.CrossEntropyLoss()`：损失函数。它要求模型输出是“未经过 softmax 的分数”（logits），真实标签是类别索引（long 类型）。\n- `optimizer = optim.Adam(model.parameters(), lr=0.001)`：`model.parameters()` 会自动遍历模型里所有 `nn.Linear` 等层的权重和偏置，全部交给优化器管理。`lr=0.001` 是初始学习率。\n- 测试部分：我们拿一个批次数据输入模型得到输出，然后用 `criterion` 计算损失。损失值较大，因为参数还是随机的。`loss.backward()` 会沿着计算图反向算出每个参数的梯度；`optimizer.step()` 利用这些梯度将参数朝降低损失的方向移动一步。\n\n---\n\n现在你的“运动员、裁判、教练”已经全部就位，下一步就可以正式开始“训练循环”——反复喂数据、打分、调整参数，让小狗越来越聪明。",
-      "5": "好，我们来到了一个关键节点——**正式训练前的最后准备**。你已经搭好了数据、模型、损失和优化器，就像一个跑步运动员已经站在起跑线上，现在要决定“跑几圈”以及“带一个记录本记下每圈的用时”。这一步就是做这件事。\n\n---\n\n## 1. 生活化类比\n\n想象你在学一门新课程，书上有一千道例题。你计划这样复习：\n\n- **通读全书**：把这一千道题从头到尾做一遍，叫 **1 轮复习（epoch）**。\n- **每次做完一小批题目**（比如 32 道），你会算一下这批题目的平均错误率（损失）。  \n- **一轮结束后**，你把这一轮里所有小批错误的平均值记下来，看看这轮整体学得怎么样。  \n- **重复 50 轮**：一轮一轮地学，每轮结束都记一个总平均错误。\n\n这里的 **50 就是 num_epochs**，也就是“通读全书的次数”。  \n**train_losses 列表** 就是你的“成绩记录本”，每轮复习完，你就往本子上记一个数字——这一轮的平均错误率。  \n之后你只要翻开这个记录本，就能看到自己是不是在进步（错误率是不是在下降）。\n\n---\n\n## 2. 这一步到底要做什么（最少专业词版）\n\n这一步很简单，只做两件小事：\n\n1. **定一个数字**：`num_epochs = 50`  \n   - 这个数字决定整个训练过程要“跑多少圈”。  \n   - 每“一圈”我们都会把整个训练数据集看一遍，更新模型参数。\n\n2. **建一个空列表**：`train_losses = []`  \n   - 列表就像 Excel 的一列空白格子。  \n   - 每“一圈”结束后，我们会算出这一圈的平均损失（模型在这一圈整体区分得有多不准），然后把结果 `append` 进这个列表。  \n   - 训练全部结束后，我们能用这个列表画出一条损失曲线，看到损失如何随着训练轮数下降。\n\n为什么这两件事现在就要做？  \n因为后面马上要写一个 `for epoch in range(num_epochs)` 的大循环，循环里需要知道循环多少次，也需要在循环外面先准备好一个容器来装每轮的结果。这一步就是提前声明这些变量。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n- **epoch（训练轮数）**  \n  - 比喻：把全书所有例题完整做一遍，就是 1 个 epoch。  \n  - 技术上：一次 epoch 表示模型把所有训练样本都前向传播、计算损失、反向传播、更新参数**一遍**。  \n  - 注意：你不是一次性看所有样本，而是分成小批（batch_size=32）一批批看。一个 epoch 包含若干批（batch），批数 = 总样本数 ÷ batch_size（本次约 31 批）。  \n  - 所以 `num_epochs=50` 意味着模型会反复学习这 1000 个样本 50 次。\n\n- **train_losses（训练损失列表）**  \n  - 比喻：每轮复习后，在记录本上记下这轮平均错了几道题。  \n  - 技术上：我们会在每个 epoch 结束时，把这个 epoch 内所有 batch 损失的平均值存入这个列表。  \n  - 这个列表的长度最终等于 `num_epochs`（50个元素），列表里的第 i 个数就是第 i 个 epoch 的平均损失。  \n  - 之后用 `plt.plot(train_losses)` 就能直观看到损失收敛的趋势。\n\n- **超参数（hyperparameter）**  \n  - 比喻：学习计划里的“手调设定”，比如“我决定通读全书 50 遍”、“每次做 32 道题再对答案”。  \n  - 技术上：超参数是你在训练开始前人为设定的配置值，不会在训练过程中被自动优化。`num_epochs` 就是一个典型的超参数，除此之外，学习率 `lr`、batch_size、隐藏层大小也都是超参数。  \n  - 与之对应的是模型内部的**参数（parameters）**（各种权重、偏置），它们是训练中不断被优化器更新的值。\n\n---\n\n## 4. 用一个小数字例子，逐步算出结果\n\n假设我们简化场景：总共只有 **8 个样本**，batch_size=4。  \n那么一个 epoch 包含的 batch 数为：`8 ÷ 4 = 2` 个 batch。\n\n现在训练 `num_epochs=3` 轮，我们会如何记录 `train_losses`？\n\n**第 1 个 epoch**：  \n- Batch 1 损失：0.9  \n- Batch 2 损失：0.7  \n- 这个 epoch 的平均损失 = (0.9 + 0.7) / 2 = **0.8**  \n- 把 0.8 存入 `train_losses` → `[0.8]`\n\n**第 2 个 epoch**：  \n- Batch 1 损失：0.5  \n- Batch 2 损失：0.4  \n- 平均 = 0.45  \n- `train_losses` → `[0.8, 0.45]`\n\n**第 3 个 epoch**：  \n- Batch 1 损失：0.3  \n- Batch 2 损失：0.25  \n- 平均 = 0.275  \n- `train_losses` → `[0.8, 0.45, 0.275]`\n\n训练结束，`train_losses` 里装着我们每一步的成绩，画出来就是一条下降的线，说明模型越学越好。\n\n> 实际代码里，我们会用一个循环来计算每个 epoch 的所有 batch 损失的平均，再 `append` 进去，这里只是提前准备好 `train_losses=[]` 这个空容器。\n\n---\n\n## 5. 可运行代码与中文注释\n\n```python\n# 设置训练超参数\nnum_epochs = 50          # 将整个训练集反复学习 50 轮\ntrain_losses = []        # 创建一个空列表，用来记录每一轮的平均损失\n\n# 之后会这样使用（这部分是提前展示，不是现在运行）：\nfor epoch in range(num_epochs):         # 循环 50 次，每次代表一轮训练\n    running_loss = 0.0                  # 用来累加这一轮内所有 batch 的损失\n    for batch_X, batch_y in train_loader:\n        # 前向传播、计算损失、反向传播、优化器更新（前面已定义）\n        # 假设 loss 是当前 batch 的损失\n        running_loss += loss.item()     # 把损失值从 tensor 取出来并累加\n    epoch_loss = running_loss / len(train_loader)   # 计算这一轮的平均损失\n    train_losses.append(epoch_loss)     # 把平均损失记录到列表中\n    print(f'Epoch [{epoch+1}/{num_epochs}], Loss: {epoch_loss:.4f}')\n\n# 训练结束后，可以用 train_losses 画图：\nplt.plot(train_losses)\nplt.xlabel('Epoch')\nplt.ylabel('Average Loss')\nplt.title('Training Loss Curve')\nplt.show()\n```\n\n### 代码逐行解说（针对眼前这步的核心两行）\n\n- **`num_epochs = 50`**  \n  决定我们的训练循环要执行多少次。每次循环称为一个 epoch（一轮）。50 是一个常见的起始值，后面可以根据损失曲线的收敛情况调整。\n\n- **`train_losses = []`**  \n  初始化一个 Python 列表，准备装数字。训练循环中每轮结束，我们会计算本轮的平均损失并 `append` 进去。  \n  不要在这里放初始值，因为训练还没开始，成绩本应该是空的。\n\n- **为什么现在定义？**  \n  因为它们会在接下来的训练循环代码（下一步）中立刻用到。Python 里需要先有变量名才能使用，所以先在开头“占个位”。这是一种优秀的代码习惯。\n\n---\n\n这样，我们就做好了训练前的最后一项配置：**定轮数、备记录**。下一步，你将进入真正的训练循环，亲眼看到这些空列表如何被数据填满，以及损失如何一步步下降。",
-      "6": "我们来聊聊这一步的核心：**训练循环**——它就像让模型“反复练习、不断纠错”的过程。\n\n---\n\n## 1. 生活化类比：投篮练习\n\n想象你要教一个完全不会投篮的机器人。你设计了这样的练习流程：\n\n- 把训练数据拆成很多组（每组叫一个 **batch**，比如一次练习投 5 个球）。\n- 每次练习，机器人先根据当前姿势（参数）预测每个球的落点（前向传播）。\n- 然后你用尺子量一下预测落点与实际篮筐的差距（损失函数），差距越大说明越不准。\n- 接着，你分析“手臂抬太高了、手腕力度不够”等具体该怎么调（反向传播，计算出每个参数该往哪个方向调整多少，这个方向和大小就叫**梯度**）。\n- 最后，根据这个分析去微调姿势（参数更新）。\n- 练完所有小组，一轮完整的练习就算一个 **epoch**。\n- 你把一轮里所有小组的差距平均一下，记在本子上，看看整体水平有没有进步。\n\n你有 50 轮练习（epochs），每轮都这样做，结束后机器人的投篮姿势就会越来越好。\n\n---\n\n## 2. 这一步到底要做什么？\n\n这一步就是把上面的“练习→纠错→记录”流程写成代码。具体动作如下（对应上面英文代码的每一行）：\n\n- **外层 `for epoch in range(num_epochs):`**  \n  控制总共练多少轮（epoch），一轮会把整个训练集所有样本都看过一遍。\n\n- **`model.train()`**  \n  告诉模型“现在进入训练模式”。有些层（如 Dropout、BatchNorm）在训练和测试时行为不同，这个开关让它们切换到正确状态。虽然你现在的简单 MLP 没有这些层，但它是好习惯。\n\n- **`running_loss = 0.0`**  \n  准备一个累加器，用来记录这一轮中所有样本的总损失。\n\n- **内层 `for inputs, targets in train_loader:`**  \n  DataLoader 每次吐出一个批次的数据：`inputs` 是特征（形状 `(batch_size, 20)`），`targets` 是标签（形状 `(batch_size,)`，每个元素是 0 或 1）。\n\n- **`optimizer.zero_grad()`**  \n  清空之前遗留的梯度。PyTorch 会默认**累积梯度**，不清空的话，上一个小批次的梯度会加到当前批次上，导致计算混乱。相当于每次投篮分析前，先把上次的“调整方案”擦干净。\n\n- **`outputs = model(inputs)`**  \n  前向传播：把这一批的数据送进神经网络，模型预测出每个样本属于各类的分数（logits，形状 `(batch_size, 2)`）。\n\n- **`loss = criterion(outputs, targets)`**  \n  用损失函数（交叉熵）比较预测值和真实标签，得到一个标量（单个数字）表示这批样本的误差大小。\n\n- **`loss.backward()`**  \n  反向传播：自动计算损失函数对每个可训练参数（权重、偏置）的梯度（就是“为减小损失，参数该增大还是减小，改多大”）。这些梯度暂时存储在参数的 `.grad` 属性里。\n\n- **`optimizer.step()`**  \n  参数更新：优化器（Adam）根据刚才算出的梯度，更新模型参数。比如把梯度乘上学习率，加到原参数上（具体规则依赖优化器）。\n\n- **`running_loss += loss.item() * inputs.size(0)`**  \n  `loss.item()` 将损失张量转为 Python 浮点数。`inputs.size(0)` 是这一批的样本数。乘上 batch size 是为了之后能准确求出整个 epoch 的平均损失，而不是各个批次简单平均（因为最后一个批次可能样本数不同）。  \n  累计到 `running_loss` 中。\n\n- **`epoch_loss = running_loss / len(train_loader.dataset)`**  \n  用总损失除以整个训练集的样本数，得到该 epoch 的平均损失。\n\n- **`train_losses.append(epoch_loss)`**  \n  把每轮的平均损失存进列表，方便稍后画损失曲线。\n\n- **`print(...)`**  \n  打印当前进度。\n\n---\n\n## 3. 类比与专业术语对照表\n\n| 生活化类比                     | 代码/术语                              | 含义                                             |\n|-------------------------------|---------------------------------------|--------------------------------------------------|\n| 一轮完整的投篮练习             | `epoch`                               | 遍历一次全部训练数据                             |\n| 一次练 5 个球的小组            | `batch`                               | 每次送入模型的一小批样本                         |\n| 机器人当前姿势                 | 模型参数（权重和偏置）                 | 模型学到的知识，决定预测结果                     |\n| 预测落点                       | `outputs = model(inputs)` 前向传播     | 输入数据，得到预测分数                           |\n| 量出差距                       | `loss = criterion(outputs, targets)`  | 损失函数计算预测与真实标签的误差                 |\n| 分析该调手臂还是手腕、调多少   | `loss.backward()` 反向传播计算梯度    | 自动计算损失相对于各参数的偏导数（梯度）         |\n| 擦掉上次的小纸条               | `optimizer.zero_grad()`               | 清空梯度缓存（否则会累加）                       |\n| 实际微调姿势                   | `optimizer.step()`                    | 优化器根据梯度更新参数                           |\n| 记录本轮所有小组的平均误差     | `epoch_loss = running_loss / 总数`    | 整个 epoch 的平均损失，评估模型整体表现          |\n\n---\n\n## 4. 一个极小的数字例子\n\n假设我们只有 4 个样本（`train_loader.dataset` 长度为 4），批次大小 `batch_size = 2`。所以每 epoch 会取 2 个 batch，每个 batch 有 2 个样本。\n\n**当前 epoch 开头：**\n- `running_loss = 0.0`\n\n**第一个 batch：**\n- 输入特征 `inputs`：形状 (2, 20) 的随机浮点数。\n- 真实标签 `targets`：`[1, 0]`。\n- 模型前向得到 `outputs`：`[[0.3, 0.7], [0.8, 0.2]]` （每行两个分数，分别对应类别 0 和 1）。\n- 损失函数（交叉熵）计算 `loss`：假设结果是 `0.623`（一个张量）。\n- `loss.item()` = `0.623`，`inputs.size(0)` = `2`，所以该 batch 贡献的损失为 `0.623 * 2 = 1.246`。\n- `running_loss` 变为 `0 + 1.246 = 1.246`。\n- 然后 `loss.backward()` 计算梯度，`optimizer.step()` 更新参数。\n\n**第二个 batch：**\n- 输入 `inputs`：另一个 (2,20)。\n- 标签 `targets`：`[0, 1]`。\n- 模型输出 `outputs`：`[[0.4, 0.6], [0.9, 0.1]]`。\n- 损失 `loss`：假设 `0.587`。\n- 贡献损失：`0.587 * 2 = 1.174`。\n- `running_loss` 变为 `1.246 + 1.174 = 2.42`。\n- 再次反向传播并更新参数。\n\n**该 epoch 结束后：**\n- `epoch_loss = 2.42 / 4 = 0.605` （因为整个训练集只有 4 个样本）。\n- 把这个 0.605 存下来，打印输出：“Epoch 1/50, Loss: 0.6050”。\n\n随着 epoch 增加，`epoch_loss` 通常应该逐渐下降，说明模型在进步。\n\n---\n\n## 5. 可运行代码（附中文注释）\n\n```python\n# 假设前面已经完成了步骤1-6，包括 model, criterion, optimizer, train_loader 的定义\n# 且 num_epochs = 50, train_losses = [] 已定义\n\nfor epoch in range(num_epochs):          # 一共训练 50 个 epoch\n    model.train()                        # 切换到训练模式（Dropout/BatchNorm 等会生效）\n    running_loss = 0.0                   # 用来累加本 epoch 内所有样本的损失\n\n    for inputs, targets in train_loader: # 每次取一个 batch 的数据\n        # 1. 清空梯度（因为 PyTorch 会累积梯度，不清空会混入上一 batch 的梯度）\n        optimizer.zero_grad()\n\n        # 2. 前向传播：模型根据当前参数给出预测\n        outputs = model(inputs)          # outputs 的形状是 (batch_size, 2)\n\n        # 3. 计算损失：比较预测值与真实标签，得到一个标量数字\n        loss = criterion(outputs, targets)\n\n        # 4. 反向传播：根据损失自动计算每个参数的梯度\n        loss.backward()\n\n        # 5. 参数更新：优化器利用梯度来调整参数（比如：参数 -= 学习率 * 梯度）\n        optimizer.step()\n\n        # 6. 累加本 batch 的总损失 (loss.item() 将张量转成 Python 浮点数)\n        #    乘以 batch_size 是为了最终计算整个数据集的平均损失\n        running_loss += loss.item() * inputs.size(0)\n\n    # 一个 epoch 结束，计算整个训练集的平均损失\n    epoch_loss = running_loss / len(train_loader.dataset)\n    train_losses.append(epoch_loss)      # 记录下来，后面可以画图\n    print(f'Epoch {epoch+1}/{num_epochs}, Loss: {epoch_loss:.4f}')  # 打印进度\n```\n\n---\n\n## 6. 补充说明（为什么这样做）\n\n- **为什么需要 `model.train()`？**  \n  某些特殊的网络层（如 Dropout、Batch Normalization）在训练和测试时计算方式不同。即使你现在的 MLP 还没用这些，养成切换模式的习惯能避免未来踩坑。\n\n- **为什么梯度要清零？**  \n  PyTorch 的 `backward()` 会把新的梯度**加**到原有的 `.grad` 上。如果在每个 batch 不清空，第二次的梯度就会和第一次叠加，等于同时考虑了两个 batch 的梯度混合，导致更新方向错误。所以必须每批开始时先 `zero_grad()`。\n\n- **`running_loss` 为什么要乘 `inputs.size(0)`？**  \n  因为 DataLoader 的最后一个 batch 可能样本数不足 `batch_size`（比如总样本 1000，batch_size=32，最后一个 batch 只有 8 个）。如果只是把每批的 `loss.item()` 加总再除以批次数，最后算出的平均损失会偏向小批次。正确做法是把每个样本的损失累加起来，再除以总样本数，这样得到的就是真实的每样本平均损失。`loss.item()` 是这批样本的平均损失（因为 `CrossEntropyLoss` 默认对 batch 取平均），所以乘上该批样本数就得到该批的总损失。\n\n现在你理解了训练循环的每一个细节。下一阶段，我们可以用保存的 `train_losses` 画出损失曲线，直观观察模型是否在学习。",
-      "7": "咱们这一步要做的事情非常直观：**把之前训练过程中记录下来的损失值画成一条曲线**。这就好比健身时每天称体重，把每天的体重记下来，最后画一张体重变化图。如果健身方法有效，体重曲线应该整体向下走；如果曲线平着不动，甚至往上翘，那就说明当前的方法有问题，需要调整。\n\n---\n\n## 1. 生活化类比 —— 健身称重记录\n\n想象你开始一个新的健身计划，目标是减重。你每天早上空腹称一次体重，把数字记在本子上。一个月后，你把这些数字画在一张图上，横轴是“第几天”，纵轴是“体重（公斤）”。\n\n- 如果曲线从 80 kg 逐渐降到 75 kg，说明你的计划有效，可以继续。\n- 如果曲线一直来回震荡，但整体趋势还是向下的，那也是正常的，可能只是某几天吃咸了水肿。\n- 如果曲线基本是平的，说明你的运动量或饮食可能需要进一步调整。\n- 如果曲线反而上升了，那就说明计划完全没起作用，得马上换方法。\n\n在神经网络训练里，**“体重”就是损失（loss）**，**“天数”就是训练的轮数（epoch）**。我们希望看到损失曲线整体向下走，这就意味着模型在逐步“学会”数据里的规律，预测得越来越准。\n\n---\n\n## 2. 这一步到底要做什么（零术语版）\n\n上一步（步骤7）我们已经把训练循环跑完了，并且在每个 epoch 结束后计算了一个平均损失，存到了 `train_losses` 这个列表里。  \n现在做的，就是把这个列表里的数字，用 `matplotlib` 这个绘图工具，画成一幅折线图。然后我们**用眼睛看**这条线的走向，判断训练是否正常、损失是不是在稳定下降。\n\n就这么简单：**把存好的数画出来看趋势**。\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 生活化类比（健身） | 神经网络训练 | 解释 |\n|------------------|--------------|------|\n| 体重（kg）        | 损失（Loss） | 损失是衡量模型“犯错”的一个数字，越小代表模型预测越接近真实答案 |\n| 天数（第1天、第2天…） | 轮数（Epoch） | 一个 epoch 表示模型把整个训练集从头到尾学了一遍 |\n| 把每天的体重记在本子上 | `train_losses.append(epoch_loss)` | 上一个步骤里，我们每轮结束后把平均损失存进列表 |\n| 画一张横轴是天数、纵轴是体重的折线图 | `plt.plot(epochs, train_losses)` | 用 matplotlib 画出损失曲线 |\n| 看体重曲线是下降、持平还是上升，判断计划是否有效 | 看损失曲线是否下降，判断训练是否收敛 | 如果曲线不降反升，可能要调学习率或者检查数据 |\n\n另外还有几个绘图术语，非常简单：\n\n- `xlabel(\"Epoch\")` ：给横轴贴上标签，告诉看的人横轴代表什么（训练轮数）。\n- `ylabel(\"Loss\")` ：给纵轴贴上标签（损失值）。\n- `title(\"Training Loss Curve\")` ：给整张图起个标题。\n- `grid(True)` ：在图上画浅灰色的网格线，方便读具体数值。\n- `show()` ：把画好的图显示出来。\n\n这些就像你在纸上画图时，也要标“横轴：天数 / 纵轴：体重 / 标题：1月减重曲线”，再加上网格线方便读数，逻辑完全一致。\n\n---\n\n## 4. 一个小数字例子，逐步推演\n\n假设我们只训练了 5 个 epoch（实际代码是 50 个），记录到的平均损失如下：\n\n- Epoch 1 平均损失：0.85\n- Epoch 2 平均损失：0.72\n- Epoch 3 平均损失：0.63\n- Epoch 4 平均损失：0.59\n- Epoch 5 平均损失：0.55\n\n这些数字已经存在列表里：  \n`train_losses = [0.85, 0.72, 0.63, 0.59, 0.55]`\n\n现在我们要画图。横轴的点是：1, 2, 3, 4, 5（代表第1到第5个 epoch）。  \n纵轴就是对应的损失值。\n\n**画图的过程像在白板上描点连线：**\n\n1. 在 (1, 0.85) 处点一个点；\n2. 在 (2, 0.72) 处点一个点，并与上一个点用直线连接；\n3. 重复直到 (5, 0.55)；\n4. 加上坐标轴说明和标题；\n5. 观察：这条线从 0.85 一直降到 0.55，是一个明显的下降趋势 → 训练正常。\n\n如果记录的损失是 `[0.85, 0.90, 0.95, 1.02, 1.10]`，那么画出来的线会向上走，我们一看就知道：“模型可能没学对，得回去检查代码、学习率或者数据标签是不是弄反了”。\n\n---\n\n## 5. 可运行代码与逐行注释（基于你已有的代码）\n\n下面这段代码应该紧接在你的步骤7训练循环之后运行，因为此时 `train_losses` 已经存满了每个 epoch 的损失。\n\n```python\nimport matplotlib.pyplot as plt   # 通常已在步骤1导入，如果还没导入就加上这行\n\n# 1. 准备横轴数据：从 1 到 num_epochs 的整数序列（代表第几个 epoch）\nepochs = range(1, num_epochs + 1)   # 如果 num_epochs=50，这里就是 1,2,3,...,50\n\n# 2. 画折线图：横轴是 epoch，纵轴是训练损失 train_losses\nplt.plot(epochs, train_losses, 'b-')  # 'b-' 表示蓝色实线（blue solid line）\n\n# 3. 标注坐标轴\nplt.xlabel('Epoch')          # 横轴标签：训练轮数\nplt.ylabel('Loss')           # 纵轴标签：平均损失值\n\n# 4. 图的标题\nplt.title('Training Loss Curve')\n\n# 5. 显示网格，方便读图\nplt.grid(True)\n\n# 6. 把图画出来（弹出一个窗口或在 notebook 中内嵌显示）\nplt.show()\n```\n\n**补充说明（新手友好）：**\n\n- `plt.plot()` 第一个参数是横轴的一串数字，第二个参数是纵轴对应的一串数字，它会自动把这些点按顺序连成线。\n- `'b-'` 里的 `b` 表示蓝色，`-` 表示实线。你也可以改成 `'r--'`（红色虚线）等，但对检查趋势来说不是必需的。\n- 如果你的 `train_losses` 里面存的数字特别大或者特别小，也没关系，matplotlib 会自动调整纵轴的刻度范围。\n- 运行 `plt.show()` 后，就能看到一张图。如果损失曲线大体呈现“先陡降、后平缓下降”的形状，那说明训练是成功的。\n- 如果曲线剧烈震荡、不下降甚至上升，常见的原因可能是学习率太大、数据没有打乱、模型太简单等等，但那是后面调试的事情。现在你已经有了一张可以直接“看”的反馈图，这是训练神经网络的必备技能。\n\n---\n\n**总结：**  \n这一步就是把你辛苦记录下来的损失列表，用 matplotlib 画成一条线，让你一眼就能看出模型这几十轮训练到底是在“越来越聪明”还是在“原地踏步”。它是训练过程中最基础、最重要的可视化反馈手段。",
-      "8": "好的，我们已经在前面写好了完整的训练循环，模型学得怎么样？光看训练时不断下降的损失值（loss），就像学生一直在做练习题，可能只是把练习题背下来了，但真正考试时能不能做对新题呢？所以我们不能只看“练习成绩”，还得来一场“模拟考试”。这一步做的评估函数，就是这场模拟考试。\n\n---\n\n### 1. 生活化类比：老师发卷子考试\n\n想象你训练一个学生（模型），平时让他做练习题（训练数据），他会不断翻书、改错（反向传播、参数更新），最后可能练习题做得滚瓜烂熟。  \n但你怎么知道他真的学会了，而不是死记硬背？你给他一份从来没见过的**考卷**（测试集），让他闭卷答题，不许看书、不许改答案。最后批改卷子，算出正确率（准确率）。  \n\n在这个考试过程中，有两件事很重要：\n- **让学生进入“考试模式”**：不再允许他做题时改错（不能再修改参数，也不能去调整那些依赖“做题状态”的层，比如 Dropout、BatchNorm 层）。这就是 `model.eval()`。\n- **不许打草稿**：考试计算时不做梯度记录，节省草稿纸和算题时间。这就是 `torch.no_grad()`。\n\n我们做的 `evaluate` 函数，就是给模型发卷子 → 答题 → 批改 → 统计正确率。\n\n---\n\n### 2. 这一步到底要做什么（最简解释）\n\n我们要写一个函数，把模型和测试数据的 `DataLoader` 传进去，它会：\n1. 把模型切换到**评估模式**（关闭训练时特有的一些随机行为）。\n2. 遍历测试集中每一个批次的数据，让模型前向传播得到输出结果。\n3. 从输出中找出模型认为最可能的类别（比如二分类输出两个分数，取分数高的那个），把它与真实标签比较。\n4. 统计总共预测对了多少个样本，算出正确率（准确率）。\n\n最后返回一个介于 0 到 1 之间的数值，比如 0.85 表示 85% 的样本分类正确。\n\n---\n\n### 3. 类比与专业术语对应\n\n| 生活化考试 | 代码/术语 | 通俗解释 |\n| --------- | -------- | --------- |\n| 让学生进入考试模式 | `model.eval()` | 冻结某些层在训练时的随机行为（如 Dropout 会随机丢弃神经元，考试时不能再丢弃了）。同时也能让 BatchNorm 层用整体统计值而非批次统计值。 |\n| 闭卷，不许改答案 | `torch.no_grad()` | 在这个代码块里，PyTorch 不记录任何计算图（不跟踪梯度），从而节约内存和计算资源，因为我们不需要反传。 |\n| 每一份考卷（一个批次的数据） | `inputs, targets in loader` | 遍历测试集的每个小批次，就像一次发下一叠考卷。 |\n| 学生作答 | `outputs = model(inputs)` | 把数据送入神经网络，得到每个类别可能的得分（logits）。 |\n| 看学生的答案（选得分最高的类别） | `torch.max(outputs, 1)` | 沿着第 1 维（类别维度）取最大值，返回最大值和索引。索引就是预测类别。 |\n| 批改，数对了多少题 | `(predicted == targets).sum()` | 比较预测类别与真实标签，统计一致的样本数。 |\n| 计算全班平均分 | `correct / total` | 正确样本数除以总样本数，得到准确率。 |\n\n---\n\n### 4. 很小的数字例子，逐步算一下\n\n假设一个二分类任务（类别 0 和 1），测试集只有 **4 个样本**，分两批处理（batch_size=2）。\n\n**第一批**：真实标签 `targets = [0, 1]`  \n模型输出：\n```python\noutputs = [[2.0, -1.5],   # 样本1：类别0得分2.0，类别1得分-1.5\n           [0.3, 4.1]]    # 样本2：类别0得分0.3，类别1得分4.1\n```\n`torch.max(outputs, 1)` 会沿着每一行（每一行为一个样本）找最大值：\n- 样本1：最大值 2.0，索引 **0**   → 预测类别 0，与真实 0 相符 ✔\n- 样本2：最大值 4.1，索引 **1**   → 预测类别 1，与真实 1 相符 ✔\n\n所以 `correct` 加 2，`total` 加 2。\n\n**第二批**：真实标签 `targets = [1, 0]`  \n模型输出：\n```python\noutputs = [[-0.2, 0.8],   # 样本3：最大值索引 1 → 预测1，真实1 ✔\n           [5.0, 2.0]]    # 样本4：最大值索引 0 → 预测0，真实0 ✔\n```\n`correct` 再加 2，`total` 加 2。\n\n总 `correct = 4`，`total = 4`，准确率 = 4/4 = 1.0 （100%）。\n\n如果第二批样本4的真实标签是 1，但模型预测 0，那 `correct` 只加 3，准确率 3/4=0.75。\n\n---\n\n### 5. 可运行代码（附详细中文注释）\n\n我们可以在之前的代码后面直接加上这个函数并调用它。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 假设之前训练的 model、test_loader 已经定义好了\n# 下面编写评估函数\n\ndef evaluate(model, loader):\n    \"\"\"\n    在给定数据加载器上评估模型性能，返回准确率（0~1之间的浮点数）\n    \"\"\"\n    # 1. 把模型切换到评估模式（考试模式）\n    #    这会关闭 Dropout 等只在训练时起作用的层。\n    model.eval()\n    \n    correct = 0   # 累计预测正确的样本数\n    total = 0     # 累计总样本数\n    \n    # 2. 开启 torch.no_grad() 上下文，不记录梯度（节省计算资源）\n    with torch.no_grad():\n        # 3. 逐批次从 loader 中取出输入和真实标签\n        for inputs, targets in loader:\n            # 前向传播：得到模型原始输出（logits），形状为 [batch_size, num_classes]\n            outputs = model(inputs)\n            \n            # 4. 从输出中找出预测类别\n            #    torch.max(outputs, 1) 返回两个张量：\n            #      第一个是最大值本身（这里我们用不到，用 _ 忽略）\n            #      第二个是最大值所在的索引，即预测的类别\n            _, predicted = torch.max(outputs, 1)\n            \n            # 5. 累计总样本数（本批次有多少样本）\n            total += targets.size(0)        # targets.size(0) 就是 batch_size\n            \n            # 6. 比较预测类别与真实标签，统计正确个数\n            #    (predicted == targets) 得到一个布尔张量，例如 [True, False, True]\n            #    .sum() 把 True 当 1、False 当 0 求和，得到该批次正确个数\n            correct += (predicted == targets).sum().item()\n            # .item() 将 PyTorch 的标量张量转换为 Python 数字\n    \n    # 7. 计算整体准确率并返回\n    accuracy = correct / total\n    return accuracy\n\n# 使用示例：\ntest_acc = evaluate(model, test_loader)\nprint(f'测试集准确率: {test_acc * 100:.2f}%')\n```\n\n**要点回顾**：\n- `model.eval()` 是**考试模式**，必不可少的开关；对应还有 `model.train()` 是**训练模式**（我们的训练循环里已经写了）。\n- `torch.no_grad()` 是**禁止打草稿**（不记录梯度），因为评估时不用反向传播。\n- `torch.max(outputs, 1)` 的维度参数 `1` 表示沿着第1维（类别维度）找最大值，得到每个样本最可能的类别。\n\n这样，我们就有了一个衡量模型在未见过的数据上表现好坏的客观指标。训练损失曲线下降，但准确率不一定高，只有两者结合才能判断模型是否真正学到东西。",
-      "9": "我们来讲解这一步：**训练后评估并打印准确率**。你已经写好了 `evaluate` 函数，现在是时候像老师改卷子一样，给模型打个分了。\n\n---\n\n## 1. 生活化类比：老师出题考学生\n\n想象你是一名数学老师，带了一个学生学乘法口诀。  \n你用了 **50 天时间**（50 个 epoch）反复让他做 **同一本练习册**（训练集）。  \n现在你想知道他到底学会了没有，于是你出了 **两套卷子**：\n\n- **卷子A**：把练习册里的题原封不动拿出来再考一遍（训练集评估）\n- **卷子B**：完全新的题目，数字他没见过（测试集评估）\n\n为什么两套都要考？\n\n- 如果 **卷子A 得 98 分**，**卷子B 得 45 分** → 说明他只把答案背下来了，换个题就不会，这叫 **死记硬背（过拟合）**。\n- 如果 **两套卷子都 90 分以上** → 说明他真正理解了乘法，能举一反三，这叫 **泛化能力好**。\n\n我们这一步要做的事情，就是给模型发这两套卷子，把得分（准确率）打印出来，确保 **卷子B（测试集）得分 > 80%**，证明它不是死记硬背。\n\n---\n\n## 2. 这一步到底在做什么（零术语版）\n\n现在你的模型已经训练了 50 轮，每轮都看过训练集。  \n而 `evaluate` 函数就像一台 **自动批卷机**：你把题目（数据）倒进去，它输出做对的题数 ÷ 总题数，也就是 **准确率**。\n\n这一步的代码只有三行：\n\n```python\ntrain_acc = evaluate(model, train_loader)   # 考练习册原题\ntest_acc  = evaluate(model, test_loader)    # 考全新题目\nprint(f'Train Accuracy: {train_acc*100:.2f}%')  # 打印得分\nprint(f'Test Accuracy: {test_acc*100:.2f}%')\n```\n\n- `evaluate(model, train_loader)` 会遍历训练集所有批次，算出训练准确率。\n- `evaluate(model, test_loader)` 遍历测试集所有批次，算出测试准确率。\n- 乘以 100 变成百分数打印出来，比如 `Train Accuracy: 92.30%`。\n\n要求 **测试准确率 > 80%** 是一个最低门槛，意思是“模型在新数据上至少有八成的正确率”，才算基本能用。\n\n---\n\n## 3. 类比和术语对应表\n\n| 生活中的例子 | 代码 / 概念 | 含义 |\n|-------------|-------------|------|\n| 练习册 | `train_loader` 里的数据 | 训练时反复看过的样本 |\n| 新出题的卷子 | `test_loader` 里的数据 | 模型从未见过的样本 |\n| 考卷得分 | 准确率（Accuracy） | 正确预测数 ÷ 总预测数 |\n| 自动批卷机 | `evaluate` 函数 | 不更新参数，只统计对了几个 |\n| 死记硬背 | 过拟合（Overfitting） | 训练集准确率高，测试集低 |\n| 真正学会了 | 泛化（Generalization） | 训练和测试准确率都高且接近 |\n| 最低及格线 | 测试准确率 > 80% | 说明模型学到了规律，不是瞎蒙 |\n\n---\n\n## 4. 一个小数字例子，逐步理解准确率计算\n\n假设我们有一个超小的测试集，**只有 4 个样本**：\n\n| 样本 | 真实标签（target） | 模型输出（outputs） | 预测标签（predicted） | 对/错 |\n|------|-------------------|---------------------|----------------------|--------|\n| 样本1 | 0（猫）           | [0.8, 0.2]          | 0（最大概率在第0位）  | ✅     |\n| 样本2 | 1（狗）           | [0.3, 0.7]          | 1                    | ✅     |\n| 样本3 | 1（狗）           | [0.6, 0.4]          | 0                    | ❌     |\n| 样本4 | 0（猫）           | [0.1, 0.9]          | 1                    | ❌     |\n\n- 正确数 = 2\n- 总样本数 = 4\n- 准确率 = 2 / 4 = 0.5，即 50%\n\n在 `evaluate` 函数里，这段逻辑是：\n\n```python\noutputs = model(inputs)            # 得到每个类的概率，形状 [4, 2]\n_, predicted = torch.max(outputs, 1)  # 取每一行最大值的索引，作为预测标签\ncorrect += (predicted == targets).sum().item()  # 数出预测等于真实的有几个\n```\n\n最后 `return correct / total` 得到小数（0.5）。\n\n---\n\n## 5. 可运行代码及详细注释\n\n下面把从评估函数定义到打印准确率的完整代码写出来，你可以直接运行。注意，你之前已经定义过 `evaluate` 函数，这里再次给出是为了保证完整性。\n\n```python\n# =================== 步骤9（复习）：定义评估函数 ===================\ndef evaluate(model, loader):\n    \"\"\"\n    在给定数据加载器上评估模型准确率（Accuracy）\n    准确率 = 预测正确的样本数 / 总样本数\n    \"\"\"\n    model.eval()          # 切换为评估模式（关闭 Dropout 等仅在训练时使用的层）\n    correct = 0           # 累计正确预测的数量\n    total = 0             # 累计总样本数\n\n    with torch.no_grad(): # 告诉 PyTorch 不要构建计算图，节省内存，加快速度\n        for inputs, targets in loader:\n            outputs = model(inputs)                      # 前向传播，输出形状 [batch_size, 类别数]\n            _, predicted = torch.max(outputs, 1)         # 取每行最大值的索引，得到预测标签\n            total += targets.size(0)                     # 累加本批次的样本数\n            correct += (predicted == targets).sum().item() # 本批次预测正确的个数，累加\n\n    accuracy = correct / total   # 计算准确率，是一个 0~1 之间的小数\n    return accuracy\n\n\n# =================== 步骤10（本步）：训练后评估并打印 ===================\n# 1. 在训练集上评估 —— 相当于用做过的练习册再考一次\ntrain_acc = evaluate(model, train_loader)\n\n# 2. 在测试集上评估 —— 相当于用全新的卷子考，检验真正能力\ntest_acc = evaluate(model, test_loader)\n\n# 3. 打印结果，保留两位小数的百分数\nprint(f'Train Accuracy: {train_acc*100:.2f}%')  # 例如输出：Train Accuracy: 95.12%\nprint(f'Test Accuracy: {test_acc*100:.2f}%')    # 例如输出：Test Accuracy: 88.50%\n\n# 4. 判断测试准确率是否达标 >80%\nif test_acc > 0.8:\n    print(\"测试准确率超过 80%，模型泛化能力合格！\")\nelse:\n    print(\"测试准确率低于 80%，可能需要调整模型或训练策略。\")\n```\n\n运行后你会看到类似这样的输出（数值会略有波动）：\n\n```\nTrain Accuracy: 94.25%\nTest Accuracy: 87.60%\n测试准确率超过 80%，模型泛化能力合格！\n```\n\n---\n\n## 小结\n\n这一步是整个训练流水线的 **收卷打分** 环节：\n\n- 用 `train_loader` 算出训练准确率，看模型有没有“记住”训练数据。\n- 用 `test_loader` 算出测试准确率，看模型能不能“举一反三”处理新数据。\n- 要求测试准确率 > 80% 是保证模型不是死记硬背，而是真正学到了数据中的规律。\n\n到这里，一个完整的“前向传播 → 损失计算 → 反向传播 → 参数更新 → 评估”训练循环就全部跑通了。恭喜！",
-      "10": "很好，前面你已经把神经网络的各个零件都造出来了——就像已经学会了切菜、调味、炒菜，现在我们要把这些步骤写进一张完整的菜谱，保存成文件，以后想“做菜”时，只需要说一声“开始”，它就会自动从头做到尾。\n\n## 1. 生活化类比：把零散步骤写成一张“自动做菜菜谱”\n\n想象你有一张便签，上面依次写着：\n\n1. 买菜（导入库）\n2. 洗菜切菜（生成数据、分成训练集测试集）\n3. 分盘装好（DataLoader）\n4. 架锅（定义模型）\n5. 倒油、准备调料（定义损失函数和优化器）\n6. 开火翻炒（训练循环）\n7. 尝味道（评估准确率）\n8. 拍照发朋友圈（画损失曲线）\n\n现在你要把这些便签内容整理成一份**完整的、不需要你一步步敲代码的脚本**，保存为 `mlp_train.py`。以后你只要双击运行这个文件，或者在终端输入 `python mlp_train.py`，它就会像按下“自动烹饪”按钮一样，把所有步骤按顺序执行完，最后给你端出损失曲线和准确率。\n\n**这一步新增的核心思想**：把之前分步在脑子里或交互式环境里执行的代码，组织成一个可以**独立运行**的完整程序文件。\n\n---\n\n## 2. 这一步到底要做什么（最少的专业词）\n\n你需要完成三件事：\n\n1. **把所有步骤的代码合并到一个 `.py` 文件里**。  \n2. **确保从头到尾能顺序执行**，不会因为前面没导入某个库而报错。  \n3. **用 `if __name__ == \"__main__\":` 保护主程序**，让这个文件既可以作为脚本直接运行，也可以在未来被别的程序导入而不自动执行。\n\n最终效果：在终端输入 `python mlp_train.py`，就能看到每个 epoch 的损失打印，弹出损失曲线的窗口，以及最后打印的训练集和测试集准确率。\n\n---\n\n## 3. 类比与专业术语的对应\n\n| 生活化类比                         | 编程概念/术语                  | 含义说明                                                                 |\n| ---------------------------------- | ------------------------------ | ------------------------------------------------------------------------ |\n| 菜谱的总标题                       | `mlp_train.py` 文件名          | 整个程序的名称，方便以后找到并执行                                       |\n| 准备食材清单                       | `import` 语句                  | 告诉 Python 我们需要哪些外部工具包（torch, sklearn, matplotlib 等）      |\n| 菜谱里的“准备步骤”                 | 全局代码（不在函数里的代码）   | 从上到下依次执行的数据准备、模型定义等                                   |\n| 菜谱里的“烹饪步骤”                 | 函数 `evaluate` 与训练循环      | 封装好的操作，可以重复使用                                               |\n| 菜谱最前面的“仅供自己使用，勿转发” | `if __name__ == \"__main__\":`   | 仅当直接运行这个文件时才执行里面的代码；如果被其他文件 `import`，则不执行 |\n| 按下电饭煲开关                     | 终端执行 `python mlp_train.py` | 触发整个流程                                                             |\n\n---\n\n## 4. 数字例子：脚本执行后的输出预览\n\n当你运行 `mlp_train.py` 后，终端会大约输出：\n\n```\nEpoch 1/50, Loss: 0.6832\nEpoch 2/50, Loss: 0.5721\n...\nEpoch 50/50, Loss: 0.1024\nTrain Accuracy: 96.12%\nTest Accuracy: 94.50%\n```\n\n同时，会弹出一个 matplotlib 窗口，显示一条从高到低平滑下降的损失曲线（纵轴是损失，横轴是 epoch）。这说明你的“自动菜谱”成功完成了训练和评估。\n\n---\n\n## 5. 可运行的完整脚本 `mlp_train.py`（附中文注释）\n\n下面就是整合好的代码。你可以直接创建一个新文件 `mlp_train.py`，把以下内容完整复制进去，然后在终端运行 `python mlp_train.py`。  \n（注意：确保你的环境已安装 `torch`, `scikit-learn`, `matplotlib`）\n\n```python\n# ===========================\n# 步骤1：导入所有需要的工具包\n# ===========================\nimport torch\nimport torch.nn as nn\nimport torch.optim as optim\nfrom torch.utils.data import DataLoader, TensorDataset\n\nimport matplotlib.pyplot as plt\nfrom sklearn.datasets import make_classification\nfrom sklearn.model_selection import train_test_split\n\n# =========================================\n# 步骤2：生成合成数据集并划分训练/测试集\n# =========================================\nX, y = make_classification(\n    n_samples=1000,   # 总样本数\n    n_features=20,    # 每个样本有20个特征\n    n_classes=2,      # 二分类任务\n    random_state=42   # 固定随机种子，保证结果可复现\n)\nX_train, X_test, y_train, y_test = train_test_split(\n    X, y, test_size=0.2, random_state=42\n)\n\n# 转换为 PyTorch 张量（相当于把数据从 numpy 数组变成 torch 能处理的格式）\nX_train = torch.tensor(X_train, dtype=torch.float32)\ny_train = torch.tensor(y_train, dtype=torch.long)   # 分类标签用长整型\nX_test = torch.tensor(X_test, dtype=torch.float32)\ny_test = torch.tensor(y_test, dtype=torch.long)\n\n# =================================\n# 步骤3：创建 DataLoader（数据加载器）\n# =================================\ntrain_dataset = TensorDataset(X_train, y_train)\ntest_dataset = TensorDataset(X_test, y_test)\n\ntrain_loader = DataLoader(train_dataset, batch_size=32, shuffle=True)\ntest_loader = DataLoader(test_dataset, batch_size=32, shuffle=False)\n\n# =====================\n# 步骤4：定义神经网络模型\n# =====================\nclass MLP(nn.Module):\n    def __init__(self, input_size, hidden_size, num_classes):\n        super(MLP, self).__init__()\n        self.fc1 = nn.Linear(input_size, hidden_size)    # 输入层 -> 隐藏层1\n        self.relu1 = nn.ReLU()                           # 激活函数\n        self.fc2 = nn.Linear(hidden_size, hidden_size)   # 隐藏层1 -> 隐藏层2\n        self.relu2 = nn.ReLU()\n        self.fc3 = nn.Linear(hidden_size, num_classes)   # 隐藏层2 -> 输出层\n\n    def forward(self, x):\n        out = self.fc1(x)\n        out = self.relu1(out)\n        out = self.fc2(out)\n        out = self.relu2(out)\n        out = self.fc3(out)         # 注意：CrossEntropyLoss 会自动包含 softmax，所以这里不用加\n        return out\n\n# ===================================\n# 步骤5：实例化模型、损失函数和优化器\n# ===================================\nmodel = MLP(input_size=20, hidden_size=64, num_classes=2)\ncriterion = nn.CrossEntropyLoss()                # 多分类交叉熵损失\noptimizer = optim.Adam(model.parameters(), lr=0.001)  # Adam 优化器\n\n# ======================\n# 步骤6：设置训练超参数\n# ======================\nnum_epochs = 50\ntrain_losses = []    # 用于记录每个 epoch 的平均损失\n\n# ======================\n# 步骤9（提前）：定义评估函数\n# ======================\ndef evaluate(model, loader):\n    \"\"\"计算模型在给定数据加载器上的准确率\"\"\"\n    model.eval()                     # 切换到评估模式（关闭 dropout 等）\n    correct = 0\n    total = 0\n    with torch.no_grad():            # 评估时不需要计算梯度，省内存、加速\n        for inputs, targets in loader:\n            outputs = model(inputs)                # 前向传播\n            _, predicted = torch.max(outputs, 1)   # 取预测概率最大的类别\n            total += targets.size(0)\n            correct += (predicted == targets).sum().item()\n    return correct / total\n\n# ==================\n# 步骤7：训练循环主体\n# ==================\n# 下面的代码只有在直接运行本脚本时才会执行\nif __name__ == \"__main__\":\n    for epoch in range(num_epochs):\n        model.train()                    # 切换到训练模式（启用 dropout 等）\n        running_loss = 0.0\n\n        for inputs, targets in train_loader:\n            optimizer.zero_grad()        # 清空上一轮的梯度\n            outputs = model(inputs)      # 前向传播\n            loss = criterion(outputs, targets)  # 计算损失\n            loss.backward()              # 反向传播，计算梯度\n            optimizer.step()             # 用梯度更新模型参数\n\n            # 累加损失（乘以批次样本数，用于计算平均损失）\n            running_loss += loss.item() * inputs.size(0)\n\n        # 计算整个 epoch 的平均损失\n        epoch_loss = running_loss / len(train_loader.dataset)\n        train_losses.append(epoch_loss)\n        print(f'Epoch {epoch+1}/{num_epochs}, Loss: {epoch_loss:.4f}')\n\n    # ======================\n    # 步骤8：绘制损失曲线\n    # ======================\n    plt.plot(range(1, num_epochs+1), train_losses)\n    plt.xlabel('Epoch')\n    plt.ylabel('Loss')\n    plt.title('Training Loss Curve')\n    plt.grid(True)\n    plt.show()          # 显示图像\n\n    # ==========================\n    # 步骤10：评估并打印准确率\n    # ==========================\n    train_acc = evaluate(model, train_loader)\n    test_acc = evaluate(model, test_loader)\n    print(f'Train Accuracy: {train_acc*100:.2f}%')\n    print(f'Test Accuracy: {test_acc*100:.2f}%')\n```\n\n### 🔍 重点解释：`if __name__ == \"__main__\":` 是干什么的？\n\n- 一个 `.py` 文件可以有两种使用方式：**作为主程序直接运行**，或者**作为模块被其他程序导入（import）**。\n- 当直接运行时，Python 会把该文件的特殊变量 `__name__` 设置成 `\"__main__\"`。\n- 如果用 `import mlp_train` 的方式加载，`__name__` 则是 `\"mlp_train\"`，不等于 `\"__main__\"`，里面的训练代码就不会自动执行。\n- 这样做的好处是：将来你可以把 `MLP` 类、`evaluate` 函数导入到另一个项目中去，而不会一导入就开始训练模型。\n\n---\n\n**现在，你已经完成了从零搭建、训练、评估一个完整神经网络的全过程，并且把它打包成了一个可以反复使用的脚本。运行 `python mlp_train.py`，见证你的第一个深度学习项目吧！**"
+      "0": "沿用同一环境，torch 负责张量，nn 提供可训练层，optim 执行参数更新，DataLoader 负责组织批次。matplotlib 只负责显示结果。先把导入放在文件顶部，后面的各段才能组合成一个从头可运行的脚本。\n\n导入库提供能力；只有循环把数据、模型与优化器连接起来后才会训练。\n\n核对：所有依赖可导入，尚未创建或训练模型。",
+      "1": "X 的每一行是一条样本、每一列是一项特征；y 是对应类别编号。本例用合成数据学习循环，不涉及文本。输入转 float32，类别标签转 long，才能匹配线性层和交叉熵接口。训练集用于更新参数，留出的测试集用于最后评估。\n\n特征行与标签索引一一对应；训练数据用于更新，测试数据用于观察未见样本表现。\n\n核对：X_train 为 [800,20]，y_train 为 [800]，标签 dtype 为 long。",
+      "2": "TensorDataset 把同一行的特征和标签绑在一起，DataLoader 每次取出最多 32 对样本。shuffle=True 只打乱训练样本顺序，不拆散 X 与 y 的配对。800 条训练数据组成 25 批；迭代完整个 loader 才算一个 epoch。\n\nshuffle 改变取样顺序，配对关系与样本总数不变。\n\n核对：一批 inputs 为 [32,20]、targets 为 [32]，二者首维一致。",
+      "3": "nn.Module 会注册 fc1、fc2、fc3 的权重，让优化器找到它们。每个样本依次经过 20→64→64→2 的映射；ReLU 让中间层不只是多次线性变换。末尾两个数是类别 logits，尚未转成概率，保留给交叉熵处理。\n\n最后两个数是未归一化的类别分数；交叉熵直接使用它们。\n\n核对：输入 [B,20] 得到 [B,2]，model.parameters() 包含三层参数。",
+      "4": "CrossEntropyLoss 接收未经 softmax 的 logits 和整数类别标签，内部完成相应的归一化与负对数计算。Adam 保存需要更新的参数及更新状态；声明优化器不会立即训练，只有后面的 step() 才修改权重。\n\n创建 Adam 不会立即训练，也不会创建第二个模型；它更新原模型的参数。\n\n核对：单批输出和标签可计算出标量 loss；优化器持有模型参数。",
+      "5": "epoch 是完整遍历一次训练集，不是一次参数更新。本例每 epoch 有 25 批，因此 50 个 epoch 最多执行 1250 次 step。train_losses 记录每轮平均值，后面才能比较整个训练过程，不能只看最后一批。\n\nepoch 计数与 step 计数不同；曲线记录的是每轮平均值。\n\n核对：num_epochs 与空列表已准备好，能解释 epoch、batch 和 step 的区别。",
+      "6": "每批依次清梯度、计算 logits 和 loss、backward、step。loss.item() 只取数值记录；乘 inputs.size(0) 是把批平均损失还原为批损失总和，最终按样本数平均。即使最后一批较小，也不会被错误地赋予同样权重。\n\n训练的求导使用 batch loss；展示整轮损失时，要让每条样本权重相同。\n\n核对：参数在 step 后发生变化，train_losses 每个 epoch 增加一个平均损失。",
+      "7": "横轴是 epoch，纵轴是每轮平均训练损失。总体下降说明模型更贴合训练样本，但随机批次可能造成局部波动，不要求每一点严格更低。只看这条曲线不能判断泛化；还要结合后面的留出集结果。\n\n训练损失总体下降表示拟合训练集在改善；局部波动正常，泛化还需留出集验证。\n\n核对：图上点数等于 num_epochs，能够描述总体趋势及波动。",
+      "8": "eval 切换 Dropout 等模块的行为，no_grad 关闭梯度记录，两者配合做评估。沿类别轴取最大 logit 的索引就是预测类别；累计正确样本数除以总样本数得到准确率。这里不调用 backward 或 step，因此参数不改变。\n\n准确率比较的是类别索引；评估过程不调用 backward 或 step。\n\n核对：evaluate 返回 0 到 1 之间的准确率，评估前后参数一致。",
+      "9": "分别计算训练集和测试集准确率，观察模型是否只记住训练样本。80% 是原练习的目标，不是随机数据、划分和初始化下的保证；未达到时应检查划分、标签、训练循环与学习率，并记录实际结果，避免反复挑选测试集。\n\n两者差距大可能提示泛化问题；80% 是练习目标，应如实记录实际结果。\n\n核对：打印真实的两组准确率，并能解释两者差距。",
+      "10": "把数据、模型、训练与评估按依赖顺序放进 mlp_train.py。新进程从头运行能暴露 Notebook 中隐藏的变量依赖。保留随机种子、超参数和训练曲线；以后替换成文本模型，训练循环的核心顺序仍然相同。\n\n从头运行能发现隐藏变量依赖；随机种子与超参数也要跟脚本一起保存。\n\n核对：脚本独立运行后产生训练曲线和两组准确率。"
     },
     "autopilotIdx": 0,
-    "mode": "autopilot"
+    "mode": "autopilot",
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

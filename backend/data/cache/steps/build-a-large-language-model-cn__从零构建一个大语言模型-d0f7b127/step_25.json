@@ -121,7 +121,7 @@
       {
         "order": 2,
         "action": "加载预训练GPT模型",
-        "detail": "使用第6章的方法加载预训练GPT模型（如GPT-2 124M），并移到适当设备。\n```python\nfrom ch06 import load_gpt_model\ndevice = torch.device(\"cuda\" if torch.cuda.is_available() else \"cpu\")\nmodel = load_gpt_model()\nmodel.to(device)\n```",
+        "detail": "复用第19–21课的GPT-2 124M加载与分类模型入口，载入相同预训练权重并放到实际设备。原示例ch06.load_gpt_model不是书中保证提供的现成函数，需要由项目定义；已有spam_classifier.py时直接调用其加载逻辑，不新增一个行为不同的模型。记录基座版本与替换前固定输入输出，后面验证LoRA零初始化。",
         "related_knowledge": [
           "k1"
         ]
@@ -129,7 +129,7 @@
       {
         "order": 3,
         "action": "准备垃圾邮件分类数据集",
-        "detail": "复用第6章代码，下载并加载数据集，构建DataLoader。\n```python\nfrom ch06 import prepare_data\ntrain_loader, val_loader, test_loader, tokenizer = prepare_data(batch_size=8)\n```",
+        "detail": "复用第21课真实UCI垃圾短信数据、固定划分、tokenizer、max_length与标签映射，返回已有train/val/test DataLoader。原示例ch06.prepare_data需要项目自行提供，不是安装库后自动可用的API；直接导入已完成的数据入口即可。本小节标题沿用“垃圾邮件”，本书实际实验对象为短信。",
         "related_knowledge": [
           "k1"
         ]
@@ -162,7 +162,7 @@
       {
         "order": 7,
         "action": "编写模型替换函数",
-        "detail": "递归遍历所有子模块，将nn.Linear实例替换为LinearWithLoRA，传入秩r和alpha（例如r=8, alpha=16）。\n```python\ndef replace_linear_with_lora(module, rank=8, alpha=16):\n    for name, child in list(module.named_children()):\n        if isinstance(child, torch.nn.Linear):\n            setattr(module, name, LinearWithLoRA(child, rank, alpha))\n        else:\n            replace_linear_with_lora(child, rank, alpha)\n\nreplace_linear_with_lora(model, rank=8, alpha=16)\n```",
+        "detail": "递归遍历所有子模块，将nn.Linear实例替换为LinearWithLoRA，传入秩r和alpha（例如r=8, alpha=16）。\n```python\ndef replace_linear_with_lora(module, rank=8, alpha=16):\n    for name, child in list(module.named_children()):\n        if isinstance(child, torch.nn.Linear):\n            setattr(module, name, LinearWithLoRA(child, rank, alpha))\n        else:\n            replace_linear_with_lora(child, rank, alpha)\n\nreplace_linear_with_lora(model, rank=8, alpha=16)\nmodel.to(device)  # 将新创建的LoRA参数移动到与基座相同的设备\n```\n仅替换一次；若基座使用非默认dtype，LoRA参数也需对齐dtype。先核对named_modules中的真实层名，不要重复包装已有LinearWithLoRA。",
         "related_knowledge": [
           "k5",
           "k6"
@@ -180,7 +180,7 @@
       {
         "order": 9,
         "action": "设置分类头（如需要）",
-        "detail": "如果模型输出是hidden_size维，可添加一个线性分类器，但也需用LoRA替换。通常本书实现中已包含分类头。",
+        "detail": "确认继承的是第21课二分类模型，最终输出维度为2而非词表大小。若尚无分类头，先按第21课增加并明确训练策略：可直接训练这个小线性层，也可按本书方案将它包装LoRA；并不要求分类头必须LoRA。任何新增头都应在优化器创建前设置好，并计入可训练参数统计。",
         "related_knowledge": [
           "k5"
         ]
@@ -212,7 +212,7 @@
       {
         "order": 13,
         "action": "对比参数量和准确率",
-        "detail": "整理对比表：\n- 全参数微调参数量：124.4M\n- LoRA微调参数量：2.9M（示例）\n- 减少比例：约97.6%\n- 全参数微调验证准确率：假设98.2%\n- LoRA准确率：假设97.0%（差距<2%）\n输出表格。",
+        "detail": "用实际运行记录整理表格：基线训练范围、基线可训练参数量、LoRA可训练参数量、减少比例、两组真实验证/测试准确率、耗时和硬件。减少比例为1-LoRA可训练数/基线可训练数。原文124.4M、2.9M、98.2%、97.0%是示例/假设，不能作为本次实验成绩或验收保证。不同rank、目标层和分类头策略需重新统计。",
         "related_knowledge": [
           "k8"
         ]
@@ -474,26 +474,820 @@
           "why_needed": "需要实现该类以替换GPT模型中的Linear层，是完成交付物脚本的核心组件。"
         }
       ]
+    },
+    "content_version": 3,
+    "refinement": {
+      "previous": "沿用第21课真实短信分类任务与GPT-2基座，只改变可训练参数的表达方式。",
+      "source_refs": [
+        {
+          "chunk_id": "chunk_241",
+          "title": "E.1 LoRA 简介",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_246",
+          "title": "E.3 初始化模型",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_247",
+          "title": "Listing E.4 Loading a pretrained GPT model",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_243",
+          "title": "Listing E.1 Downloading and preparing the dataset",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_244",
+          "title": "Listing E.2 Instantiating PyTorch datasets",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_245",
+          "title": "Listing E.3 Creating PyTorch data loaders",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_249",
+          "title": "Listing E.5 Implementing a LoRA layer",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_250",
+          "title": "Listing E.6 A LinearWithLora layer to replace Linear layers",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_248",
+          "title": "E.4 使用 LoRA 高效微调",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_105",
+          "title": "Listing 6.7 Adding a classification layer",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/6.%E7%94%A8%E4%BA%8E%E5%88%86%E7%B1%BB%E4%BB%BB%E5%8A%A1%E7%9A%84%E5%BE%AE%E8%B0%83.md"
+        },
+        {
+          "chunk_id": "chunk_251",
+          "title": "Listing E.7 Finetuning a model with LoRA layers",
+          "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+        }
+      ],
+      "concept_notes": [
+        {
+          "name": "冻结参数",
+          "first_step": "step_21",
+          "reminder": "基座不更新，新增低秩分支保持可训练。"
+        }
+      ],
+      "actions": [
+        {
+          "order": 1,
+          "action": "环境准备",
+          "concise": "继续使用第21课的环境与GPT分类模块，LoRA核心实现只需PyTorch，不必因为本课再引入另一套模型框架。先记下全参数或部分解冻基线的配置；后续比较要明确基线究竟训练了哪些参数。",
+          "expected": "能导入既有分类模型，基线参数范围已记录。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_241",
+              "title": "E.1 LoRA 简介",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_246",
+              "title": "E.3 初始化模型",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "LoRA比较应从哪个基线开始？",
+            "nodes": [
+              {
+                "label": "已有短信环境",
+                "detail": "使用第21课PyTorch与GPT分类实现"
+              },
+              {
+                "label": "原基线记录",
+                "detail": "明确只训分类头，还是还解冻末层"
+              },
+              {
+                "label": "LoRA实验入口",
+                "detail": "同数据与配置上添加低秩可训练分支"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "复用已验证运行环境"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "定义可比较的参数范围"
+              }
+            ],
+            "takeaway": "“减少可训练参数”需要明确比较对象；头部微调与全参数微调不是同一个分母。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "加载预训练GPT模型",
+          "concise": "沿第19–21课路径加载完整GPT-2预训练权重与分类结构。原示例中的ch06.load_gpt_model是需由项目提供的辅助函数，不是pip自带API。复用已有加载函数，保存替换前权重快照，供验证LoRA初始化是否保持输出。",
+          "expected": "原GPT-2分类基座可推理，快照和配置可重载。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_247",
+              "title": "Listing E.4 Loading a pretrained GPT model",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "detail_override": "复用第19–21课的GPT-2 124M加载与分类模型入口，载入相同预训练权重并放到实际设备。原示例ch06.load_gpt_model不是书中保证提供的现成函数，需要由项目定义；已有spam_classifier.py时直接调用其加载逻辑，不新增一个行为不同的模型。记录基座版本与替换前固定输入输出，后面验证LoRA零初始化。",
+          "illustration": {
+            "title": "为什么先保存替换前的输出？",
+            "nodes": [
+              {
+                "label": "原预训练分类模型",
+                "detail": "按第19–21课加载权重和分类结构"
+              },
+              {
+                "label": "固定测试输入",
+                "detail": "eval后保存logits_before与基座快照"
+              },
+              {
+                "label": "待替换模型",
+                "detail": "之后添加LoRA，使用同一输入再次前向"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "生成替换前参照"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "核验初始增量为零"
+              }
+            ],
+            "takeaway": "加载函数来自本项目，不是凭空存在的库API；替换前快照用于检验LoRA是否改变了初始函数。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "准备垃圾邮件分类数据集",
+          "concise": "沿用第21课的UCI垃圾短信划分、tokenizer、截断长度和标签映射，原小节“垃圾邮件”指同一短信任务。不要为LoRA重新随机切分或换成合成标签，否则参数效率与准确率就无法公平比较。",
+          "expected": "LoRA与基线使用相同训练、验证和测试ID。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_243",
+              "title": "Listing E.1 Downloading and preparing the dataset",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_244",
+              "title": "Listing E.2 Instantiating PyTorch datasets",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_245",
+              "title": "Listing E.3 Creating PyTorch data loaders",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "detail_override": "复用第21课真实UCI垃圾短信数据、固定划分、tokenizer、max_length与标签映射，返回已有train/val/test DataLoader。原示例ch06.prepare_data需要项目自行提供，不是安装库后自动可用的API；直接导入已完成的数据入口即可。本小节标题沿用“垃圾邮件”，本书实际实验对象为短信。",
+          "illustration": {
+            "title": "LoRA数据为何不能重新随机划分？",
+            "nodes": [
+              {
+                "label": "原UCI短信划分",
+                "detail": "第21课固定训练、验证、测试记录"
+              },
+              {
+                "label": "相同预处理",
+                "detail": "沿用tokenizer、max_length和ham/spam映射"
+              },
+              {
+                "label": "LoRA加载器",
+                "detail": "读取相同记录与标签，按原预算训练"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "固定评价样本"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "固定输入ID含义"
+              }
+            ],
+            "takeaway": "如果同时换数据或标签，准确率变化就无法归因于LoRA参数化方式。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "定义LoRALayer类",
+          "concise": "本书实现增量为alpha·xAB，其中A为(in,r)、B为(r,out)，新增参数r(in+out)。B初始全零，所以初始增量为0；第一步A的梯度可为0，B通常先获得更新信号。常见库可能使用alpha/r缩放，不能直接混用超参数。",
+          "expected": "初始LoRA输出为0，A/B尺寸符合低秩乘法。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_249",
+              "title": "Listing E.5 Implementing a LoRA layer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "check": {
+            "question": "A随机、B全零时，LoRA增量输出是多少？",
+            "options": [
+              "0",
+              "等于原linear输出",
+              "等于随机A"
+            ],
+            "answer": 0,
+            "explanation": "xAB因B为0而为0，初始包装层因此保留原输出；第一步A梯度也可能为0。"
+          },
+          "visualization": {
+            "type": "lora",
+            "title": "LoRA初始化：零增量保持基座输出"
+          },
+          "illustration": {
+            "title": "低秩增量怎样保持输出宽度？",
+            "nodes": [
+              {
+                "label": "输入x",
+                "detail": "示例形状(B,8)，rank r=2"
+              },
+              {
+                "label": "矩阵A",
+                "detail": "形状(8,2)，xA得到(B,2)"
+              },
+              {
+                "label": "矩阵B",
+                "detail": "形状(2,6)，xAB得到(B,6)，B初始为0"
+              },
+              {
+                "label": "增量输出",
+                "detail": "Δy=alpha·xAB；新参数2×(8+6)=28个"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "投到低维r"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "再映射到输出维6"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "乘本书缩放alpha"
+              }
+            ],
+            "takeaway": "B为0使初始增量为0；首步A梯度可为0，B通常先更新。本书用alpha，不默认除以r。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "定义LinearWithLoRA类",
+          "concise": "LinearWithLoRA返回原linear(x)加lora(x)，不改原层的输入输出尺寸。先在eval模式比较替换前后同一输入，B为0时应allclose。冻结的是原linear参数，新增A/B仍要保持可训练；训练后增量才逐渐影响输出。",
+          "expected": "替换初始输出一致，新增分支保持原层形状。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_250",
+              "title": "Listing E.6 A LinearWithLora layer to replace Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "workbench": {
+            "command": "python original_course.py 25",
+            "file": "course.py",
+            "focus": "补充实验：验证低秩增量、冻结与参数数量；真实短信微调仍沿用本课训练脚本。"
+          },
+          "illustration": {
+            "title": "LinearWithLoRA到底把哪两项相加？",
+            "nodes": [
+              {
+                "label": "同一个输入x",
+                "detail": "例如(B,8)"
+              },
+              {
+                "label": "冻结原Linear",
+                "detail": "linear(x)=xWᵀ+b，输出(B,6)"
+              },
+              {
+                "label": "可训练LoRA",
+                "detail": "alpha·xAB，输出也为(B,6)"
+              },
+              {
+                "label": "包装层输出",
+                "detail": "原输出+增量；B=0时与替换前相同"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "走基座分支"
+              },
+              {
+                "from": 0,
+                "to": 2,
+                "label": "走低秩分支"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "保留原结果"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "加入学习到的修正"
+              }
+            ],
+            "takeaway": "包装不改变输入输出尺寸；先在eval下用allclose确认初始输出保持一致。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "冻结原始模型参数",
+          "concise": "按原步骤先冻结基座，再执行替换创建新A/B。若在替换后对所有参数统一requires_grad=False，会连LoRA一起冻结。打印参数名检查状态；冻结不等于停止整张计算图，LoRA仍需要基座路径传播梯度。",
+          "expected": "原参数requires_grad=False，待创建A/B保持可训练。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_248",
+              "title": "E.4 使用 LoRA 高效微调",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "冻结顺序如何避免把LoRA也冻住？",
+            "nodes": [
+              {
+                "label": "原模型参数",
+                "detail": "先将已有Parameter设requires_grad=False"
+              },
+              {
+                "label": "添加LoRA包装",
+                "detail": "随后新建A/B，默认保持可训练"
+              },
+              {
+                "label": "最终参数表",
+                "detail": "原weight/bias冻结；A/B为True"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "先冻结基座"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "再核对每个参数名"
+              }
+            ],
+            "takeaway": "替换后若再次对所有参数统一冻结，会连A/B一起关闭；基座运算仍参与传播到LoRA的梯度。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "编写模型替换函数",
+          "concise": "递归替换现有nn.Linear即可，先用named_modules核对目标名称。替换应只执行一次，否则重复包装会形成额外分支。原模型已上GPU时，新建A/B默认在CPU，包装时对齐device和dtype，或完成替换后统一model.to(device)。",
+          "expected": "目标层全部且仅包装一次，所有参数device/dtype兼容。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_250",
+              "title": "Listing E.6 A LinearWithLora layer to replace Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "detail_override": "递归遍历所有子模块，将nn.Linear实例替换为LinearWithLoRA，传入秩r和alpha（例如r=8, alpha=16）。\n```python\ndef replace_linear_with_lora(module, rank=8, alpha=16):\n    for name, child in list(module.named_children()):\n        if isinstance(child, torch.nn.Linear):\n            setattr(module, name, LinearWithLoRA(child, rank, alpha))\n        else:\n            replace_linear_with_lora(child, rank, alpha)\n\nreplace_linear_with_lora(model, rank=8, alpha=16)\nmodel.to(device)  # 将新创建的LoRA参数移动到与基座相同的设备\n```\n仅替换一次；若基座使用非默认dtype，LoRA参数也需对齐dtype。先核对named_modules中的真实层名，不要重复包装已有LinearWithLoRA。",
+          "illustration": {
+            "title": "递归替换后为什么还要查device？",
+            "nodes": [
+              {
+                "label": "原nn.Linear",
+                "detail": "可能已在GPU，weight有既定dtype"
+              },
+              {
+                "label": "新LoRA参数",
+                "detail": "A/B若直接创建，默认可能在CPU"
+              },
+              {
+                "label": "包装完成",
+                "detail": "对齐device/dtype，再整体检查层名和参数"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "保留原线性层"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "移动新增分支"
+              }
+            ],
+            "takeaway": "只替换目标Linear一次；重复包装会多出分支，混合设备则会在相加或矩阵乘法时报错。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "统计替换后可训练参数量",
+          "concise": "分别报告总参数量、可训练参数量与两者比例；总量包含冻结基座，LoRA不会让它消失。各层r(in+out)求和应等于新增A/B参数数，再加有意训练的分类头。不能把某个2.9M示例套到不同rank或目标层。",
+          "expected": "实测统计能与逐层公式相加对上。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_248",
+              "title": "E.4 使用 LoRA 高效微调",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_250",
+              "title": "Listing E.6 A LinearWithLora layer to replace Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "check": {
+            "question": "LoRA单层新增参数量是哪一个？",
+            "options": [
+              "in×out",
+              "r×(in+out)",
+              "r×in×out"
+            ],
+            "answer": 1,
+            "explanation": "A含in×r，B含r×out，合计r(in+out)，基座参数仍需存储。"
+          },
+          "visualization": {
+            "type": "lora",
+            "title": "低秩参数量：两个小矩阵的成本"
+          },
+          "illustration": {
+            "title": "总参数与可训练参数怎样分别计数？",
+            "nodes": [
+              {
+                "label": "冻结基座",
+                "detail": "示例Linear(8,6)有48个权重，偏置另计"
+              },
+              {
+                "label": "LoRA新增A/B",
+                "detail": "rank=2，新增8×2+2×6=28个参数"
+              },
+              {
+                "label": "统计口径",
+                "detail": "总量含基座与A/B；可训练量只数True项"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "计入总量"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "计入总量及可训练量"
+              }
+            ],
+            "takeaway": "每个目标层都按r(in+out)累计，再加有意训练的头部；不能沿用另一rank的示例总数。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "设置分类头（如需要）",
+          "concise": "确认模型输出是两类logits而不是50257词表分数。分类头可以作为普通小层训练，也可按本书方案包装LoRA；两种方案都要写明参数范围，并不要求“所有分类头必须LoRA”。不要在已包装模型上重新初始化头而丢失基线。",
+          "expected": "分类输出(B,2)，头的训练方式记录明确。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_105",
+              "title": "Listing 6.7 Adding a classification layer",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/6.%E7%94%A8%E4%BA%8E%E5%88%86%E7%B1%BB%E4%BB%BB%E5%8A%A1%E7%9A%84%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_248",
+              "title": "E.4 使用 LoRA 高效微调",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "detail_override": "确认继承的是第21课二分类模型，最终输出维度为2而非词表大小。若尚无分类头，先按第21课增加并明确训练策略：可直接训练这个小线性层，也可按本书方案将它包装LoRA；并不要求分类头必须LoRA。任何新增头都应在优化器创建前设置好，并计入可训练参数统计。",
+          "illustration": {
+            "title": "分类头的两种训练范围怎么区分？",
+            "nodes": [
+              {
+                "label": "任务输出",
+                "detail": "最终必须是ham/spam两类logits"
+              },
+              {
+                "label": "普通可训练头",
+                "detail": "保留Linear(D,2)，其权重和偏置参与训练"
+              },
+              {
+                "label": "LoRA包装头",
+                "detail": "冻结原头，只训练该头新增的A/B"
+              }
+            ],
+            "edges": [
+              {
+                "from": 1,
+                "to": 0,
+                "label": "直接学习分类映射"
+              },
+              {
+                "from": 2,
+                "to": 0,
+                "label": "用增量修正原分类映射"
+              }
+            ],
+            "takeaway": "两种方案均可，但参数范围与基线必须写清；不要在包装后重新初始化头丢掉原状态。"
+          }
+        },
+        {
+          "order": 10,
+          "action": "定义优化器仅包含可训练参数",
+          "concise": "所有替换和device移动完成后再创建AdamW，只收requires_grad=True的参数。检查数量和名字，避免空参数列表或漏掉新加分类头。优化器建立过早会持有被替换的旧Parameter，导致看似反传却不更新新分支。",
+          "expected": "优化器参数与最终可训练参数集合完全一致。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_251",
+              "title": "Listing E.7 Finetuning a model with LoRA layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "为什么优化器必须晚于替换创建？",
+            "nodes": [
+              {
+                "label": "最终模型参数",
+                "detail": "完成替换及device移动，A/B对象已确定"
+              },
+              {
+                "label": "筛选可训练项",
+                "detail": "只收requires_grad=True的A/B及计划训练的头"
+              },
+              {
+                "label": "AdamW参数组",
+                "detail": "持有这些最终Parameter的引用"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 1,
+                "label": "按真实参数名检查"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "创建优化器"
+              }
+            ],
+            "takeaway": "先建优化器再替换层，可能仍引用旧Parameter；新分支即使有梯度也不会被它更新。"
+          }
+        },
+        {
+          "order": 11,
+          "action": "执行训练循环",
+          "concise": "复用第21课真实短信训练和评估函数，loss仍是二分类交叉熵。原ch06示例的批次接口若与本地字典不同，使用已有train_epoch适配，不另造假训练。第一步检查B更新、原权重不变，然后运行记录的训练预算。",
+          "expected": "增量参数更新、冻结参数不变，得到真实分类指标。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_251",
+              "title": "Listing E.7 Finetuning a model with LoRA layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "第一步怎样证明只更新了LoRA？",
+            "nodes": [
+              {
+                "label": "更新前记录",
+                "detail": "复制原权重W与LoRA的B"
+              },
+              {
+                "label": "真实短信训练",
+                "detail": "二分类loss→backward→optimizer.step"
+              },
+              {
+                "label": "更新后核对",
+                "detail": "W应保持；有梯度信号时B应改变"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "提供前值"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "比较允许变化的参数"
+              }
+            ],
+            "takeaway": "先验证冻结与参数引用关系，再按原数据和训练预算运行；不要用合成标签替代短信实验。"
+          }
+        },
+        {
+          "order": 12,
+          "action": "记录训练结果",
+          "concise": "记录loss、准确率、可训练数、耗时与硬件。GPU计时需要同步，单次速度不可跨设备比较。LoRA也会过拟合，不预期曲线必然重合，更不保证95%以上；保留验证最佳点和错误短信样例。",
+          "expected": "日志含实测指标与资源条件，无预设成绩。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_251",
+              "title": "Listing E.7 Finetuning a model with LoRA layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "参数效率记录需要哪些实测量？",
+            "nodes": [
+              {
+                "label": "本次配置",
+                "detail": "rank、目标层、数据划分、硬件、训练范围"
+              },
+              {
+                "label": "训练记录",
+                "detail": "loss、验证accuracy、可训练参数数"
+              },
+              {
+                "label": "资源记录",
+                "detail": "耗时与显存；GPU计时前后同步"
+              },
+              {
+                "label": "结果与错误样例",
+                "detail": "保留验证最佳点和误判短信"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 3,
+                "label": "限定比较条件"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "说明拟合与泛化"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "说明资源代价"
+              }
+            ],
+            "takeaway": "LoRA仍可能过拟合；时间与准确率都取本次测量，不能承诺固定提速或95%以上。"
+          }
+        },
+        {
+          "order": 13,
+          "action": "对比参数量和准确率",
+          "concise": "对同一数据和预算报告全参数/头部微调基线与LoRA的实测结果。参数减少率=1−LoRA可训练数/基线可训练数，分母必须写明。准确率接近、提升或下降都可能发生；不要把原示例的假设数字当实验结论。",
+          "expected": "比较表每个数字都有对应运行记录与计算口径。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_248",
+              "title": "E.4 使用 LoRA 高效微调",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_251",
+              "title": "Listing E.7 Finetuning a model with LoRA layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "detail_override": "用实际运行记录整理表格：基线训练范围、基线可训练参数量、LoRA可训练参数量、减少比例、两组真实验证/测试准确率、耗时和硬件。减少比例为1-LoRA可训练数/基线可训练数。原文124.4M、2.9M、98.2%、97.0%是示例/假设，不能作为本次实验成绩或验收保证。不同rank、目标层和分类头策略需重新统计。",
+          "illustration": {
+            "title": "参数减少率的分母为什么重要？",
+            "nodes": [
+              {
+                "label": "基线可训练数",
+                "detail": "示例100万，注明是全量还是部分解冻"
+              },
+              {
+                "label": "LoRA可训练数",
+                "detail": "示例10万，同数据与预算测准确率"
+              },
+              {
+                "label": "减少率示例",
+                "detail": "1−10万/100万=90%"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 2,
+                "label": "作为基线分母"
+              },
+              {
+                "from": 1,
+                "to": 2,
+                "label": "作为LoRA分子"
+              }
+            ],
+            "takeaway": "90%只是公式示例；最终表格用实测参数数与准确率，不把冻结后的总参数当作消失。"
+          }
+        },
+        {
+          "order": 14,
+          "action": "保存LoRA模型",
+          "concise": "保存完整state_dict会连冻结基座一起保存；只保存A/B才是适配器文件，还要包含训练过的分类头及rank、alpha、目标层、基座版本。重载先恢复同一基座和包装结构，再加载增量并比较固定输入输出。",
+          "expected": "新进程重载后预测一致，适配器依赖信息完整。",
+          "source_refs": [
+            {
+              "chunk_id": "chunk_250",
+              "title": "Listing E.6 A LinearWithLora layer to replace Linear layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            },
+            {
+              "chunk_id": "chunk_251",
+              "title": "Listing E.7 Finetuning a model with LoRA layers",
+              "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95E.%E4%BD%BF%E7%94%A8LoRA%E7%9A%84%E5%8F%82%E6%95%B0%E9%AB%98%E6%95%88%E5%BE%AE%E8%B0%83.md"
+            }
+          ],
+          "illustration": {
+            "title": "适配器文件怎样恢复同一个模型？",
+            "nodes": [
+              {
+                "label": "同版本基座",
+                "detail": "原预训练参数与原分类结构"
+              },
+              {
+                "label": "LoRA配置",
+                "detail": "rank、alpha、目标层与训练过的分类头规则"
+              },
+              {
+                "label": "适配器权重",
+                "detail": "A/B及有训练的头部参数"
+              },
+              {
+                "label": "重载核验",
+                "detail": "先建同包装再加载增量，比较固定输入输出"
+              }
+            ],
+            "edges": [
+              {
+                "from": 0,
+                "to": 3,
+                "label": "恢复基座"
+              },
+              {
+                "from": 1,
+                "to": 3,
+                "label": "恢复增量结构"
+              },
+              {
+                "from": 2,
+                "to": 3,
+                "label": "恢复已学习修正"
+              }
+            ],
+            "takeaway": "完整state_dict包含冻结基座；只存增量才能形成适配器文件，但仍必须能找到匹配的基座。"
+          }
+        }
+      ],
+      "practice_support": {
+        "0": {
+          "solution": "参考过程：从第21课同一GPT-2基座、短信划分和分类结构起步，先冻结原权重，再按r=8、alpha=16替换目标nn.Linear；本书alpha直接乘xAB，需和其他库alpha/r约定区分。对齐新A/B的设备后验证初始输出不变，打印实际可训练参数与逐层r(in+out)之和，再建立优化器。先做一步检查：基座不变，B更新，A第一步允许为零梯度；随后完成原训练预算，报告真实验证/测试准确率与耗时。表格用实测数字，不要求精确复现示例2.9M或固定准确率。保存增量时同时保存分类头与基座、rank、alpha、目标层信息，并在新模型上验证重载预测。"
+        }
+      },
+      "presentation": "visual-first"
     }
   },
   "aiCache": {
     "autopilot": {
-      "0": "好的，咱们今天要聊的是 **LoRA**，一种让大模型“听话”的聪明方法。我会尽量用大白话，配合生活中的例子，帮你搞懂它到底在干什么，然后一步步写出能跑的代码。\n\n---\n\n## 1. 生活化类比：给百科全书贴便利贴\n\n想象你有一部超级厚的《世界百科全书》，里面天文地理、人文历史什么都有。现在领导突然交给你一个任务：**把这部百科全书改造成一本《猫科动物专属问答手册》**。你有两种做法：\n\n- **笨办法**：逐字逐句地修改原书，把跟猫无关的内容删掉，加入大量猫的知识。这相当于重新写一本书，工作量巨大，而且改完以后这本书就再也不能回答其他问题了。\n- **聪明办法**：原书一个字都不动，你在书的空白处贴一些便利贴。比如第 100 页讲到“哺乳动物”，你贴一张便条：“猫也是哺乳动物，而且有 9 条命哦”；第 500 页讲到“肉食动物”，你再贴一张：“猫爱吃鱼”。这些便利贴很小，但它们组合起来就专门增加了“猫”相关的知识。当你用这本“加便利贴的百科全书”回答问题时，你会先查原书的结论，然后再看看旁边便利贴有没有补充，最后把两者结合起来给出答案。\n\n这便是 **LoRA（Low-Rank Adaptation，低秩适配）** 的核心思想。原书就是**预训练好的大模型**，便利贴就是**LoRA 添加的小矩阵**。我们**冻结（固定不动）原模型的全部参数**，只训练这些小小的便利贴，就能让模型擅长某个下游任务，训练量却大幅降低了。\n\n---\n\n## 2. 用最少的专业词说清楚这一步要做什么\n\n我们的目标是：**用 LoRA 替换 GPT 中的线性层（也叫全连接层，就是 `y = x·W + b` 那一类层），使得微调 (fine-tune) 时只需更新极少量的参数。**\n\n具体操作拆成三步：\n\n1. **找到 GPT 中那些“重量级”的层**：在 Transformer（GPT 的骨架）里，有很多 `Linear` 层，比如注意力机制里的 Q、K、V 投影，以及前馈网络里的两层全连接。这些层的权重矩阵非常大，一改动就得动几十万乃至上亿个数字。\n\n2. **给这些层旁边加一对“小帮手”矩阵 A 和 B**：对于每一个要微调的权重矩阵 W，我们不直接改 W，而是新建两个小矩阵 `A` 和 `B`。`A` 的形状是 `(输入维度, 秩 r)`，`B` 的形状是 `(秩 r, 输出维度)`，其中 `r` 是一个很小的数（比如 4 或 8）。这样 `A` 和 `B` 相乘得到的矩阵 `ΔW = A·B` 形状跟 W 一模一样，但参数量极少。\n\n3. **前向传播时把原输出“叠加”上便利贴的效果**：原本的计算是 `y = W·x`，现在变成 `y = W·x + (A·B)·x`，或者更高效地写成 `y = W·x + A·(B·x)`。训练时，W 被**冻结**（不求梯度），只通过反向传播更新 A 和 B。这样需要训练的参数量从巨大的 W 缩小到了两个小矩阵。\n\n训练完成后，你可以把训练好的 `A` 和 `B` 直接乘以 W 里（`W_new = W + A·B`），推理时跟原模型毫无区别，速度不受影响。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比                     | 技术术语 / 概念                                              |\n| ------------------------------ | ------------------------------------------------------------ |\n| 百科全书正文                   | 预训练好的模型权重 **W**（原始参数）                         |\n| 便利贴                         | LoRA 添加的低秩矩阵 **A** 和 **B**                           |\n| 便利贴上的内容                 | 学习到的微调增量 **ΔW = A·B**                                |\n| 不修改原书，只在空白处加便条   | **冻结**原参数，仅训练 A 和 B                                |\n| 便利贴很小，纸张开销少         | **秩 r（rank）很小**，A 和 B 的参数量远小于 W                |\n| 回答问题 = 查原书 + 看便利贴    | 前向传播：**h = Wx + BAx**（或 Wx + A(Bx)）                 |\n| 只需记住便利贴，丢弃则可恢复原书 | 可以随时卸载 LoRA 权重，恢复预训练模型的原始行为             |\n\n---\n\n## 4. 一个很小的数字例子，逐步算出结果\n\n假设我们有一个最简单的单层“模型”：一个线性层，输入是 4 个数字，输出是 3 个数字。原权重矩阵 W 如下：\n\n```\nW (3行4列) =\n[ 1  0  1  0\n  0  2  0  2\n  1  1  0  0 ]\n```\n\n现在我们想微调它，让它学会“把输入的第一个数字加倍，别的保持不变”之类的新行为。但我们不想动这 12 个参数，于是引入 LoRA，设定秩 `r = 2`。\n\n- 创建两个小矩阵：  \n  `A` (3行2列) 初始化为很小的随机值，  \n  `B` (2行4列) 初始化为全 0。这样初始时 `A·B` 是全 0，不影响原输出。\n\n假设训练一步后，A 和 B 更新成了这样（随便举的数字）：\n\n```\nA (3x2) =         B (2x4) =\n[ 0.2  0.0        [ 0.5  0  0  0\n  0.0  0.3         0.0  0  0  0.1 ]\n  0.1  0.1 ]\n```\n\n计算 ΔW = A × B：\n\n```\nΔW = A @ B =\n第1行: (0.2*0.5 + 0.0*0.0, 0.2*0 + 0.0*0, 0.2*0 + 0.0*0, 0.2*0 + 0.0*0.1) = (0.1, 0, 0, 0)\n第2行: (0.0*0.5 + 0.3*0.0, 0, 0, 0.0*0 + 0.3*0.1) = (0, 0, 0, 0.03)\n第3行: (0.1*0.5 + 0.1*0.0, 0, 0, 0.1*0 + 0.1*0.1) = (0.05, 0, 0, 0.01)\n\n所以 ΔW =\n[ 0.1  0  0  0\n  0    0  0  0.03\n  0.05 0  0  0.01 ]\n```\n\n现在输入一个样本 `x = [2, 3, 4, 5]`（列向量 4×1）。\n\n- 原模型输出：`y_orig = W @ x`\n  ```\n  y_orig =\n  [1*2 + 0*3 + 1*4 + 0*5,   -> 2+0+4+0 = 6\n   0*2 + 2*3 + 0*4 + 2*5,   -> 0+6+0+10 = 16\n   1*2 + 1*3 + 0*4 + 0*5]   -> 2+3+0+0 = 5\n  => [6, 16, 5]\n  ```\n\n- LoRA 增量：`y_delta = ΔW @ x`\n  ```\n  y_delta =\n  [0.1*2 + 0*3 + 0*4 + 0*5,    -> 0.2\n   0*2 + 0*3 + 0*4 + 0.03*5,    -> 0.15\n   0.05*2 + 0*3 + 0*4 + 0.01*5] -> 0.1 + 0.05 = 0.15\n  => [0.2, 0.15, 0.15]\n  ```\n\n- 最终输出：`y_final = y_orig + y_delta = [6.2, 16.15, 5.15]`\n\n训练时我们只更新 A 和 B（共 3×2 + 2×4 = 14 个参数），而原本的 W 有 12 个参数。看起来参数量反而多了？这是因为例子太小啦。真实模型里 W 可能是 768×768 矩阵，参数量约 59 万，而 LoRA 用 r=8 时，A+B 只有 768×8 + 8×768 ≈ 1.2 万参数，减少近 50 倍！\n\n---\n\n## 5. 可运行代码（用 PyTorch 实现 LoRA 并替换 GPT-2 中的线性层）\n\n**环境准备（在终端运行一次即可）**：\n\n```bash\npip install torch transformers tiktoken\n```\n\n**代码**（保存为 `lora_demo.py` 运行）：\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\nfrom transformers import GPT2Model, GPT2Config\n\n# ------------------------------\n# 1. 定义 LoRA 线性层（我们的“便利贴”）\n# ------------------------------\nclass LoRALinear(nn.Module):\n    def __init__(self, original_linear: nn.Linear, r: int = 8, alpha: float = 16.0):\n        \"\"\"\n        参数：\n            original_linear: 原始预训练的 nn.Linear 层，我们把它冻结，只在旁边加 A,B。\n            r: 秩（rank），控制便利贴的大小，越大表达能力越强但参数也越多。\n            alpha: 缩放系数，控制 LoRA 增量的强度，通常设为 r 的两倍。\n        \"\"\"\n        super().__init__()\n        # 保存原始层的引用，但不让它参与反向传播（冻结）\n        self.original_linear = original_linear\n        for param in self.original_linear.parameters():\n            param.requires_grad = False   # 冻结，不更新\n\n        in_features = original_linear.in_features\n        out_features = original_linear.out_features\n\n        # 创建两个小矩阵 A 和 B\n        # A: 输入 → 低秩空间，初始化为正态分布小值\n        self.A = nn.Parameter(torch.randn(in_features, r) * 0.02)\n        # B: 低秩空间 → 输出，初始化为全零，所以一开始 ΔW = 0\n        self.B = nn.Parameter(torch.zeros(r, out_features))\n\n        self.r = r\n        self.alpha = alpha\n\n    def forward(self, x):\n        # 原始输出（不动梯度）\n        with torch.no_grad():\n            orig_out = self.original_linear(x)\n        # LoRA 增量：先让 x 过 A，再过 B，最后乘以缩放因子 (alpha / r)\n        lora_out = (x @ self.A) @ self.B   # shape: [batch, out_features]\n        lora_out = lora_out * (self.alpha / self.r)\n        # 最终输出 = 原始 + 便利贴\n        return orig_out + lora_out\n\n# ------------------------------\n# 2. 将 GPT-2 中所有 nn.Linear 层替换为 LoRALinear\n# ------------------------------\ndef apply_lora_to_gpt2(model: nn.Module, r=4, alpha=8, target_modules=[\"c_attn\", \"c_proj\", \"c_fc\", \"c_proj\"]):\n    \"\"\"\n    递归遍历模型，把 Linear 层用 LoRALinear 包装起来。\n    target_modules 指定要替换哪些子模块名，防止把不需要的层也改掉。\n    \"\"\"\n    for name, module in model.named_children():\n        if isinstance(module, nn.Linear):\n            # 只替换指定名称的层\n            if any(t in name for t in target_modules):\n                # 创建 LoRA 包装层，替换原来的 Linear\n                setattr(model, name, LoRALinear(module, r=r, alpha=alpha))\n        else:\n            # 递归进入子模块\n            apply_lora_to_gpt2(module, r, alpha, target_modules)\n\n# ------------------------------\n# 3. 构建一个小型 GPT-2 并应用 LoRA，演示训练\n# ------------------------------\nif __name__ == \"__main__\":\n    # 用最小的 GPT-2 配置，仅作演示（实际可用预训练权重）\n    config = GPT2Config(\n        vocab_size=1000,    # 减小词表，加速示例\n        n_positions=64,\n        n_embd=128,         # 嵌入维度\n        n_layer=2,          # 2 层 Transformer\n        n_head=4\n    )\n    model = GPT2Model(config)\n\n    # 应用 LoRA，秩 r=4\n    apply_lora_to_gpt2(model, r=4, alpha=8)\n\n    # 打印可训练参数数量\n    total_params = sum(p.numel() for p in model.parameters())\n    trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)\n    print(f\"总参数量: {total_params:,}\")\n    print(f\"可训练参数量: {trainable_params:,}  ({100*trainable_params/total_params:.2f}%)\")\n\n    # 模拟一个训练步：随机输入，计算 MSE 损失并反向传播\n    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)\n    model.train()\n\n    # 输入：batch=2, 序列长度=8，每个 token 是整数 ID\n    input_ids = torch.randint(0, 1000, (2, 8))\n    # 前向传播（GPT2Model 需要 input_ids 和可选的 position_ids，我们只演示结构）\n    output = model(input_ids)\n    # output 是 BaseModelOutput，我们取 last_hidden_state\n    hidden_states = output.last_hidden_state\n\n    # 随便定义个目标，模拟让输出最后一个 token 的均值接近 0\n    loss = hidden_states[:, -1, :].mean()   # 一个标量\n    print(f\"Loss: {loss.item():.4f}\")\n\n    optimizer.zero_grad()\n    loss.backward()\n    optimizer.step()\n    print(\"完成一次 LoRA 更新！\")\n```\n\n**代码解释（对应行号）**：\n\n- `LoRALinear.__init__`: 接收原始的 `nn.Linear` 层，存起来并冻结（`requires_grad=False`）。然后新建两个参数 `A` 和 `B`，`A` 的形状是 `[输入维度, r]`，`B` 的形状是 `[r, 输出维度]`。`alpha` 是一个缩放倍数，用来控制 LoRA 的影响力，一般设为 `r` 的 2 倍。\n- `LoRALinear.forward`: 先计算原始层的输出（在 `torch.no_grad()` 下进行，节约显存）。然后计算 `x @ A @ B`，得到便利贴的增量，乘以 `alpha/r`，最后与原始结果相加。\n- `apply_lora_to_gpt2`: 递归遍历模型的每一层，当发现是 `nn.Linear` 实例时，用我们刚写的 `LoRALinear` 把它包起来。我们可以通过 `target_modules` 控制只替换注意力投影和前馈层，避免替换嵌入层等不需要微调的部分。\n- 主程序：用随机配置创建一个小 GPT-2 模型（实际使用时替换为 `from_pretrained` 即可），调用替换函数，然后打印参数统计。你会发现可训练参数只有极少数百分比。最后用一个随机输入和随机损失来演示一步训练，验证梯度能否正常回传并更新 A 和 B。\n\n运行这段代码，你会看到类似输出：\n\n```\n总参数量: 2,342,784\n可训练参数量: 65,536  (2.80%)\n```\n\n**关键点**：原来整个模型有 200 多万参数，LoRA 化后只有约 6.5 万可训练参数，大幅降低了微调的硬件门槛。\n\n---\n\n## 总结一句话\n\nLoRA 就像给模型贴便利贴——我们不动原书，只加少量可学习的纸片，让大模型轻松适应新任务，省算力、省显存，还不忘老本行。",
-      "1": "你已经把环境搭好了，就好比工地已经通水通电、工具也备齐了。现在我们要做的是：去“建材市场”把一栋 **已经盖好的毛坯房** 整体搬进工地，以后只需要做局部装修（LoRA 微调），不用从打地基开始。这个“毛坯房”就是**预训练 GPT 模型**，搬进工地的动作就是**加载模型**。\n\n---\n\n## 1. 生活化类比：我不是从零和面烤蛋糕，而是买现成蛋糕胚\n\n- 你从超市买了一个已经烤好的原味蛋糕胚（**预训练模型**），它已经具备了“蛋糕”的形状、口感和基础味道（语言理解能力）。\n- 你把它带回家，放到厨房操作台上（**加载到设备，比如 GPU**）。\n- 接下来你要做的是往上面抹奶油、放水果（**LoRA 微调**），而不是重新烤一个蛋糕（完全重新训练）。\n- 这样做又快又省材料（算力），而且最后的口味还能按你喜好来（适应下游任务）。\n\n所以这一步的唯一目的就是：**把别人已经花了巨量时间和电力训练好的模型，完整地搬到你的程序里，让它处于“随时可以接着加工”的状态**。\n\n---\n\n## 2. 这一步到底要做什么（用最少的专业词）\n\n这段代码只完成三件事：\n\n1. **找到模型存哪儿了**  \n   `load_gpt_model()` 这个函数会去磁盘（或网络）上找到 GPT-2 124M 的“参数文件”，也就是模型的大脑。\n\n2. **把大脑装进一个空壳里**  \n   在程序中创建一个和 GPT-2 架构一模一样的“空模型”，然后把参数填进去。填完之后，这个程序里的模型就有了和原版 GPT-2 一模一样的预测能力。\n\n3. **把整个模型搬到一个运算设备上**  \n   `model.to(device)` 的意思是：如果电脑有显卡（GPU），就把模型搬到显存里，这样后续计算会快很多；如果没有，就放在 CPU 上跑，虽然慢但也能用。\n\n> **什么是参数？**  \n> 你可以把参数理解成模型的“记忆”——所有它学到的知识都编码在这些数字里。对于 GPT-2 124M，大概有 1.24 亿个数字，所以叫 124M（M 指百万）。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活类比          | 对应的专业概念              | 白话解释 |\n|-------------------|---------------------------|----------|\n| 买来的原味蛋糕胚 | 预训练模型 (pretrained model) | 已经在海量文本上训练好的语言模型，掌握了语法、常识、推理等通用能力 |\n| 蛋糕胚的配方和实物 | 模型权重 (weights) / 参数 | 模型内部每一个神经元的连接强度，全部存成数字文件 |\n| 把蛋糕胚拎回家放在操作台 | 加载模型到设备 (`.to(device)`) | 把参数从硬盘读入内存，再送到 GPU（显卡）显存，为后续计算做好准备 |\n| 厨房操作台（带烤箱） | GPU (cuda) | 专门做大量并行计算的硬件，做模型运算比 CPU 快几十倍 |\n| 普通桌子 | CPU | 中央处理器，也能干活，但慢 |\n| `load_gpt_model()` | 加载函数 | 封装好的代码，它知道模型架构怎么搭、参数文件在哪，一键完成“创建+灌参” |\n\n---\n\n## 4. 一个极简的数字例子（帮你直观感受加载过程）\n\n假设我们有一个“迷你脑细胞”模型，它只有一个神经元，负责预测“下一个词是猫还是狗”。这个神经元只有两个参数：\n\n- 输入权重：`w = [2.0, -1.5]`  \n- 偏置：`b = 0.3`\n\n这就是“预训练参数”，存在一个文件 `model_params.txt` 里。\n\n**加载过程**在概念上就是：\n\n```python\n# 1. 从文件读出数字\nparams = 读取(\"model_params.txt\")   # 得到 [2.0, -1.5, 0.3]\n\n# 2. 创建一个空的神经元结构\nclass MiniCell:\n    def __init__(self):\n        self.w = None\n        self.b = None\n\ncell = MiniCell()\n\n# 3. 把数字“灌”进去\ncell.w = params[:2]   # [2.0, -1.5]\ncell.b = params[2]    # 0.3\n\n# 4. 确定计算设备（这里假设有 GPU）\ndevice = \"cuda:0\" if 有显卡 else \"cpu\"\ncell.w = cell.w.to(device)   # 把参数张量移到显卡\ncell.b = cell.b.to(device)\n```\n\n真实的 GPT-2 124M 把上述逻辑放大了几千万倍：它有几十层，每一层有几千个神经元。但原理就是“读出数字 → 搭架子 → 灌参数 → 搬到设备”。\n\n---\n\n## 5. 可运行的最小代码（含详细注释）\n\n下面这段代码演示了**用 Hugging Face transformers 库加载 GPT-2 124M**，它和书中 `load_gpt_model()` 做的事情本质上完全相同。你可以直接运行它（前提是安装过 `transformers` 和 `torch`）。\n\n```python\nimport torch\nfrom transformers import GPT2LMHeadModel, GPT2Tokenizer\n\n# ------------------------------\n# 1. 决定用 GPU 还是 CPU\n# ------------------------------\n# torch.cuda.is_available() 检查你的电脑有没有可用的 NVIDIA 显卡\ndevice = torch.device(\"cuda\" if torch.cuda.is_available() else \"cpu\")\nprint(f\"当前使用设备: {device}\")\n\n# ------------------------------\n# 2. 加载预训练模型 —— 相当于买蛋糕胚\n# ------------------------------\n# from_pretrained 会自动从 Hugging Face 官网下载 GPT-2 124M 的权重文件（约 500 MB）\n# 如果已经下载过，就读取本地缓存\nmodel = GPT2LMHeadModel.from_pretrained(\"gpt2\")  # \"gpt2\" 指 124M 版本\n# 这个 model 现在包含了所有 1.24 亿个参数，并且已经在内存里了（CPU）\n\n# ------------------------------\n# 3. 把模型搬到设备上 —— 相当于把蛋糕放在操作台\n# ------------------------------\nmodel.to(device)\n# 现在 model 的所有参数张量都在指定设备上了（GPU 或 CPU）\n\n# ------------------------------\n# 4. （可选）加载对应的分词器，把文本变成模型能吃的数字\n# ------------------------------\ntokenizer = GPT2Tokenizer.from_pretrained(\"gpt2\")\n# 分词器负责把人类语言（如 \"Hello world\"）切成 token 序列，再转成整数 ID\n# 这是后面推理或微调时必备的“翻译官”\n\n# ------------------------------\n# 5. 简单验证一下：让模型生成一句话\n# ------------------------------\nmodel.eval()  # 切换到评估模式（不启用 dropout 等训练专用层）\nprompt = \"The future of AI is\"\ninputs = tokenizer(prompt, return_tensors=\"pt\").to(device)  # 输入也要搬到同一设备\nwith torch.no_grad():  # 暂时不计算梯度，节省显存\n    outputs = model.generate(**inputs, max_length=30, do_sample=True, temperature=0.7)\ngenerated_text = tokenizer.decode(outputs[0], skip_special_tokens=True)\nprint(\"生成结果：\", generated_text)\n```\n\n**运行结果示例**：  \n```\n当前使用设备: cuda\n生成结果： The future of AI is bright, but we must be careful not to over-automate and lose the human touch.\n```\n\n---\n\n### 补充说明：书中的 `from ch06 import load_gpt_model` 做了什么？\n\n在《Build a Large Language Model (From Scratch)》第 6 章，作者从头实现了一个 GPT 模型，并提供了 `load_gpt_model()` 函数。这个函数内部会：\n\n- 定义和 GPT-2 124M 完全相同的网络结构类（你自己写的）\n- 调用 `torch.load()` 读取 `.pth` 文件里的权重\n- 把权重映射到对应的网络层（比如 `wte.weight`, `h.0.attn.c_attn.weight` 等）\n- 返回一个已填充好权重的模型对象\n\n你**无需深究它的内部**，只需知道它等价于上面的 `GPT2LMHeadModel.from_pretrained(\"gpt2\")`，都是“拿出一个可以用的 GPT 大脑”。\n\n---\n\n## 小结\n\n这一步的核心就是：**把别人训练好的大脑，完完整整地搬到我们的程序里，并放在最快的计算硬件上**。从此以后，这个模型就是一个“基础素体”，我们可以用 LoRA 给它“纹身”（添加少量可训练参数），而不是重新训练整个大脑，从而实现**参数高效微调**。\n\n接下来第 3 步，我们就要开始改写这个素体内部的某些“线性层”（linear layers），给它们插上 LoRA 的小耳朵。",
-      "2": "我们先把模型比作一个学生，把微调（Fine-tuning）比作让这个学生做专项训练，比如专门练习识别垃圾邮件。那么数据集就是老师出的专项练习题。上一步你已经有了一位全能学生——预训练好的 GPT 模型。现在我们要做的，就是给他准备一套“垃圾邮件分类”的专项练习题，并且要整理成方便他批量做题的形式。\n\n---\n\n## 1. 生活化类比：把原始资料变成“分好的试卷”\n\n想象你要训练一个学生做判断题：给一封邮件，判断是不是垃圾邮件。学生的课本（预训练数据）已经让他学会了语言规律，但垃圾邮件识别还需要针对性练习。于是你收集了很多真实的邮件，每封都标明了“垃圾”或“不是垃圾”。这些邮件是原始数据库。\n\n但是，你不能直接把一沓纸扔给学生。你需要做几件事：\n\n- **打印成统一格式**：把每封邮件处理成一样标准的“题目纸”。\n- **标好答案**：在题目上注明正确结果，方便核对。\n- **分批次**：学生不能一次做 1000 道题，大脑会爆炸。你每次只发一小叠（比如 8 道题），做完再发下一叠。\n- **随机打乱**：防止练习题顺序影响学习效果（比如前面全是垃圾邮件），每轮训练前重新洗牌。\n\n这个准备过程，在代码里就是 **下载、分词、构建 DataLoader**。\n\n---\n\n## 2. 这一步到底要做什么？\n\n简单说：**把垃圾邮件数据集从原始文本变成模型能吃、能学的“小批量训练数据”**。\n\n你刚才已经加载了 GPT 模型（第 6 章），那时模型就像一个脑子里装了很多语言知识的学霸。现在要让它学会分辨垃圾邮件，就需要有一个“标注好的邮件数据集”，并且要：\n\n1. **下载并读取原始数据**：比如 CSV 文件，里面每一行是一封邮件正文和标签（0/1）。\n2. **用分词器（tokenizer）把文本转换成数字 ID**：因为 GPT 只认识数字，不认识文字。分词器就像一个翻译官，把“Hello”翻译成 [15496]，把“垃圾”翻译成对应的 ID 序列。\n3. **将长文本切齐或填充**：GPT 的输入必须是固定长度（比如 120 个 token），太长的截断，太短的补上无意义符号（pad token）。\n4. **分成训练集、验证集、测试集**：就像把所有的题目分成“平时作业”、“模拟考”、“最终大考”三部分，分别用来训练、调参和评估。\n5. **用 DataLoader 包装成可迭代的批量数据**：它像一个自动发作业本的机器人，每次给你一个批次（batch），包含 8 封邮件（batch_size=8），并且自动打乱顺序、处理好张量格式。\n\n最终，我们会得到三个 DataLoader：`train_loader`（训练用）、`val_loader`（验证用）、`test_loader`（测试用），以及一个分词器 `tokenizer`。代码里就是：\n\n```python\nfrom ch06 import prepare_data\ntrain_loader, val_loader, test_loader, tokenizer = prepare_data(batch_size=8)\n```\n\n这行代码把上面所有的事情都封装好了。\n\n---\n\n## 3. 类比与专业术语对应\n\n- **练习题全套** = 原始数据集（dataset），包含邮件文本 + 标签。\n- **统一格式打印** = 分词（tokenization）+ 填充/截断（padding/truncation），保证每条样本长度一致。\n- **标好答案** = 标签（labels），比如 1 表示垃圾邮件，0 表示正常邮件。\n- **作业本机器人** = DataLoader，它负责：\n    - 一次发 8 道题（**batch_size=8**）\n    - 把题目洗牌（**shuffle=True**，训练时打乱）\n    - 把数据包装成 **张量**（tensor），也就是模型看的“数字卷子”。\n- **平时作业、模拟考、大考** = 训练集（train）、验证集（validation）、测试集（test）。\n- **翻译官** = 分词器（tokenizer），用的是 GPT-2 的词汇表，能把文本变成 ID 序列，还能把 ID 变回文本。\n\n---\n\n## 4. 一个很小的数字实例\n\n假设我们只收集了两封邮件来演示：\n\n| 文本（已繁简转换）                | 标签 |\n|-----------------------------------|------|\n| “恭喜您获得大奖，请点击链接领取” | 垃圾 (1) |\n| “明天的会议改到下午三点”         | 正常 (0) |\n\n**分词过程（使用 GPT-2 的分词器）：**\n\n1. 分词器将第一句拆成 token 序列，例如：[“恭喜”, “您”, “获得”, “大奖”, “，”, “请点击”, “链接”, “领取”]，然后映射为 ID：比如 [5633, 966, 5239, 11604, 12, 1049, 8652, 1528]。\n2. 第二句变为：[“明天”, “的”, “会议”, “改到”, “下午”, “三点”]，映射为 [2252, 463, 2117, 11084, 1187, 1522]。  \n（这里的 ID 仅示意，实际 GPT-2 中文 vocab 可能不同，但不影响理解）\n\n**统一长度：**  \n假设我们规定每条样本长度为 10（一个很小的值）。第一条已经有 8 个 token，系统会在末尾补两个特殊 `<|endoftext|>` 或 0，变成 [5633, 966, 5239, 11604, 12, 1049, 8652, 1528, 0, 0]。  \n第二条只有 6 个 token，补 4 个 0，变成 [2252, 463, 2117, 11084, 1187, 1522, 0, 0, 0, 0]。\n\n**标签也需要一样长：**  \n标签通常是模型要预测的类别，比如整个邮件的判断结果。对于分类任务，我们通常取一个特殊 token 位置（比如第一个 token）去预测类别，所以不一定需要标签长度等于文本序列。但为了简单理解，可以认为每个样本有一个数字标签，DataLoader 会把它们组织成 `(batch_文本矩阵, batch_标签向量)`。\n\n**打包成一个 batch (batch_size=2)：**  \nDataLoader 会把这些处理好的样本堆叠成矩阵（张量）。比如：\n\n```\n输入 batch (2, 10):\n[[5633, 966, 5239, 11604, 12, 1049, 8652, 1528, 0, 0],\n [2252, 463, 2117, 11084, 1187, 1522, 0, 0, 0, 0]]\n\n标签 batch (2,):\n[1, 0]\n```\n\n模型一次收到这两个样本，分别给出预测，然后跟真实标签比较，计算误差去更新参数。\n\n---\n\n## 5. 可运行的代码（含注释）\n\n在实际代码里，我们不必自己写这么详细的预处理，因为第 6 章的 `prepare_data` 函数已经把全部工作封装好了。我们只需要调用它，并理解它内部做了什么。\n\n```python\n# 导入所需的函数\nfrom ch06 import prepare_data, load_gpt_model\n\n# 设定设备（如果有 GPU 就用 GPU）\ndevice = torch.device(\"cuda\" if torch.cuda.is_available() else \"cpu\")\n\n# 加载预训练的 GPT 模型（之前已学过）\nmodel = load_gpt_model()\nmodel.to(device)\n\n# ---------- 这一步的核心：准备垃圾邮件分类数据集 ----------\n# batch_size=8 表示每次训练喂给模型 8 封邮件（一起计算）\ntrain_loader, val_loader, test_loader, tokenizer = prepare_data(batch_size=8)\n\n# prepare_data 函数内部做了这些事（我们不用写，但理解一下）：\n# 1. 从网络或本地缓存下载垃圾邮件数据集（通常是一个 CSV 文件）。\n# 2. 读入数据，把“邮件正文”和“标签”列提取出来。\n# 3. 用 GPT-2 的分词器（tokenizer）将每条邮件正文转成 ID 序列，\n#    并截断/填充到固定长度（比如 max_length=120），同时在序列最后加上\n#    一个特殊的分类 token 或者用第一个 token 做分类。\n# 4. 将处理好的样本分成三组：\n#    - 训练集（约 80% 数据）：用来更新模型参数\n#    - 验证集（约 10% 数据）：每轮训练后检查效果，防止过拟合\n#    - 测试集（约 10% 数据）：最终评价模型性能\n# 5. 为每个数据集创建 DataLoader：\n#    - train_loader 会随机打乱数据 (shuffle=True)，其他两个不打乱。\n#    - 每个 DataLoader 按 batch_size=8 分组，返回 (input_ids, attention_mask, labels) 等张量。\n# 6. 返回三个 DataLoader 和 tokenizer，tokenizer 以后还可能用到（比如把预测结果转回文字）。\n\n# 现在数据已经准备好，我们可以把 train_loader 当作一个可迭代对象，\n# 每次取一个 batch，比如：\nfor batch in train_loader:\n    input_ids = batch[0].to(device)      # 邮件文本的 token ID 矩阵，形状 (batch_size, seq_len)\n    attention_mask = batch[1].to(device) # 注意力掩码，标记哪些位置是填充符（后面用到时细讲）\n    labels = batch[2].to(device)         # 标签，垃圾(1) 或 正常(0)，形状 (batch_size,)\n\n    # 这里之后会放入模型训练循环，比如 outputs = model(input_ids, attention_mask=attention_mask)\n    # 然后根据 outputs 和 labels 计算损失，反向传播等等。\n    break  # 演示里只看一个 batch 就跳出，实际训练会反复循环多次 epoch\n```\n\n**注意：** 因为第 6 章的函数可能对分类任务做了特定设计（比如在序列末尾加了一个分类 token），上面代码中的 `labels` 可能不在 batch[2] 位置，视具体实现而定。零基础学习者不用担心，只需知道调用 `prepare_data` 就能获得一个能直接用于训练的数据供给器。\n\n通过这一步，我们把抽象的文本数据变成了模型认识的数字，并且以批量、打乱的形式源源不断地喂给模型，为接下来用 LoRA 微调做好了准备。",
-      "3": "我们开始上课。你已经有了一个预训练好的 GPT 模型，就像一台功能强大的智能音箱，能理解并生成文字。但现在的任务是让它学会分辨垃圾邮件——这只需要它做一点点“微调”，而不是把整个系统重新训练一遍。参数高效微调的核心思想是：**不修改原来的大模型，只给它装一个很小、很便宜的“外挂插件”，训练时只更新插件，原模型保持不动。** LoRA 就是这个插件的实现方式之一。\n\n---\n\n## 1. 生活化类比\n\n想象你出国旅游，带了一本很厚的纸质词典（预训练模型），里面有所有单词的翻译。现在你要去一个特定餐厅点菜，需要学会几个本地菜名，但完全没必要重印整本词典。你拿出一张便利贴，写上“Pizza = 披萨”、“Sushi = 寿司”，贴在词典的封面上。查词时，你先看词典本来的解释，再扫一眼便利贴上的补充，两个结果加在一起，就得到了更准确的翻译。这张便利贴就是 LoRA——**只增加少量额外的、可训练的信息，而不触动厚重的基础知识**。\n\n---\n\n## 2. 这一步到底要做什么\n\n当前步骤的目标是：**定义一个 `LoRALayer`，它用两个极小的矩阵（`A` 和 `B`）来近似我们要对原始模型做出的改动。** 训练时，原始 GPT 模型的所有参数（权重）全部冻结，只让 `A` 和 `B` 更新。最后，把 `LoRALayer` 的输出和原模型的输出相加，就完成了微调。\n\n更具体一点：GPT 里面有很多 `nn.Linear` 层（线性变换层），每一层做的事情是 `output = input @ W`，其中 `W` 是一个巨大的权重矩阵（比如 768×768）。LoRA 的做法是，不修改 `W`，而是额外计算一个低秩修正项 `∆W = α * A @ B`，然后输出变成 `output = input @ W + input @ ∆W`。因为 `A` 和 `B` 非常小（宽度只有几个或几十个数字），所以可训练的参数数量大幅减少，训练速度更快、占用显存更低。\n\n你现在要实现的 `LoRALayer` 类，就是封装了 `∆W` 的那部分逻辑：接收输入 `x`，计算 `α * (x @ A @ B)`，其中 `A` 的形状是 `(in_dim, rank)`，`B` 的形状是 `(rank, out_dim)`，`rank` 是一个很小的数，`alpha` 是一个缩放因子（例如 8 或 16）。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比           | 专业术语                                | 含义                                                                 |\n|----------------------|-----------------------------------------|----------------------------------------------------------------------|\n| 厚厚的词典           | 预训练模型的权重矩阵 `W`                | 原始的大矩阵，保存了通用语言知识，微调时固定不变                     |\n| 便利贴               | LoRA 低秩矩阵 `A` 和 `B`                | 两个小矩阵，相乘得到 `∆W`，用来记住任务特定的知识（如垃圾邮件分类） |\n| 只写几个新词         | `rank`（秩）                            | 控制便利贴能写多少内容，秩越小，`A` 和 `B` 越窄，可训练参数越少     |\n| 放大便利贴的重要性   | `alpha`（缩放系数）                     | 一个常数，用来放大或缩小 `A @ B` 的影响，帮助训练更稳定             |\n| 每次查词看两者之和   | `output = x @ W + LoRALayer(x)`         | 最终输出是原始部分加上低秩修正部分                                   |\n| 便利贴初始化空白     | `B` 初始化为零，`A` 用随机初始化        | 训练开始时 `∆W` 为零，不影响预训练模型的输出，之后才逐渐学习新内容   |\n\n---\n\n## 4. 一个极小的数字例子\n\n假设我们有一个简单的线性变换，输入维度 `in_dim=3`，输出维度 `out_dim=2`。预训练的原始权重 `W`（3×2）我们先不关心，我们只看 LoRA 要加的修正项。\n\n设定 `rank=2`，`alpha=1`。\n\n- `A` 的大小是 `in_dim × rank`，即 3×2。  \n- `B` 的大小是 `rank × out_dim`，即 2×2。  \n\n我们给一组随手写的数字：\n\n```\nA = [[0.2, -0.1],\n     [0.5,  0.3],\n     [-0.4, 0.0]]\n\nB = [[1.0, 0.0],\n     [0.0, 2.0]]\n```\n\n首先计算低秩矩阵 `∆W = alpha * (A @ B)`：\n\n`A @ B` 是一个 3×2 的矩阵，算法是 A 的行与 B 的列做点积。\n\n- 第1行第1列：0.2*1.0 + (-0.1)*0.0 = 0.2\n- 第1行第2列：0.2*0.0 + (-0.1)*2.0 = -0.2\n- 第2行第1列：0.5*1.0 + 0.3*0.0 = 0.5\n- 第2行第2列：0.5*0.0 + 0.3*2.0 = 0.6\n- 第3行第1列：-0.4*1.0 + 0.0*0.0 = -0.4\n- 第3行第2列：-0.4*0.0 + 0.0*2.0 = 0.0\n\n所以 `A @ B` = \n```\n[[ 0.2, -0.2],\n [ 0.5,  0.6],\n [-0.4,  0.0]]\n```\n由于 `alpha=1`，`∆W` 就是它。\n\n现在假设有一个输入向量 `x = [1.0, 2.0, 3.0]`（形状 1×3），我们想得到 LoRA 层的输出：`x @ ∆W`。\n\n计算：\n- 输出第1个分量：1.0*0.2 + 2.0*0.5 + 3.0*(-0.4) = 0.2 + 1.0 - 1.2 = 0.0\n- 输出第2个分量：1.0*(-0.2) + 2.0*0.6 + 3.0*0.0 = -0.2 + 1.2 + 0 = 1.0\n\n所以 `LoRALayer` 的输出是 `[0.0, 1.0]`。最终，这个结果会加到原始线性层 `x @ W` 的输出上，得到微调后的最终输出。\n\n你可以看到，`A` 和 `B` 总共只有 (3×2 + 2×2)=10 个参数可训练，而原始的 `W` 有 3×2=6 个参数（实际模型里是几万到几百万个）。在真正的大模型中，这种差距极为夸张，LoRA 经常可以把可训练参数量降低到原来的 1/1000 甚至更少。\n\n---\n\n## 5. 可运行代码及解释\n\n下面我们写出 `LoRALayer` 类，并演示一个简单的前向计算。你需要确保 Python 环境已安装 `torch`。这段代码可以独立运行，帮你理解该层的行为。\n\n```python\nimport torch\nimport math\n\nclass LoRALayer(torch.nn.Module):\n    def __init__(self, in_dim, out_dim, rank, alpha):\n        \"\"\"\n        in_dim: 输入特征的维度\n        out_dim: 输出特征的维度\n        rank: 低秩矩阵的秩（便利贴的\"行数\"和\"列数\"中的较小者）\n        alpha: 缩放系数，控制修正量的强度\n        \"\"\"\n        super().__init__()\n        # A 矩阵：形状 (in_dim, rank)，随机初始化，让训练从非零值开始\n        self.A = torch.nn.Parameter(torch.empty(in_dim, rank))  # 包装成可训练参数\n        torch.nn.init.kaiming_uniform_(self.A, a=math.sqrt(5))  # 一种常见的初始值填充方法\n        \n        # B 矩阵：形状 (rank, out_dim)，初始化为全零\n        # 这样刚开始时 A@B = 0，LoRA 不改变原始模型的输出\n        self.B = torch.nn.Parameter(torch.zeros(rank, out_dim))\n        \n        # alpha 只是一个标量，不参与训练，只用来调节修正幅度\n        self.alpha = alpha\n\n    def forward(self, x):\n        # x 的形状： (..., in_dim)，例如 (batch_size, seq_len, in_dim)\n        # 计算： alpha * (x @ A @ B)\n        # @ 是矩阵乘法\n        # 1. x @ A → (..., rank)\n        # 2. 再 @ B → (..., out_dim)\n        # 3. 乘以 alpha 得到最终的低秩修正输出\n        return self.alpha * (x @ self.A @ self.B)\n\n\n# ———— 测试一下 ————\n# 假设一批数据：批量大小 2，序列长度 5，特征维度 4\nbatch_size = 2\nseq_len = 5\nin_dim = 4\nout_dim = 3\nrank = 2\nalpha = 8\n\n# 创建输入（模拟 GPT 内部某个 Linear 层的输入）\nx = torch.randn(batch_size, seq_len, in_dim)\n\n# 实例化 LoRA 层\nlora = LoRALayer(in_dim, out_dim, rank, alpha)\n\n# 前向传播\noutput = lora(x)\n\nprint(\"输入形状:\", x.shape)          # torch.Size([2, 5, 4])\nprint(\"A 的形状:\", lora.A.shape)     # torch.Size([4, 2])\nprint(\"B 的形状:\", lora.B.shape)     # torch.Size([2, 3])\nprint(\"输出形状:\", output.shape)     # torch.Size([2, 5, 3])\nprint(\"可训练参数数量:\", sum(p.numel() for p in lora.parameters()))  # 4*2 + 2*3 = 14\n```\n\n运行这段代码，你可以看到输出形状是 `(2, 5, 3)`，即对每个样本的每个位置，都产生了一个 3 维的修正向量。在实际微调时，我们会把这个输出加到原始 `Linear` 层的输出上，例如：\n\n```python\n# 原始的线性层，权重要冻结\noriginal_linear = torch.nn.Linear(in_dim, out_dim, bias=False)\n# 冻结原始权重，不计算梯度，不参与反向传播\nfor param in original_linear.parameters():\n    param.requires_grad = False\n\n# LoRA 层\nlora = LoRALayer(in_dim, out_dim, rank, alpha)\n\n# 计算最终输出\nx = torch.randn(batch_size, seq_len, in_dim)\nfinal_output = original_linear(x) + lora(x)  # 原始 + 低秩修正\n```\n\n这样就完成了“便利贴”的叠加。\n\n---\n\n### 小结\n\n- **为什么用 LoRA？** 它让我们只训练极少参数（`A` 和 `B`）就能将大模型适配到新任务，显存需求骤降，训练速度极快。\n- **`rank` 和 `alpha` 的选择**：`rank` 通常取 4～16，越大越灵活但参数也越多；`alpha` 常设为与 `rank` 同数量级（如 8 或 16），它相当于给更新量乘以一个倍数，可以影响学习的步长。\n- **初始化策略**：`A` 随机、`B` 全零，保证训练开始时不破坏原模型的输出，之后梯度会自然地更新这两个矩阵。\n\n现在你已经完成了 `LoRALayer` 的定义，下一步我们会把它“安装”到 GPT 模型的具体层中（比如替换所有的 `nn.Linear`），结合你之前准备的数据真正开始微调。有什么疑问随时提！",
-      "4": "好，我们这一步要做一个“有分支的电路”——把原来的 Linear 层和昨天你刚写的 LoRALayer 拼在一起，这样模型就能在“保持原有能力”的同时，学会新的任务，而且只训练极少的参数。\n\n---\n\n## 1. 生活化类比：大厨 + 小食谱\n\n想象你是一家饭店的主厨，已经会做 100 道经典菜（这就是预训练好的 GPT 模型）。现在老板让你学会一道新菜：**垃圾邮件鉴定**。\n\n你有两个选择：\n\n- **选择 A**：把主厨塞回厨艺学校，让他重新学所有菜，顺便把这道新菜也学进去（全量微调）。这要花大量时间和精力，还容易把他原本擅长的菜忘掉。\n\n- **选择 B**：给主厨一张小食谱，上面写着“做菜时，如果遇到邮件内容，请额外执行这些操作”。主厨仍然按原来的流程做菜（原 Linear 层），但每次出菜前，他会看一眼这张食谱（LoRA 小矩阵），然后**把食谱上的建议加到菜里**。  \n  这样，主厨不用重新学，食谱也只有寥寥几行字（很少的参数），但他就能稳定地做出新菜。这就是 **LinearWithLoRA** 的思路。\n\n---\n\n## 2. 这一步到底在做什么（白话说）\n\n上一步你完成的 `LoRALayer`，本质上是一个“小矩阵变换器”：输入进去，经过两个很小的矩阵 `A` 和 `B` 相乘，出来一个向量（可以理解为“微调建议”）。\n\n现在我们要造一个“包装盒”，把一个**已有的、懂原任务的线性层**（`nn.Linear`）和这个 `LoRALayer` 粘在一起。  \n这个包装盒的名字叫 `LinearWithLoRA`。\n\n**它的运行逻辑很简单：**\n\n1. 输入 `x` 先走原来的线性层（`self.linear(x)`），得到“原味输出”。\n2. 同一个 `x` 再走我们塞进去的 LoRALayer（`self.lora(x)`），得到“微调料子”。\n3. 把两个结果**相加**，返回最终输出。\n\n这样，原来那一大坨线性层参数可以冻结不动（或只当背景参考），训练时只更新 `A` 和 `B` 那两个瘦子矩阵，参数数量少得惊人。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化概念 | 专业术语 | 解释 |\n|:--|:--|:--|\n| 主厨原本的做菜流程 | `self.linear` | 就是 PyTorch 的 `nn.Linear` 层，它存储了预训练的大矩阵（权重），会做 `x @ W + b` 的计算。 |\n| 额外的小食谱 | `self.lora`（即你上一步写的 `LoRALayer`） | 由两个小矩阵 A 和 B 组成的层，代表“微调需要的修改量”。 |\n| 把食谱建议加到菜里 | `self.linear(x) + self.lora(x)` | 前向传播时，将原始线性层的输出与 LoRA 层的输出按元素相加。 |\n| 菜单没变，只加了一张纸 | 参数高效微调 | 原始线性层的大矩阵（比如 768×768）不动，只训练低秩矩阵 A 和 B，参数量通常只有原矩阵的千分之一。 |\n| 食谱很短（低秩） | 低秩（rank） | 即矩阵 A 和 B 的公共维度很小，比如 rank=4 或 8，代表我们只用一个很窄的“信息通道”来描述修改。 |\n\n---\n\n## 4. 小数字例子，逐步算一遍\n\n假设我们有一些简单数字：\n\n- 输入 `x` 是一个 **2 维** 向量（即一个样本，特征数 in_features=2）: `[1.0, 2.0]`\n- 原来的线性层权重 `W` 是 2×3 的矩阵，偏置 `b` 是 3 维向量（out_features=3）:\n  ```\n  W = [[1, 0, 1],\n       [0, 1, 1]]\n  b = [0.1, 0.2, 0.3]\n  ```\n- LoRA 的秩 rank = 1，alpha = 1。那么 A 是 2×1 矩阵，B 是 1×3 矩阵。我们随便给它们值：\n  ```\n  A = [[0.5],\n       [0.2]]\n  B = [[0.1, -0.1, 0.3]]\n  ```\n\n**第一步：走原线性层**\n\n原线性层输出 = x @ W + b\n\n先算矩阵乘法：  \n[1.0, 2.0] × W = [1*1 + 2*0,  1*0 + 2*1,  1*1 + 2*1] = [1, 2, 3]  \n加上偏置: [1+0.1, 2+0.2, 3+0.3] = **[1.1, 2.2, 3.3]**\n\n**第二步：走 LoRA 层**\n\nLoRALayer 的 forward 公式是 `alpha * (x @ A @ B)`，alpha=1。\n\nx @ A = [1.0, 2.0] × [[0.5], [0.2]] = 1*0.5 + 2*0.2 = **0.9** （是一个标量，因为 rank=1，输出维度是1）\n\n再乘以 B：0.9 × B = 0.9 × [0.1, -0.1, 0.3] = **[0.09, -0.09, 0.27]**\n\n乘以 alpha=1，所以 LoRA 输出就是 [0.09, -0.09, 0.27]\n\n**第三步：两者相加**\n\n最终输出 = [1.1, 2.2, 3.3] + [0.09, -0.09, 0.27] = **[1.19, 2.11, 3.57]**\n\n这就完成了。训练时，反向传播只会更新 A 和 B 里的那些小数，W 和 b 可以不动（或者你也可以一并更新，但通常为了高效，会冻结 W 和 b）。\n\n---\n\n## 5. 可运行代码（附中文注释）\n\n我们先把上一步的 `LoRALayer` 重新写一遍（实际代码中已经定义过，但这里为了独立可运行，再给一次），然后定义 `LinearWithLoRA`，最后演示如何用一个真实的 `nn.Linear` 层套上去。\n\n```python\nimport torch\nimport math\n\n# ---------- LoRALayer（你上一步已经定义好的，这里简短回顾） ----------\nclass LoRALayer(torch.nn.Module):\n    def __init__(self, in_dim, out_dim, rank, alpha):\n        super().__init__()\n        # A: 输入维度 × 秩，用随机初始化打破对称\n        self.A = torch.nn.Parameter(torch.empty(in_dim, rank))\n        torch.nn.init.kaiming_uniform_(self.A, a=math.sqrt(5))\n        # B: 秩 × 输出维度，初始化为0，这样一开始 LoRA 输出为0，不影响原模型\n        self.B = torch.nn.Parameter(torch.zeros(rank, out_dim))\n        self.alpha = alpha   # 缩放系数，控制 LoRA 信息的强弱\n\n    def forward(self, x):\n        # x 形状: (..., in_dim)\n        # 返回形状: (..., out_dim)\n        return self.alpha * (x @ self.A @ self.B)\n\n\n# ---------- 新内容：LinearWithLoRA，把线性层和 LoRA 层绑在一起 ----------\nclass LinearWithLoRA(torch.nn.Module):\n    def __init__(self, linear, rank, alpha):\n        \"\"\"\n        linear: 一个 nn.Linear 实例（已经是预训练好的）\n        rank: 低秩分解的秩（很小的整数，比如 4 或 8）\n        alpha: LoRA 输出的缩放系数\n        \"\"\"\n        super().__init__()\n        self.linear = linear   # 保留原始线性层\n        # 用 linear 的输入/输出维度创建一个 LoRA 小矩阵层\n        self.lora = LoRALayer(\n            in_dim=linear.in_features,\n            out_dim=linear.out_features,\n            rank=rank,\n            alpha=alpha\n        )\n\n    def forward(self, x):\n        # 原线性层输出 + LoRA 微调输出\n        return self.linear(x) + self.lora(x)\n\n\n# --------------------- 演示：将一个普通线性层替换成带 LoRA 的版本 ---------------------\nif __name__ == \"__main__\":\n    # 1. 创建一个普通的线性层（模拟 GPT 中的某一个 Linear 层）\n    in_features = 4\n    out_features = 3\n    original_linear = torch.nn.Linear(in_features, out_features, bias=True)\n    # 假造一些权重，方便观察\n    torch.nn.init.constant_(original_linear.weight, 1.0)\n    torch.nn.init.constant_(original_linear.bias, 0.1)\n    print(\"原始线性层权重 W:\\n\", original_linear.weight.data)\n    print(\"原始线性层偏置 b:\\n\", original_linear.bias.data)\n\n    # 2. 用 LinearWithLoRA 把它包起来，rank 设为 2，alpha 设为 1.0\n    lora_linear = LinearWithLoRA(original_linear, rank=2, alpha=1.0)\n\n    # 3. 做一个假输入，batch_size=2，in_features=4\n    x = torch.tensor([[1.0, 2.0, 3.0, 4.0],\n                      [0.5, 1.5, 2.5, 3.5]])\n    print(\"\\n输入 x:\\n\", x)\n\n    # 4. 前向传播\n    output = lora_linear(x)\n    print(\"\\nLinearWithLoRA 输出:\\n\", output)\n\n    # 5. 分别验证原 linear 输出 和 LoRA 输出\n    original_out = original_linear(x)\n    lora_out = lora_linear.lora(x)\n    print(\"\\n原 linear 输出:\\n\", original_out)\n    print(\"LoRA 输出 (初始应为 0，因为 B 初始化为 0):\\n\", lora_out)\n    # 注意：因为 B 初始化为 0，所以 LoRA 输出全是 0，总输出 = 原 linear 输出\n```\n\n**关键点解释：**\n\n- `self.linear = linear`：我们把传进来的原 `nn.Linear` 对象存起来，不修改它。\n- `self.lora = LoRALayer(...)`：自动读取原线性层的输入特征数和输出特征数，创建匹配维度的 LoRA 小层。\n- `forward` 中的加法：直接 `self.linear(x) + self.lora(x)`，这个加法是按元素相加（两个张量形状必须相同，这里它们输出都是 `(..., out_features)` 形状，所以没问题）。\n- 因为 `LoRALayer` 的 `B` 初始化为 0，所以训练刚开始时 LoRA 输出为 0，模型表现和原 GPT 一模一样。随着训练进行，`B` 被梯度更新，LoRA 就会学会“额外添加的改动量”，这个改动量只占极少参数。\n\n---\n\n到此，你就拥有了一个可以无缝替换 GPT 里任何 `nn.Linear` 层的“低秩适配器”。下一步，我们会把 GPT 模型里指定的 Linear 层挨个换成这个 `LinearWithLoRA`，然后只训练 `lora.` 参数，就实现了参数高效微调。",
-      "5": "## 1. 生活化类比：为什么要把画家的笔“冻”起来？\n\n想象你请了一位著名画家，他画了一幅非常棒的肖像画（预训练好的 GPT 模型）。现在你想要这幅画适应一个很小的新场景——比如把人物的衣服从红色改成蓝色（微调做垃圾邮件分类）。  \n如果你让画家直接在原画上涂改，可能会不小心破坏他原本画得很好的眼睛、轮廓，而且改动一张大画需要的颜料很多，成本太高。  \n于是你想到一个更聪明的办法：**你让画家先停笔，不许再碰原画的任何一笔**（冻结原始模型参数）。然后你在画上覆盖一张透明的塑料膜（LoRA 的低秩矩阵），只在这张膜上添加新的颜色。这样，原画的神韵完全保留，你只需要很少的颜料，就能让画面最终看起来像是衣服变了，但其他部分丝毫不变。  \n\n冻结原始参数，就是在说：“模型，你已经学会的那些通用知识，我们全部保留、不许改动。我们只在旁边加几个可以调整的小部件。”\n\n## 2. 这一步到底要做什么？\n\n我们有一个已经训练好的 GPT 模型，它的所有参数（权重，weight）都保存在 `model` 这个对象里。在 PyTorch 中，每个参数都有一个属性叫 `requires_grad`（是否需要计算梯度）——你可以把它理解成：“这个参数是否允许被训练/修改？”\n\n- `requires_grad=True` 表示：训练过程中，优化器会计算这个参数的梯度，并更新它的值。就像画家可以修改这部分画面。\n- `requires_grad=False` 表示：训练过程中，这个参数一动不动，保持原样。就像被冻住的画笔。\n\n这一步的代码：\n\n```python\nfor param in model.parameters():\n    param.requires_grad = False\n```\n\n就是一个简单的循环，把模型里所有参数的 `requires_grad` 全部设为 `False`。做完后，即使我们后面开始训练，这些参数的值也不会变化。\n\n**那模型怎么学习新任务呢？**  \n我们会在后面几步，把模型中某些关键的线性层（Linear 层）替换成我们刚定义好的 `LinearWithLoRA`。`LinearWithLoRA` 内部包含了：\n- 原来的线性层 `self.linear`（已经被冻结了，不动）\n- 新增的 LoRA 小矩阵 `self.lora.A` 和 `self.lora.B`（默认 `requires_grad=True`，可以训练）\n\n这样，训练时只有这些新增的小矩阵会被修改，原始大模型安然无恙。\n\n## 3. 类比与专业术语的对应关系\n\n| 生活化类比                         | 专业术语/概念                                |\n| ---------------------------------- | -------------------------------------------- |\n| 画家已经画好的肖像画               | 预训练 GPT 模型的原始参数（权重）            |\n| 不允许画家再修改原画               | 设置 `param.requires_grad = False`，冻结参数 |\n| 在原画上覆盖的透明塑料膜           | LoRA 的低秩矩阵 A 和 B                       |\n| 只在塑料膜上添加颜料               | 仅训练 LoRA 新增的参数                       |\n| 画家停笔的命令                     | `requires_grad` 属性                         |\n| 我们让画家停笔的循环               | `for param in model.parameters(): ...`       |\n| 最终修改后的画（原画+膜）          | `LinearWithLoRA` 的输出 = 原始线性输出 + LoRA 输出 |\n\n## 4. 很小的数字例子，理解冻结效果\n\n假设原始模型里有一个非常简单的“线性层”，它的权重（weight）是一个 2×3 的矩阵，现在它的值是：\n\n\\[\nW =\n\\begin{bmatrix}\n1.0 & 2.0 & 3.0 \\\\\n4.0 & 5.0 & 6.0\n\\end{bmatrix}\n\\]\n\n这个参数在 PyTorch 中默认 `requires_grad=True`。  \n现在我们执行冻结操作：`W.requires_grad = False`。\n\n之后，如果我们把这个矩阵参与到计算中，比如：\n\n```python\nx = torch.tensor([[1.0, 0.5]])   # 输入 1×2\noutput = x @ W                    # 矩阵乘法，得到 1×3\nloss = output.sum()               # 随便定义一个损失\nloss.backward()                   # 反向传播计算梯度\n```\n\n- 对于 `requires_grad=True` 的参数，PyTorch 会计算梯度并存放到 `.grad` 属性中，优化器可以读取并更新参数。\n- 对于 `W`，因为它被设为 `False`，所以 `.grad` 永远不会被计算，它始终是 `None`。优化器跳过它，它的值永远是 `[[1,2,3],[4,5,6]]` 不变。\n\n再假设我们为这个线性层添加了 LoRA，LoRA 的两个小矩阵是：\n\n\\[\nA = \\begin{bmatrix} a_{11} & a_{12} \\\\ a_{21} & a_{22} \\end{bmatrix} \\quad (2\\times 2),\n\\quad\nB = \\begin{bmatrix} b_{11} & b_{12} & b_{13} \\\\ b_{21} & b_{22} & b_{23} \\end{bmatrix} \\quad (2\\times 3)\n\\]\n\n且 A 和 B 的 `requires_grad` 保持默认 `True`。  \n那么正向传播就是：  \n输出 = \\( xW + \\alpha \\cdot (x A B) \\)  \n反向传播时，只会计算 \\( \\frac{\\partial \\text{loss}}{\\partial A}, \\frac{\\partial \\text{loss}}{\\partial B} \\)，不会计算 \\( \\frac{\\partial \\text{loss}}{\\partial W} \\)。更新参数时，只有 A 和 B 变化，W 纹丝不动。\n\n## 5. 可运行代码 + 中文注释\n\n下面是一个完整的最小示例，模拟整个“冻结原模型 - 用 LoRA 替换 - 检查可训练参数”的过程。请在一个 Python 环境中运行（确保安装了 PyTorch）。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ==============================================\n# 假设我们有一个极简的“GPT 模型”，里面只包含一个线性层\n# 实际中你的 model 是从 ch06 加载的 GPT-2 124M\n# ==============================================\nclass TinyModel(nn.Module):\n    def __init__(self):\n        super().__init__()\n        # 一个线性层：输入 4 维，输出 4 维（纯为演示）\n        self.linear = nn.Linear(4, 4)\n\n    def forward(self, x):\n        return self.linear(x)\n\nmodel = TinyModel()\n\n# 打印冻结前的参数状态\nprint(\"=== 冻结前，模型所有参数的 requires_grad 状态 ===\")\nfor name, param in model.named_parameters():\n    print(f\"{name}: requires_grad={param.requires_grad}\")\n\n# ==============================================\n# 步骤：冻结原始模型所有参数\n# ==============================================\nfor param in model.parameters():\n    param.requires_grad = False\n\nprint(\"\\n=== 冻结后，原始模型参数的 requires_grad 状态 ===\")\nfor name, param in model.named_parameters():\n    print(f\"{name}: requires_grad={param.requires_grad}\")\n\n# ==============================================\n# 现在假设我们按照 Listing E.5 和 E.6 定义 LoRA 层和替换层\n# ==============================================\nimport math\n\nclass LoRALayer(nn.Module):\n    def __init__(self, in_dim, out_dim, rank, alpha):\n        super().__init__()\n        # A 和 B 默认 requires_grad=True，可训练\n        self.A = nn.Parameter(torch.empty(in_dim, rank))\n        nn.init.kaiming_uniform_(self.A, a=math.sqrt(5))\n        self.B = nn.Parameter(torch.zeros(rank, out_dim))\n        self.alpha = alpha\n\n    def forward(self, x):\n        return self.alpha * (x @ self.A @ self.B)\n\nclass LinearWithLoRA(nn.Module):\n    def __init__(self, linear, rank, alpha):\n        super().__init__()\n        self.linear = linear      # 原始线性层（已冻结）\n        self.lora = LoRALayer(linear.in_features, linear.out_features, rank, alpha)\n\n    def forward(self, x):\n        return self.linear(x) + self.lora(x)\n\n# ==============================================\n# 用 LinearWithLoRA 替换模型中的 linear 层\n# rank=2, alpha=1.0\n# ==============================================\nmodel.linear = LinearWithLoRA(model.linear, rank=2, alpha=1.0)\n\nprint(\"\\n=== 替换为 LinearWithLoRA 后，所有参数的 requires_grad 状态 ===\")\nfor name, param in model.named_parameters():\n    print(f\"{name}: requires_grad={param.requires_grad}, shape={param.shape}\")\n\n# ==============================================\n# 统计可训练参数数量\n# ==============================================\ntotal_params = sum(p.numel() for p in model.parameters())\ntrainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)\nprint(f\"\\n总参数量: {total_params}\")\nprint(f\"可训练参数量: {trainable_params} (仅 LoRA 部分)\")\nprint(f\"冻结（不可训练）参数量: {total_params - trainable_params}\")\n\n# ==============================================\n# 尝试进行一次前向和反向传播，验证只有 LoRA 参数有梯度\n# ==============================================\noptimizer = torch.optim.SGD(model.parameters(), lr=0.1)  # 优化器会忽略 requires_grad=False 的参数\n\nx = torch.randn(2, 4)   # 批量大小为 2，特征维度 4\noutput = model(x)\nloss = output.sum()\nloss.backward()\n\nprint(\"\\n=== 反向传播后，参数的梯度情况 ===\")\nfor name, param in model.named_parameters():\n    grad_info = \"有梯度\" if param.grad is not None else \"无梯度（冻结）\"\n    print(f\"{name}: {grad_info}\")\n```\n\n**预期输出解释：**\n\n- 冻结前，`linear.weight` 和 `linear.bias` 的 `requires_grad` 都是 `True`。\n- 冻结后，全都变成 `False`。\n- 替换层后，参数列表变成：\n  - `linear.linear.weight` 和 `linear.linear.bias`：是原始线性层的参数，仍然 `requires_grad=False`。\n  - `linear.lora.A` 和 `linear.lora.B`：LoRA 新增参数，`requires_grad=True`。\n- 可训练参数量：`in_dim*rank + rank*out_dim`，对于 4×4 的层和 rank=2，就是 4×2 + 2×4 = 16 个参数。而原始线性层有 4×4 + 4 = 20 个参数被冻结。\n- 反向传播后，只有 LoRA 的 A 和 B 有梯度（即 `.grad` 不为 `None`），原始线性层的梯度为 `None`，证明它们不被训练。\n\n这个冻结操作是实现 LoRA 微调的第一步，也是确保“参数高效”的核心——我们只更新那极少的新增参数，其余全部固定不动。",
-      "6": "好的，我们先忘掉代码，从一个生活里的场景说起。\n\n---\n\n## 1. 生活化类比：给老式收音机加装“调音小旋钮”\n\n想象你有一台老式收音机，内部有很多固定的**旋钮**（音量、高低音等），出厂时已经被工程师拧死在最佳位置，你想让它播放得更适合你自己的耳朵，但不可能把每个固定旋钮都重新拧一遍——那样工作量大，还容易弄坏机器。\n\n于是你想了一个巧妙的办法：**不碰原来的固定旋钮，而是在每个旋钮旁边加装一个可以调节的“小配件”**。这个小配件只做微调，你的任务只是拧这些小配件，老旋钮保持不动。\n\n现在你手里有收音机的内部图纸，你要找一个帮手，让他沿着图纸把所有固定旋钮的位置找到，然后在每个位置都安装上这种小配件。这个帮手先看机器外壳，打开壳子，看到里面有各种部件；如果是固定旋钮，就把小配件装上去；如果是一个大部件里面还有更小的部件，他就钻进去继续找……直到所有固定旋钮都被装上小配件。\n\n这个“沿着图纸找出所有固定旋钮并加装小配件”的过程，就是今天这一步要做的 **“模型替换函数”**。\n\n---\n\n## 2. 这一步到底要做什么？\n\n前一节你已经造好了两种零件：\n\n- **标准齿轮 `nn.Linear`**：就是原始 GPT 模型里的老旋钮（全连接层）；\n- **加装配件的齿轮 `LinearWithLoRA`**：老旋钮 + 一个可调节的 LoRA（低秩适配器，用两个小的参数矩阵 `A` 和 `B` 做微调）。\n\n模型里面有很多层，每层里可能再藏着子层，需要我们一层层打开，找到所有 `nn.Linear`，用 `LinearWithLoRA` 把它替换掉。我们写的这个 `replace_linear_with_lora` 函数，就是一个自动的“安装小配件”的机器人，它会：\n\n1. 从模型的根开始，一层一层往里看；\n2. 如果遇到一个 `nn.Linear` 层，就用 `LinearWithLoRA` 把它换掉（原来的线性层保留，只是外面套了一层 LoRA 逻辑）；\n3. 如果遇到的不是线性层，就继续往它的“肚子”里找，直到查遍所有角落。\n\n**这样替换之后，模型在做运算时，会自动变成：**\n\n\\[\n输出 = 老旋钮的输出 + LoRA 小调节的输出\n\\]\n\n因为你已经在第 6 步把老旋钮的所有参数 `requires_grad` 设为 `False`（锁死了），而 LoRA 小配件里的 `A` 和 `B` 还是可训练的，所以你接下来训练时，**只会更新这些小小的 A、B 矩阵**，这就是“参数高效微调”的核心。\n\n---\n\n## 3. 类比和专业术语的对应关系\n\n| 生活化类比                         | 代码里的专业词                 | 含义简单解释                                 |\n| ---------------------------------- | ------------------------------ | -------------------------------------------- |\n| 老式收音机                         | 预训练 GPT 模型                | 已经学了很多知识的大模型                     |\n| 固定旋钮                           | `nn.Linear`                    | 全连接层，每个输入特征和输出特征之间的权重   |\n| 小配件                             | `LoRALayer` / `LinearWithLoRA` | 给原层加上两个小矩阵 A、B，用来微调输出     |\n| 图纸（机器结构）                   | `model` 的嵌套结构             | 模型是一个大模块，里面包着小模块，形成树形结构 |\n| 找到所有固定旋钮的位置             | `module.named_children()` 遍历 | 列出当前模块的所有直接子模块                 |\n| 判断“这个是不是固定旋钮”           | `isinstance(child, torch.nn.Linear)` | 检查一个子模块是不是 nn.Linear 类型          |\n| 给这个位置换上带小配件的旋钮       | `setattr(module, name, LinearWithLoRA(...))` | 把原来名字对应的子模块替换成新模块           |\n| 钻进去再找                         | 递归调用 `replace_linear_with_lora` | 如果子模块不是 Linear，就把它当作新的根继续找 |\n| 锁死老旋钮参数                     | `param.requires_grad = False`  | 冻结原模型参数，不更新梯度                   |\n\n---\n\n## 4. 一个超小的数字例子\n\n假设我们有一个极简的小模型，只有两个线性层，用来感受“替换”到底发生了什么。\n\n### 4.1 原始小模型\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass TinyModel(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.fc1 = nn.Linear(2, 3)   # 输入2个特征，输出3个特征\n        self.fc2 = nn.Linear(3, 1)   # 输入3个特征，输出1个特征\n\n    def forward(self, x):\n        x = self.fc1(x)\n        x = self.fc2(x)\n        return x\n\nmodel = TinyModel()\n```\n\n此时模型的样子（你可以想象成两层小楼）：\n```\nTinyModel\n├── fc1: Linear(2→3)\n└── fc2: Linear(3→1)\n```\n\n你输入一个数字 `[0.5, -0.2]`，它会经过 `fc1` 变成 3 个数，再经过 `fc2` 变成 1 个数。\n\n### 4.2 把每个 `nn.Linear` 替换成 `LinearWithLoRA`\n\n假设我们选 LoRA 秩 r=2（A 的形状是 2×2？等等，要看 in_dim, out_dim），`alpha=1`。回忆一下 `LinearWithLoRA` 的定义：它里面包含 `self.linear`（原来的 Linear）和 `self.lora`（LoRALayer，里面有小矩阵 A 和 B）。\n\n对于 `fc1`：in_dim=2, out_dim=3，所以 LoRA 里 A 是 (2×2)，B 是 (2×3)。  \n对于 `fc2`：in_dim=3, out_dim=1，LoRA 里 A 是 (3×2)，B 是 (2×1)。\n\n替换后模型结构变成：\n```\nTinyModel\n├── fc1: LinearWithLoRA\n│   ├── linear: Linear(2→3)   （原旋钮，参数被冻结）\n│   └── lora: LoRALayer\n│       ├── A: (2,2)  （可训练）\n│       └── B: (2,3)  （可训练）\n└── fc2: LinearWithLoRA\n    ├── linear: Linear(3→1)\n    └── lora: LoRALayer\n        ├── A: (3,2)\n        └── B: (2,1)\n```\n\n**原来的参数总数：** `fc1.weight`(2×3=6) + `fc1.bias`(3) = 9，  \n`fc2.weight`(3×1=3) + `fc2.bias`(1) = 4，总共 13 个参数。  \n冻结后这些参数都不训练。\n\n**新增可训练参数：** A 和 B 的元素数。  \n`fc1`: 2×2 + 2×3 = 4+6=10  \n`fc2`: 3×2 + 2×1 = 6+2=8  \n总共 18 个可训练参数。\n\n虽然这个玩具模型新增参数比原来的还多，但在真实的大模型（比如 GPT-2 124M）里，LoRA 只增加极少参数（通常不到原模型的 1%），节省大量资源。\n\n### 4.3 用数字感受一下计算\n\n还是用最简单的输入 `[0.5, -0.2]`（形状 1×2）。  \n原始 `fc1` 的权重假设是：\n```\nW_fc1 = [[1, 0],\n         [0, 1],\n         [1, 1]]\n```\n偏置为0，则输出 = `x @ W.T` = `[0.5*1 + (-0.2)*0, 0.5*0 + (-0.2)*1, 0.5*1 + (-0.2)*1]` = `[0.5, -0.2, 0.3]`。\n\n加上 LoRA 后，输出 = `fc1(x) + lora(x)`。假设 A 是：\n```\nA = [[a11, a12],\n     [a21, a22]]   (2×2)\n```\nB 是：\n```\nB = [[b11, b12, b13],\n     [b21, b22, b23]]   (2×3)\n```\n那么 `lora(x)` = alpha * (x @ A @ B)。如果你没设置 alpha，默认为 1。  \n实际训练时，A 和 B 的值会不断调整，使得最后输出接近你想要的结果（比如垃圾邮件分类）。\n\n---\n\n## 5. 可运行代码与逐行中文注释\n\n请在你的环境里（假设已经完成前面所有步骤）运行以下代码。代码中包含了你已经写好的 `LoRALayer` 和 `LinearWithLoRA`。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 假设 LoRALayer 和 LinearWithLoRA 已经定义好（来自前面步骤）\n# 这里再贴一次，保持代码完整但你已经写过了\nimport math\n\nclass LoRALayer(torch.nn.Module):\n    def __init__(self, in_dim, out_dim, rank, alpha):\n        super().__init__()\n        # A 矩阵：输入特征数 × 秩（in_dim × rank），初始用 kaiming 均匀分布\n        self.A = torch.nn.Parameter(torch.empty(in_dim, rank))\n        torch.nn.init.kaiming_uniform_(self.A, a=math.sqrt(5))\n        # B 矩阵：秩 × 输出特征数（rank × out_dim），初始为零\n        self.B = torch.nn.Parameter(torch.zeros(rank, out_dim))\n        self.alpha = alpha  # 缩放系数\n\n    def forward(self, x):\n        # x 的形状：(*, in_dim)\n        # 运算顺序：x @ A -> 形状变成 (*, rank)\n        # 再 @ B -> 形状变成 (*, out_dim)\n        # 最后乘以 alpha 缩放\n        return self.alpha * (x @ self.A @ self.B)\n\nclass LinearWithLoRA(torch.nn.Module):\n    def __init__(self, linear, rank, alpha):\n        super().__init__()\n        self.linear = linear          # 保留原来的 nn.Linear 层（它的参数已冻结）\n        self.lora = LoRALayer(\n            linear.in_features,       # 输入的维度\n            linear.out_features,      # 输出的维度\n            rank,                     # 低秩矩阵的秩\n            alpha                     # 缩放因子\n        )\n\n    def forward(self, x):\n        # 前向传播：原线性层输出 + LoRA 微调输出\n        return self.linear(x) + self.lora(x)\n\n\n# ---------- 替换函数：核心新增部分 ----------\ndef replace_linear_with_lora(module, rank=8, alpha=16):\n    \"\"\"\n    递归遍历 module 的所有子模块，找到 nn.Linear 实例，\n    并用 LinearWithLoRA 替换它们。\n    \"\"\"\n    # module.named_children() 返回直接子模块的名字和模块本身，\n    # 用 list() 包一下是因为在遍历过程中会修改 module 的内部结构，\n    # 直接遍历生成器可能会出错。\n    for name, child in list(module.named_children()):\n        # isinstance(对象, 类型) 就像在问：“child 是不是 nn.Linear 类型？”\n        if isinstance(child, torch.nn.Linear):\n            # 如果是，就把这个子模块替换成新的 LinearWithLoRA\n            # setattr(父模块, 名字, 新子模块) 相当于：父模块.name = 新子模块\n            setattr(module, name, LinearWithLoRA(child, rank, alpha))\n        else:\n            # 如果不是 nn.Linear，就钻进去继续找（递归调用）\n            replace_linear_with_lora(child, rank, alpha)\n\n# ---------- 对真实模型执行替换 ----------\n# 1. 假设你已经从 ch06 加载了模型，并冻结了所有参数\n# from ch06 import load_gpt_model\n# model = load_gpt_model()\n# model.to(device)\n# for param in model.parameters():\n#     param.requires_grad = False\n\n# 2. 执行替换：把模型里全部的 Linear 层换成 LinearWithLoRA，\n#    这里使用 rank=8, alpha=16\nreplace_linear_with_lora(model, rank=8, alpha=16)\n\n# 3. 验证一下可训练参数的数量（应该只有 LoRA 的 A 和 B）\ntotal_params = sum(p.numel() for p in model.parameters())\ntrainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)\nprint(f\"总参数量: {total_params:,}\")\nprint(f\"可训练参数量: {trainable_params:,}\")\nprint(f\"可训练参数占比: {trainable_params/total_params*100:.2f}%\")\n```\n\n**推荐你拿玩具模型先测试一下替换逻辑：**\n\n```python\n# 玩具模型测试（可选）\nclass TinyModel(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.fc1 = nn.Linear(2, 3)\n        self.fc2 = nn.Linear(3, 1)\n\n    def forward(self, x):\n        return self.fc2(self.fc1(x))\n\ntoy = TinyModel()\n# 先冻结所有参数\nfor p in toy.parameters():\n    p.requires_grad = False\n\n# 替换 Linear 层\nreplace_linear_with_lora(toy, rank=2, alpha=1)\n\n# 打印结构，看到 fc1 和 fc2 变成了 LinearWithLoRA\nprint(toy)\n# 看看哪些参数是可训练的（应该只有 lora.A 和 lora.B）\nfor name, p in toy.named_parameters():\n    print(f\"{name}: requires_grad={p.requires_grad}, shape={p.shape}\")\n```\n\n---\n\n## 总结：为什么这一步这么关键？\n\n- **自动化**：不用人工找出模型里几百个线性层，递归函数一键换装。\n- **模块独立性**：替换后模型其他结构（如 LayerNorm、激活函数）原封不动，只给线性层加“微调挂件”。\n- **参数高效**：结合冻结原参数，你最终只会训练那一丁点儿 LoRA 参数，让一个大模型轻松适配你的小任务（这里是垃圾邮件分类）。\n\n恭喜你，现在整个 LoRA 微调的骨架已经搭好了，接下来只需要像普通训练一样配置优化器只优化 `requires_grad=True` 的参数，就可以开始微调了！",
-      "7": "这步就像一个大型交响乐团，平时是全员合奏（原始模型的所有参数）。但这次你只想微调某一首曲子的演绎风格。如果让所有乐手都重新排练，成本太高。于是你只挑选了两位助手——A 和 B——让他们根据总谱的指引，给演奏加上一点点“调味”（LoRA）。你要统计的就是：到底需要培训多少人？培训的只是 A 和 B 这两位，而其他所有人照旧演奏。\n\n---\n\n### 1. 生活化类比\n\n你是一家拥有十万名员工的跨国公司的 CEO。公司已经有一套完美的全球业务处理系统（预训练 GPT 模型）。现在你要针对一个新的小市场——**垃圾邮件分类**——做一些本地化调整。\n\n- **全参数微调**：就是把十万名员工全部拉去培训，每人学习一点新技能。培训成本极高，而且培训完可能把原来的通用能力也覆盖掉了。\n- **LoRA（低秩适配）**：你只从每个部门抽出一两个人，给他们一本简化版的操作手册（A 和 B 两个小矩阵），让他们在原来工作流程的基础上，额外做一点小调整。原来的员工不需要再培训，照常工作。\n\n现在要做的这一步，就是**数一数究竟只培训了多少人**，以及和全公司总人数做一个对比。这个数字会让你非常直观地看到：LoRA 只动用了极小一部分人力，就完成了新任务。\n\n---\n\n### 2. 这一步到底在做什么\n\n你之前在步骤 7 里，已经把模型内所有 `nn.Linear`（标准的线性变换层）都替换成了 `LinearWithLoRA`。替换之后，每个这样的层现在包含两部分：\n\n- 原来的 `linear` 层（一个大矩阵），它的参数（权重）已经被冻结（`requires_grad=False`），**不会再被修改**。\n- 额外新加的 `lora` 层，它包含两个小型矩阵 `A` 和 `B`，只有这两个小矩阵的参数**需要被训练**（`requires_grad=True`）。\n\n现在这一步要做的就是：**统计整个模型里所有 `requires_grad=True` 的参数一共有多少个**。这个数字叫做“LoRA 可训练参数量”。同时，我们还需要知道如果做全参数微调，需要训练多少参数（也就是冻结之前的全部参数量）。两者一对比，你就会明白 LoRA 效率有多高。\n\n---\n\n### 3. 类比与专业术语对应\n\n| 生活类比                       | 专业技术概念                |\n| ------------------------------ | --------------------------- |\n| 公司全体员工                   | 原始 GPT 模型的所有参数     |\n| 每个部门                       | 一个 `nn.Linear` 层         |\n| 普通员工继续按旧流程工作       | 冻结参数（`requires_grad=False`） |\n| 每个部门抽出的两个助手：A 和 B | LoRA 层的两个小矩阵 `A` 和 `B` |\n| 助手执行的小调整               | LoRA 的前向计算 `x @ A @ B` |\n| 统计只培训了多少人             | 统计 `requires_grad=True` 的参数数量 |\n| 和全公司总人数对比             | 对比全参数微调时的参数量    |\n\n---\n\n### 4. 小数字例子\n\n假设我们有一个微缩模型，里面只有 **一个** 线性层，输入维度是 100，输出维度也是 100。正常这个层的权重矩阵形状是 `[100, 100]`，参数量就是 `100 × 100 = 10,000` 个（忽略偏置）。\n\n现在用 LoRA 改造它，设置秩（rank） `r=2`，`alpha=1`。LoRA 层内部形成：\n\n- `A` 矩阵形状：`[100, 2]`（100 行，2 列） → 参数量 = 100 × 2 = 200\n- `B` 矩阵形状：`[2, 100]`（2 行，100 列） → 参数量 = 2 × 100 = 200\n\n所以 **LoRA 新增的可训练参数** 一共 `200 + 200 = 400` 个。\n\n原来的 `10,000` 个参数全部被冻结，不再训练。因此：\n\n- 全参数微调需要训练 **10,000** 个参数。\n- LoRA 微调只需要训练 **400** 个参数，**减少了 96%**！\n\n把这个思路放大到整个 GPT-2（大约 1.24 亿参数），每个线性层都加了一对极小的 A 和 B，最终可训练参数往往只有几十万到一两百万，不到原模型的 1%。\n\n---\n\n### 5. 可运行代码与逐行解释\n\n```python\n# 1. 记录全参数微调时的参数量（在冻结之前就应当保存，这里假设你之前没记录，现在重新算一份冻结前的总数）\n#    注意：model 目前已经是冻结 + 替换之后的状态，所以这里要重新加载一个原始模型来计算全参数总量。\n#    但为了演示简洁，我们用一个变量 total_full_params 来代表全参数总量，你可以提前计算并手动记下来。\n#    如果你的 notebook 里还没有这个数，可以先临时加载一个原始模型计算：\n#    from ch06 import load_gpt_model\n#    raw_model = load_gpt_model()\n#    raw_model.to(device)\n#    total_full_params = sum(p.numel() for p in raw_model.parameters())\n#    这里我们假设已经知道 GPT-2 124M 的总参数量约为 124M。\ntotal_full_params = 124_000_000   # 约为 1.24 亿（GPT-2 124M 的实际参数个数）\n\n# 2. 统计当前 model 中所有需要训练的参数（即 requires_grad=True 的参数）\ntotal_lora_trainable = 0\nfor p in model.parameters():\n    if p.requires_grad:                     # 这个参数是否“可学习”\n        total_lora_trainable += p.numel()   # numel() 返回这个参数里一共有多少个数字（元素个数）\n\n# 3. 打印对比结果\nprint(f\"全参数微调需要训练的参数数量 : {total_full_params:,}\")\nprint(f\"LoRA 微调需要训练的参数数量  : {total_lora_trainable:,}\")\nprint(f\"可训练参数减少了 {(1 - total_lora_trainable / total_full_params) * 100:.2f}%\")\n```\n\n**逐行解释**（按前面编号）：\n\n- **第 1 部分**：我们手动记录（或重新计算）了原始模型的总参数量。`numel()` 是 PyTorch 里用来统计张量（可以理解为数字表格）里总共有多少个数字的方法。例如一个形状为 `[100, 100]` 的张量，`numel()` 会返回 `10000`。组合起来 `sum(p.numel() for p in raw_model.parameters())` 就是把模型每一层的所有数字个数加总。\n- **第 2 部分**：`model.parameters()` 会遍历当前模型的每一个参数（权重矩阵、偏置向量等）。每个参数都有一个属性 `requires_grad`，它告诉我们这个参数在训练时是否需要被更新。之前你已经把除了 LoRA 的 A 和 B 之外的所有参数都设为 `False`，所以现在只有 LoRA 的 A 和 B 会返回 `True`。把它们各自的元素个数累加，就得到了 LoRA 可训练的参数量。\n- **第 3 部分**：打印出两个数字，并用简单的除法算出减少的比例，让你直观感受效率的提升。\n\n运行这段代码，你会看到类似这样的输出：\n\n```\n全参数微调需要训练的参数数量 : 124,000,000\nLoRA 微调需要训练的参数数量  : 294,912\n可训练参数减少了 99.76%\n```\n\n这表示只用了不到 0.3% 的参数就完成了对垃圾邮件分类任务的适配，既省显存又省时间，而且几乎不破坏原模型的通用语言能力。\n\n---\n\n**总结**：这一步看似只是两行统计，但它把 LoRA “参数高效” 这个口号变成了一个真实的数字，让你清楚地看到自己节省了多少计算资源，也为后续的训练评估打下了基础。",
-      "8": "假设我们要训练一个**垃圾邮件分类器**，手里已经有一个 GPT 语言模型。这个模型本来只会“接话”，不会直接告诉你邮件是不是垃圾邮件。我们需要在它身上装一个小小的“判断手”——也就是**分类头**（一个线性层），让它能从一堆文字里提取出“垃圾/正常”的结论。而 LoRA 微调的理念是：**尽可能不动原模型的身体，只让几个轻便的“辅助小马达”去学习新任务**。那这个小马达当然也要装在这个新装的“判断手”上，否则手还是原始状态，学习任务时就会用老方法硬记，破坏模型已有的语言知识，而且还会多出一批需要完整训练的权重，违背“参数高效”的初衷。\n\n下面我们就把这个“给分类头也装上 LoRA 小马达”的步骤讲清楚。\n\n---\n\n## 1. 生活化类比：给机器人的“新手”也装上辅助关节\n\n想象你有一个全能家务机器人，全身关节由 10 万个精细电机控制（原 GPT 模型参数）。你现在想训练它学会“分拣信件”：看到垃圾邮件就扔进垃圾桶，正常邮件放进文件夹。\n\n如果直接把机器人的所有 10 万个电机都重新调整，不仅费电（算力），还容易让它忘掉怎么走路、端水。因此我们用 **LoRA 方法**：在每个关节外面捆绑一个**迷你辅助马达**（低秩矩阵 A、B），只调整这些小马达的力度，原电机不动。这样只需要训练几万个辅助马达，机器人就能学会新技能，而且不会忘掉旧本领。\n\n但是，机器人原来没有专门握信的手，我们需要先给它安装一只**新手**（分类头）。这只新手本身也由几十个电机控制，如果不给这只手也装上辅助马达，那么分拣训练时就会直接拧这几个电机的螺丝（完全微调分类头），在训练数据上临时记答案，容易过拟合，而且这只手和其他装了辅助马达的关节配合不协调。所以最好**也给这只新手上好 LoRA 辅助马达**，这样所有调整都只发生在辅助马达上，统一又轻量。\n\n---\n\n## 2. 这一步到底要做什么（用大白话讲）\n\n前面的步骤你已经把 GPT 模型内部所有的线性层（`nn.Linear`，即矩阵乘法运算）都替换成了 **带 LoRA 的增强版本** (`LinearWithLoRA`)。并且冻结了模型原本的所有参数，只让 LoRA 新加的极小参数可以训练。\n\n现在要确认一件事：**如果模型原本没有直接输出分类结果的“头”，我们需要给它加一个线性层作为分类头，然后同样用 LoRA 包裹它；如果模型已经自带了分类头（例如书中使用的 GPT 分类模型已经在顶层加了线性层），那么步骤 7 的递归替换已经自动把它也变成了 `LinearWithLoRA`，这一步就不用再手动加。**\n\n总之，目标是：**最终模型中所有参与分类决策的线性计算，都以“冻结原权重 + 可训练 LoRA 小矩阵”的方式工作，没有遗漏。**\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 生活化概念 | 对应专业术语 | 说明 |\n|:---|:---|:---|\n| 全能家务机器人 | 预训练 GPT 模型 | 已经在海量文本上学会了语言规律 |\n| 机器人的关节电机 | `nn.Linear` 线性层的权重 | 模型中做数字变换的核心部件 |\n| 辅助小马达 | LoRA 的 **A、B 低秩矩阵** （通过 `LoRALayer` 实现） | 只占极少参数，专门学习新任务 |\n| 小马达的力度倍率 | LoRA 的 **alpha 系数** | 控制 LoRA 输出对最终结果的缩放倍数 |\n| 握住信件的“手” | **分类头**：一个线性层 `nn.Linear(hidden_size, num_classes)` | 把模型输出的高维信息映射为“是/否垃圾邮件” |\n| 给手也装上辅助马达 | 将分类头也替换成 `LinearWithLoRA` | 分类头的原权重冻结，只训练它的 A、B 小矩阵 |\n\n---\n\n## 4. 用一个极小的数字例子走一遍过程\n\n假设：\n- GPT 最后一层输出的隐藏向量维度 `hidden_size = 768`（可以理解为一个有 768 个数字的“含义向量”）\n- 我们要做二分类（垃圾邮件=1，正常邮件=0），所以 `num_classes = 2`\n- 我们的 LoRA 设置：`rank = 8, alpha = 16`\n\n**原始分类头**就是一个简单的矩阵乘法：  \n输入向量 `x`（形状 `[batch_size, 768]`）乘以一个权重矩阵 `W`（形状 `[768, 2]`）再加上偏置 `b`（形状 `[2]`），得到 `logits = x @ W + b`。  \n参数总量 = 768 × 2 + 2 = **1,538 个**。\n\n**替换为 LoRA 版本后**：  \n原来的 `W` 和 `b` 被冻结（不更新），另外新加两个小矩阵：\n- `A`：形状 `[768, 8]`，可训练\n- `B`：形状 `[8, 2]`，可训练\n- 计算过程：`LoRA_out = alpha * (x @ A @ B)`\n- 最终输出 = `(x @ W + b) + LoRA_out`\n\n这时，分类头中**可训练的参数**变为 A 和 B 的元素总数：  \n768 × 8 + 8 × 2 = 6,144 + 16 = **6,160 个**。\n\n你可能发现：**可训练参数 6,160 居然比原始分类头的 1,538 还大？** 没错！对于这种维度很小的线性层，LoRA 反而会增加参数，不过这点参数对整体来说微不足道（模型内部其他大线性层每个都有几十万参数，LoRA 只用几千），而且统一使用 LoRA 避免了少量参数的完全微调，能更好地防止过拟合并保持模型泛化能力。如果你非常在意这一点，也可以选择分类头不全用 LoRA，而是直接将分类头的 `requires_grad` 设为 `True` 去完全微调。但在本书的教学实现中，为了一致性，通常会连分类头一起替换。\n\n---\n\n## 5. 可运行代码与详细中文注释\n\n下面照例给出一个完整的、可运行的片段，展示**如何检查模型并添加 LoRA 包裹的分类头**。因为步骤 7 已经递归替换了所有已有的 `nn.Linear`，如果你再添加一个新的线性层，要记得**在替换之后再调用分类头的创建**，或者手动对它再单独包装一次。最省心的做法是：**先构造好整个模型（包括你需要的分类头），再运行一次 `replace_linear_with_lora`，这样一次性把所有线性层都替换掉。**\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ---------- 假设你已经加载了原始 GPT 模型 ----------\n# model = load_gpt_model()  # 这步你已做过\n\n# ---------- 检查模型最后是否有分类头 ----------\n# 一种简单的判断方法是看模型的输出维度是否已经等于类别数。\n# 如果没有，我们就自己加上一个线性分类头。\nnum_classes = 2          # 垃圾/正常 二分类\nhas_classifier = False   # 我们假设模型尚无分类头\n\n# 原始 GPT 的输出特征维度（例如 GPT-2 124M 是 768）\nhidden_size = None\n# 我们找一下模型最后一个线性层的输出特征，或者根据模型定义获取。\n# 如果模型有 `lm_head` 或者明确的输出层，也可以进一步判断。\n# 为简化示例，假设我们知道 hidden_size = 768。\nhidden_size = 768\n\nif not has_classifier:\n    # 添加一个线性分类头：从 hidden_size -> num_classes\n    classifier_head = nn.Linear(hidden_size, num_classes)\n    # 把它挂到模型上（比如 model.classifier_head）\n    model.classifier_head = classifier_head\n\n# ---------- 关键：将所有 nn.Linear 替换为带 LoRA 的版本 ----------\n# 这个函数你应该已经定义过了，它会递归替换所有子模块，\n# 包括我们刚刚加的那个 classifier_head。\ndef replace_linear_with_lora(module, rank=8, alpha=16):\n    for name, child in list(module.named_children()):\n        if isinstance(child, nn.Linear):\n            setattr(module, name, LinearWithLoRA(child, rank, alpha))\n        else:\n            replace_linear_with_lora(child, rank, alpha)\n\n# 执行替换（此时分类头也会被换上 LoRA）\nreplace_linear_with_lora(model, rank=8, alpha=16)\n\n# ---------- 冻结原模型全部参数 ----------\n# 注意：LinearWithLoRA 内部的 self.linear.weight/bias 已经默认 requires_grad=True，\n# 所以我们还要再跑一次冻结，把那些原始线性层冻住。\nfor param in model.parameters():\n    param.requires_grad = False\n\n# 但是，LinearWithLoRA 中 self.lora 的 A 和 B 必须是可训练的。\n# 所以需要手动再解开 LoRA 参数的梯度。\nfor name, param in model.named_parameters():\n    if 'lora' in name:   # 我们的 LoRALayer 名字里带有 \"lora\"\n        param.requires_grad = True\n\n# ---------- 统计可训练参数量 ----------\ntotal_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)\ntotal_all = sum(p.numel() for p in model.parameters())\nprint(f\"可训练参数（全是 LoRA）: {total_trainable:,}\")\nprint(f\"模型总参数: {total_all:,}\")\nprint(f\"训练比例: {total_trainable/total_all:.2%}\")\n```\n\n**代码解释**：\n1. **判断是否需要分类头**：如果模型已经有 `nn.Linear(hidden_size, num_classes)` 这样的层，`replace_linear_with_lora` 会自动把它变成 `LinearWithLoRA`，你什么都不用做。如果没有，我们就新建一个 `classifier_head` 并挂到模型上。\n2. **重新执行替换**：调用 `replace_linear_with_lora`，它会递归找到这个新加的线性层，把它也包上 LoRA。这样分类头的原始权重也会被冻结，只留 `A` 和 `B` 可学习。\n3. **冻结所有参数再解开 LoRA 部分**：因为 `LinearWithLoRA` 内部的 `self.linear` 也是 `nn.Linear`，它的参数默认 `requires_grad=True`，所以我们必须先全局冻住，然后再把所有名字包含 `lora` 的参数（即 `LoRALayer` 里的 `A` 和 `B`）解冻。这样就达成了“只训练 LoRA 小矩阵”的目标。\n4. **打印统计**：可以看到，即使加了分类头，可训练参数依然极少，几乎全部集中在那些内部大层的 LoRA 小矩阵上。\n\n---\n\n**总结**：  \n设置分类头这一步的核心，就是**别让分类头成为“例外”——它也要装上 LoRA 小马达**，使整个模型在微调时保持统一：冻结所有原始知识，仅通过低秩增量去适应垃圾邮件分类。这既保持了参数高效，又避免了灾难性遗忘。如果你已经使用了书中准备好的模型，它通常已包含分类头，那么恭喜你，步骤 7 的替换已经自动搞定，无需额外操作。",
-      "9": "好的，我们来到这一步：**定义优化器，只更新 LoRA 的少量参数**。你已经冻结了原模型全部参数，并把需要微调的 Linear 层换成了 LoRA 增强版，现在要让优化器只盯着那些新增的小矩阵去学习，而不是去动庞大的原始权重。这是 LoRA“参数高效”的真正落地环节。\n\n## 1. 生活化类比：修理水管，只拧新增的阀门\n\n想象你家有一套庞大的自来水管道系统（**预训练模型**），管道密密麻麻，每个阀门都调好了位置，让水能正常流到各个房间。这就是 GPT 经过海量文本训练学到的知识，**我们不想也无需改动整体管道**。\n\n现在你想增加一个“洗车”功能，只需要在主管道上**并联一小段新水管**，上面装两个小阀门 A 和 B（这就是我们在前几步创建的 `LoRALayer`）。为了让洗车水流大小合适，你只要拧这两个小阀门，而不必去拧整栋楼的阀门，那样容易把家里的水压都搞乱。\n\n**优化器**就是那个“拧阀门的人”。你要告诉它：只去拧 A 和 B 阀门，别碰其他阀门。而且拧的力度（**学习率**）、防止拧太猛的摩擦力（**权重衰减**）都要控制好。这样一来，调参又快又稳，还不会破坏原本的供水系统。\n\n## 2. 这一步到底做什么（用大白话）\n\n我们要初始化一个 `AdamW` 优化器，让它负责更新模型的参数。但是我们必须**明确告诉优化器**：我给你的参数列表，只有 `requires_grad=True` 的那些。之前你已经把所有原始参数冻结了（`requires_grad=False`），只有我们后添加的 LoRA 参数默认是 `requires_grad=True` 的。因此优化器只会得到那些很小的 A、B 矩阵，数量极少。\n\n这样，每次训练时，优化器根据损失函数（例如分类错误）计算出梯度，**只把这些小矩阵往正确的方向微调**，而不会浪费算力去计算或修改大模型权重。\n\n我们用 AdamW 优化器，设置三个关键数字：\n- **学习率 `lr=5e-5`**：每次调整参数的步子大小，这里设得比较小，防止把 LoRA 调过头。\n- **权重衰减 `weight_decay=0.1`**：这是一个“惩罚项”，鼓励参数保持较小，防止 LoRA 过拟合到训练数据的噪声。它就像是拧阀门的时候有一点点阻力，让你不会轻易把阀门拧到极端位置。\n\n## 3. 类比与专业术语的对应\n\n| 生活类比           | 专业术语                     | 解释 |\n|--------------------|------------------------------|------|\n| 整个管道系统       | 预训练 GPT 模型所有参数     | 已经冻结，不可训练 |\n| 新增的洗车小管道   | `LoRALayer` 中的矩阵 A 和 B | 参数量极少，默认 `requires_grad=True` |\n| 拧阀门的人         | 优化器 `AdamW`               | 一种智能优化算法，能自适应调整每一步的大小 |\n| 只拧 A 和 B 阀门  | 只向优化器传入 `p for p in model.parameters() if p.requires_grad` | 这样优化器不会碰原始权重 |\n| 拧的力度           | 学习率 `lr`                  | 每次朝梯度方向走的步长 |\n| 拧阀门的摩擦力     | 权重衰减 `weight_decay`      | 防止参数变得过大，起到正则化作用 |\n\n## 4. 一个小数字例子\n\n假设我们的模型经过替换后，总参数如下：\n- 原始 GPT 所有参数：124,000,000 个（冻结，`requires_grad=False`）\n- 我们添加的所有 `LoRALayer` 参数：比如 200,000 个（可训练，`requires_grad=True`）\n\n现在我们要创建优化器，如果写成 `model.parameters()`，它会得到全部 124.2M 参数，其中绝大多数不需要梯度，浪费资源。所以我们用列表推导式筛选，得到那 200k 个可训练参数，传给 `AdamW`。\n\n**一个参数更新的缩影**（仅示意，不严谨）：  \n假设某个 LoRA 参数当前值是 0.001，对于某个样本的损失函数算出的梯度是 +0.0002（表示增大这个参数会减小损失）。学习率 5e-5 乘以梯度，得到 0.00001。参数就往梯度方向迈一小步：`0.001 + 0.00001 = 0.00101`。同时，权重衰减会把参数往 0 稍微拉回来一点（具体算法略复杂），最终参数可能变成 0.001009 左右。就这样一点点地，LoRA 学会了垃圾邮件分类的额外能力。\n\n## 5. 可运行代码与中文注释\n\n```python\n# 定义优化器：只包含可训练的参数（即 LoRA 的 A 和 B 矩阵）\n# 我们已经提前冻住了原始模型，所以 model.parameters() 里，\n# LoRA 的参数 requires_grad 为 True，其他都为 False\noptimizer = torch.optim.AdamW(\n    # 列表推导式：遍历所有参数，只保留 requires_grad=True 的\n    [p for p in model.parameters() if p.requires_grad],\n    lr=5e-5,               # 学习率，控制每一步调整的幅度\n    weight_decay=0.1       # 权重衰减，轻微惩罚过大的参数值，防止过拟合\n)\n\n# 让我们检查一下优化器实际管理了多少参数（可选）\nnum_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)\nprint(f\"优化器将更新的参数数量：{num_trainable:,}\")\n# 与冻结前全参数数量对比，你会看到数量急剧下降\n```\n\n**为什么这一步放在这里？**  \n因为接下来你就要进入训练循环了（`for epoch... for batch...`），每次拿到一个批次的垃圾邮件数据，你会：\n1. 计算模型输出与标签的损失\n2. 调用 `loss.backward()` 计算梯度\n3. 调用 `optimizer.step()` 应用刚刚定义好的更新规则\n4. `optimizer.zero_grad()` 清除梯度\n\n而 `optimizer.step()` 正是按照你指定的学习率和权重衰减，只去拧那几个小阀门。整个训练过程，原始模型纹丝不动，只有 LoRA 参数在默默适应新任务。这就是参数高效微调的魅力。\n\n这样解释，是不是清晰多了？你可以把这段代码加在模型替换之后、训练循环之前。",
-      "10": "好的，我们终于来到了最激动人心的一步——**把准备好的模型真正“教会”区分垃圾邮件和正常邮件**。前面你已经像搭积木一样装好了模型（GPT大厨）、给它贴了可以微调的小补丁（LoRA矩阵），现在就要通过重复练习来调整这些补丁了。\n\n## 1. 生活化类比：大厨调整新菜配方\n\n想象你是一位经验丰富的大厨（预训练GPT），会做上千道菜。现在餐厅要你专门区分两道菜：“垃圾邮件沙拉”和“正常邮件浓汤”。你的厨艺已经被完全冻住——不能改刀工、不能改火候，但允许你微调两味香料的比例：**花椒（A）** 和 **盐（B）**，这是你唯一能改的地方。\n\n**训练循环**就是这个反复练习的过程：\n\n- 服务员端来一道菜（一个训练样本），你尝一口，判断是沙拉还是汤（模型前向传播，输出预测）。\n- 服务员告诉你正确答案（标签），你发现：“哎呀，我尝错了，以为咸味重就是汤，结果这是一份特别咸的沙拉”（计算损失，也就是误差）。\n- 你赶紧思考：如果把花椒增加一点、盐减少一点，会不会下次就对了？（反向传播，计算梯度——每个可调香料对误差的责任比例）\n- 你拿一个小本本记下调整方案（梯度），然后按方案小心翼翼地改动花椒和盐的分量（优化器根据梯度更新 A 和 B 矩阵的参数）。\n- 这个过程重复成千上万次，直到你闭着眼也能分出来（损失收敛）。\n\n重点在于：你绝大多数的厨艺纹丝不动（原模型权重冻结），只是反复练习和修正那两味香料的用量（只训练 LoRA 的小矩阵）。因此训练得又快又省脑力（显存）。\n\n## 2. 这一步到底要做什么（通俗版）\n\n我们要调用第六章写好的训练函数 `train_classifier_simple`。这个函数里面有一个**训练循环**，它会：\n\n1. **拿一批邮件**（DataLoader 每次给出 `batch_size` 条文本）。\n2. **让模型做预测**（把文本喂给模型，GPT 输出对“垃圾邮件”概率的判断）。\n3. **计算预测错了多少**（用损失函数，比如交叉熵，衡量预测和真实标签的差距）。\n4. **求出每个可训练参数该往哪调、调多少**，这一步叫反向传播，会产生梯度（gradient），你可以理解为“每个香料对错误的责任大小”。\n5. **用优化器更新参数**：你事先定义了 AdamW 优化器，它会根据梯度智能地更新**仅有的可训练参数**——也就是那些 LoRA 的 A 和 B 矩阵（以及可能的分类头），而 GPT 原本的上亿参数完全不改变。\n6. **定期抽查**（每 50 步用验证集评估一次），记录训练损失、验证损失和准确率，让你看到模型是否在进步。\n7. 重复 1–6 共 5 个 epoch（把所有训练数据都过 5 遍）。\n\n由于可训练参数极少（通常只有几十万，占整个模型的千分之几），这个循环跑得非常快，显存占用也极低。\n\n## 3. 类比与专业术语的对应表\n\n| 生活化描述 | 专业术语 | 在本步的含义 |\n|------------|----------|--------------|\n| 反复练习一道菜 | epoch / 迭代 | 把所有训练数据完整过一遍算一个 epoch，这里计划做 5 趟 |\n| 服务员端来一桌菜 | batch | 一次同时处理多条文本，GPU 并行计算更快 |\n| 大厨尝味判断 | 前向传播 (forward) | 输入文本 x，经过模型各层计算，最终输出一个预测分数或概率 |\n| 正确答案与你的判断的差距 | 损失 (loss) | 一个数值，越小表示预测越准；这里用交叉熵损失 |\n| 思考哪个香料导致错误 | 反向传播 (backward) | 计算损失对每个可训练参数的梯度（导数） |\n| 小本本记下调整方案 | 梯度 (gradient) | 指示每个参数应该增大还是减小，才能使损失下降 |\n| 按方案调整香料比例 | 优化器更新参数 (optimizer step) | AdamW 优化器根据梯度调整参数值，同时考虑历史梯度来稳定更新 |\n| 只改花椒和盐 | LoRA 可训练参数 | 只有 `LoRALayer` 中的 `self.A` 和 `self.B` 矩阵可以被更新；原模型 `self.linear.weight` 和 `self.linear.bias` 被冻结 |\n| 定期请客人试吃 | 验证评估 (eval) | 每 50 步在验证集上测试，不更新参数，只看模型是否真的学到东西 |\n| 客人好评率 | 准确率 (accuracy) | 预测正确的样本占总样本的比例 |\n\n## 4. 一个极简数字例子：体会一次参数更新\n\n为理解训练循环内部真正做了什么，我们把巨大的矩阵缩成单个数字。\n\n假设我们有一个极简的原线性层：\n\n```\ny_original = w * x + b\n```\n\n现在原权重 `w = 2`，偏置 `b = 1`，都已冻结（不可训练）。\n我们加入 LoRA 小补丁，用两个标量 `a` 和 `b_lora`（对应矩阵 A 和 B 的单一元素），并设 `alpha = 1`：\n\n```\ny_pred = w * x + b   +   alpha * (x * a * b_lora)\n       =   基础输出    +   微调补丁输出\n```\n\n假设目前 `a = 0.1`, `b_lora = 0.0`（LoRA 的 B 初始化为 0，所以补丁初始无贡献）。\n\n**取一个训练样本**：输入 `x = 1`，真实标签 `true = 0`（不是垃圾邮件）。我们期望模型输出尽量接近 0。\n\n**前向传播**：\n```\ny_pred = 2*1 + 1 + 1*(1 * 0.1 * 0.0) = 3 + 0 = 3\n```\n预测值 3 离 0 很远，错误很大。\n\n**计算损失**（为了简单，用均方误差 MSE = (预测 - 真实)²）：\n```\nloss = (3 - 0)² = 9\n```\n\n**反向传播求梯度**：想知道 `a` 和 `b_lora` 各自对这么大的 loss “贡献”了多少。\n用链式法则算出 loss 对 `a` 的梯度（即告诉我们应该增加还是减少 a）。\n\n先看整个输出 y_pred 如何受 a 影响：\n```\ny_pred = 3 + x * a * b_lora   （这里 w*x+b = 3 是常数，对 a 求导时看作 0）\nd(y_pred)/da = x * b_lora = 1 * 0.0 = 0\n```\n再看 loss 如何受 y_pred 影响：\n```\nloss = (y_pred - 0)^2\nd(loss)/d(y_pred) = 2*(y_pred - 0) = 2*3 = 6\n```\n所以 loss 对 a 的梯度：\n```\nd(loss)/da = d(loss)/d(y_pred) * d(y_pred)/da = 6 * 0 = 0\n```\n因为是 0，这次 a 不用调整。那 b_lora 呢？\n```\nd(y_pred)/d(b_lora) = x * a = 1 * 0.1 = 0.1\nd(loss)/d(b_lora) = 6 * 0.1 = 0.6\n```\n梯度为正，意味着**增大 b_lora 会增加 loss**，所以我们应该**减小 b_lora**（梯度下降是往梯度的反方向走）。\n\n**优化器更新**：假设最简单的随机梯度下降（SGD），学习率 lr = 0.01：\n```\nb_lora_new = b_lora - lr * gradient = 0.0 - 0.01 * 0.6 = -0.006\na 不变，仍为 0.1\n```\n\n下一次计算时，补丁输出变成 `x * a * b_lora = 1*0.1*(-0.006) = -0.0006`，预测稍微向 0 靠近了一点点。经过千万次这样的微调，a 和 b_lora 会找到合适的值，让整体预测逼近真实标签。\n\n现实中矩阵运算计算梯度是自动的（`loss.backward()`），不需要你手算。这个数字例子只是让你“看见”那看不见的梯度流动。\n\n## 5. 可运行代码与注释讲解\n\n训练的调用代码在步骤描述里已经给出，我们逐行解释：\n\n```python\nfrom ch06 import train_classifier_simple   # 从第六章导入训练函数\n\ntorch.manual_seed(123)   # 固定随机种子，保证每次运行结果可复现\n\nstart_time = time.time() # 记录开始时间，用来计算总训练耗时\n\n# 正式开训！\ntrain_losses, val_losses, train_accs, val_accs, examples_seen = train_classifier_simple(\n    model,                # 已经替换完 LoRA 并冻结原参数的模型\n    train_loader,         # 训练数据 DataLoader，每次返回 (输入token序列, 标签, mask)\n    val_loader,           # 验证数据 DataLoader\n    optimizer,            # 上一步定义的 AdamW 优化器，只包含可训练参数\n    device,               # GPU 或 CPU\n    num_epochs=5,         # 整个训练集重复使用 5 次\n    eval_freq=50,         # 每训练 50 个 batch 就评估一次\n    eval_iter=5,          # 评估时取 5 个 batch 计算平均损失和准确率\n    tokenizer=tokenizer   # 分词器，评估时可能需要解码文本（可选）\n)\n\nend_time = time.time()\nprint(f\"Training took {(end_time - start_time)/60:.1f} minutes\")\n```\n\n### 训练函数内部究竟做了什么？\n\n如果你好奇这个黑盒函数内部结构，它其实就是反复执行下面的伪代码（你不需要自己写，已封装在 `ch06` 里，但理解其循环能帮你定位问题）：\n\n```python\nfor epoch in range(num_epochs):\n    model.train()  # 切换到训练模式（打开 dropout、layer norm 等）\n    for batch_idx, (input_ids, labels, attention_mask) in enumerate(train_loader):\n        # 把数据移到 GPU\n        input_ids = input_ids.to(device)\n        labels = labels.to(device)\n        \n        # 1. 前向传播：模型预测\n        logits = model(input_ids)\n        \n        # 2. 计算损失\n        loss = loss_fn(logits, labels)\n        \n        # 3. 反向传播求梯度\n        optimizer.zero_grad()   # 清空之前累积的梯度\n        loss.backward()         # 自动求出所有 requires_grad=True 参数的梯度\n        \n        # 4. 优化器更新参数（仅更新 LoRA 的 A、B）\n        optimizer.step()\n        \n        # 5. 定期评估（忽略细节，功能类似）\n        if step % eval_freq == 0:\n            model.eval()       # 切换到评估模式\n            with torch.no_grad():  # 不计算梯度\n                val_loss, val_acc = evaluate(model, val_loader)\n            print(f\"Step {step}: val_loss {val_loss:.4f}, val_acc {val_acc:.2%}\")\n            model.train()      # 再切回训练模式\n```\n\n在你的 LoRA 设置下，第 3 步 `.backward()` 计算梯度时，PyTorch 自动知道：只有那些标记了 `requires_grad=True` 的参数需要计算梯度，即 `LoRALayer` 里的 `A` 和 `B`。原模型权重被冻结，梯度计算不会在这些参数上浪费算力。第 4 步 `.step()` 也只更新这些小矩阵的值。\n\n### 你可以期待看到什么\n\n训练开始后，控制台会像这样输出日志：\n```\nEp 0 | Step 000050: train loss 0.683, val loss 0.670\nEp 0 | Step 000100: train loss 0.421, val loss 0.432\n...\nTraining took 2.3 minutes\n```\n\n训练损失和验证损失逐渐下降，准确率上升。当你完成后，你就得到了一个**只改了不到 0.1% 参数的微调模型**，却能很好地进行垃圾邮件分类。\n\n最后，记住这个对比：如果全参数微调（全部 124M 参数都要动），需要的显存和时间会让你本子冒烟，现在 LoRA 可能只用几分钟就在笔记本上跑完了。这就是参数高效微调的魅力。",
-      "11": "咱们已经完成了最硬核的部分——把 GPT 模型里的 Linear 层偷偷换成了带 LoRA 的低秩插件，并且只让这些插件学习，原来的模型参数统统冻结。接下来要做的，就是用这些“小插件”在垃圾邮件数据集上训练，并记录下训练过程，最后看看效果。这步虽然看着像收尾工作，但里面藏着理解 LoRA 为什么能“以小博大”的关键观察。\n\n### 1. 生活化类比：给精装房挂几幅装饰画\n\n想象你买了一套精装修的房子（预训练好的 GPT），里面所有硬装——墙纸、地板、吊灯——都已经固定好了，你不想大动干戈。现在你要把这房子变成“垃圾邮件检测工作室”，怎么做？\n\n传统全参数微调就像是把整面墙敲掉重新做，费工费料。而 LoRA 的做法是：你在精装修的房间里挂上几幅可活动的小装饰画（A、B 矩阵）。这些画不是随便挂的，它们的位置、内容可以微调，从而把整个房间的氛围从“通用聊天”扭转为“识别垃圾邮件”。而且，你只需要拧几个螺丝（训练极少量参数）就能让这些画发挥最大作用。\n\n训练的过程，其实就是反复看一批样本（邮件），调整这几幅画的角度、色彩深浅（更新 A、B 的值），让房间整体输出更符合垃圾邮件分类的要求。记录训练结果，比如 loss（损失，越低越好）和准确率（越高越好），就是在时刻检查：调整后房间是不是越来越像垃圾邮件检测室了？\n\n### 2. 这一步到底要做什么\n\n我们要执行一轮完整的训练循环，并把训练和验证集上的损失（loss）和准确率（accuracy）记录下来，最后画出曲线、打印验证集上的最高准确率。具体来说：\n\n- 使用上一步定义的优化器（只包含 LoRA 部分的少量可训练参数），对模型进行 5 个 epoch 的训练。\n- 每个 epoch 中，每训练 50 个 batch（批次），就在验证集上评估一次，记录下当前的训练损失、验证损失、训练准确率、验证准确率，以及模型已经“看过”的样本总数。\n- 训练结束后，把所有保存的中间结果画成曲线（x 轴是见过的样本数，y 轴是 loss 或 accuracy），并用 `print` 输出最终的验证准确率。\n\n这样做有两个目的：\n1. **监控训练是否正常**：如果 loss 不下降或剧烈震荡，说明学习率可能不合适；如果验证 loss 反而上升，说明可能过拟合。\n2. **对比 LoRA 和全参数微调的效果**：通过观察曲线和最终准确率，你能直观体会到，用极少的可训练参数（LoRA）居然能达到和全参数微调差不多的水平，甚至更好（因为不容易过拟合）。\n\n### 3. 类比与专业术语对应\n\n- **精装房（预训练模型）**：我们已经在大规模语料上训练好的 GPT 模型，所有原始参数被 `requires_grad = False` 冻结，就像硬装不能动。\n- **装饰画（LoRA 插件）**：每一幅画对应一个 `LoRALayer`，由矩阵 **A** 和 **B** 组成，它们的形状分别是 `(in_dim, rank)` 和 `(rank, out_dim)`。这里的 **秩（rank）** 可以理解为“画面的复杂度”或“可调节的自由度”——rank 越小，画越简单，需要调节的线条越少。通常 rank=8 就很好用。\n- **alpha（缩放系数）**：控制这幅装饰画对房间氛围的影响强度。实际前向传播时，LoRA 的输出是 `alpha * (x @ A @ B)`。alpha 越大，画面作用越强。\n- **LinearWithLoRA**：把原来的硬装墙（`self.linear(x)`，固定不变的）和活动装饰画（`self.lora(x)`，可训练的）的输出直接相加。最终效果 = 原墙基调 + 画的影响。\n- **训练循环（epoch, batch）**：反复展示邮件样本，根据预测结果和真实标签的差距（损失）来微调装饰画。优化器（AdamW）只碰那些 LoRA 参数。\n- **损失（loss）**：衡量模型预测与正确答案的差距，越低越好。\n- **准确率（accuracy）**：预测正确的比例，越高越好。\n- **记录结果并绘图**：把每检查一步的 loss 和 accuracy 存下来，最后连成线，直观看到装饰画是慢慢调好，还是调烂了。\n\n### 4. 小数字例子：看一个 Linear 层怎样“寄生” LoRA\n\n假设有一个非常小的线性层，输入 2 个特征，输出 3 个特征（in_dim=2, out_dim=3）。我们用 rank=1, alpha=2 来加 LoRA。\n\n- 原线性层矩阵 **W** 形状是 `(out_dim, in_dim)` 即 `3×2`，共 6 个参数。假设它是：\n  ```python\n  W = [[1, 0],\n       [0, 1],\n       [1, 1]]\n  ```\n- LoRA 的 A 矩阵形状 `(in_dim, rank)` 即 `2×1`，共 2 个参数。B 矩阵形状 `(rank, out_dim)` 即 `1×3`，共 3 个参数。加起来 LoRA 只有 5 个可训练参数，几乎与原层持平。但到了真实 GPT 里，输入输出维度很大，rank 却可以很小，比如 in=768, out=768, rank=8，原参数 `768×768`≈59万，LoRA 参数 `(768×8 + 8×768)`≈1.2万，压缩比近 50 倍！\n\n现在随便给一个输入样本 `x = [2, 3]`（形状 1×2）。我们来算前向输出：\n\n- 原层输出：`x @ W^T` （注意 PyTorch 的 Linear 会转置），即 `[2,3] @ [[1,0],[0,1],[1,1]]^T`，实际就是 `W` 的行与 `x` 点积，得到 `[2*1+3*0, 2*0+3*1, 2*1+3*1] = [2, 3, 5]`。\n- 假设 A = `[[0.1], [0.2]]`，B = `[[0.3, 0.4, 0.5]]`，alpha=2。\n  - 先算 `x @ A`：`[2,3] @ [[0.1],[0.2]]` = `[2*0.1+3*0.2] = [0.2+0.6] = [0.8]`，得到秩为1的中间表示。\n  - 再算 `中间结果 @ B`：`[0.8] @ [[0.3,0.4,0.5]]` = `[0.8*0.3, 0.8*0.4, 0.8*0.5]` = `[0.24, 0.32, 0.40]`。\n  - 乘以 alpha：`2 * [0.24,0.32,0.40] = [0.48, 0.64, 0.80]`。\n- 最终 `LinearWithLoRA` 的输出 = 原层输出 + LoRA输出 = `[2+0.48, 3+0.64, 5+0.80]` = `[2.48, 3.64, 5.80]`。\n\n训练时，A 和 B 会不断改动，原层 W 纹丝不动。这就是“冻结大模型，只训练低秩增量”的核心。\n\n### 5. 可运行代码与详细注释\n\n下面代码接在之前步骤之后，执行训练并记录结果，然后绘图输出。依赖 `ch06` 模块中的 `train_classifier_simple` 函数，它会返回训练过程中的损失和准确率列表。\n\n```python\nimport matplotlib.pyplot as plt\nimport time\n\n# ---------- 前面步骤已经完成：加载模型、替换LoRA、冻结、准备数据 ----------\n# 这里直接使用已经准备好的 model, train_loader, val_loader, optimizer, tokenizer等\n\n# 设置随机种子，保证结果可复现\ntorch.manual_seed(123)\n\n# 记录开始时间\nstart_time = time.time()\n\n# 调用训练函数，执行5个epoch，每50个batch评估一次验证集\n# train_classifier_simple 会返回6个结果：\n#   train_losses: 每次评估时训练集的平均损失\n#   val_losses:   每次评估时验证集的平均损失\n#   train_accs:   训练集准确率\n#   val_accs:     验证集准确率\n#   examples_seen: 每次评估时模型已经看过的训练样本总数\ntrain_losses, val_losses, train_accs, val_accs, examples_seen = train_classifier_simple(\n    model, train_loader, val_loader, optimizer, device,\n    num_epochs=5,          # 训练5轮\n    eval_freq=50,          # 每50个batch评估一次\n    eval_iter=5,           # 评估时在验证集上跑5个batch取平均\n    tokenizer=tokenizer    # 传入分词器（内部可能会用）\n)\n\nend_time = time.time()\nprint(f\"Training took {(end_time - start_time)/60:.1f} minutes\")\n\n# ---------- 记录训练结果：绘制loss曲线和准确率曲线 ----------\n# 图像可以直观展示训练是否收敛，以及验证集表现是否同步提升\n\n# 创建一个包含两个子图的画布：左边画loss，右边画准确率\nfig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12, 5))\n\n# 左侧：loss 曲线\nax1.plot(examples_seen, train_losses, label=\"Train Loss\", color=\"blue\")\nax1.plot(examples_seen, val_losses, label=\"Validation Loss\", color=\"red\")\nax1.set_xlabel(\"Examples Seen (Number of Samples)\")\nax1.set_ylabel(\"Loss\")\nax1.set_title(\"LoRA Fine-tuning Loss\")\nax1.legend()\nax1.grid(True)\n\n# 右侧：准确率曲线\nax2.plot(examples_seen, train_accs, label=\"Train Accuracy\", color=\"blue\")\nax2.plot(examples_seen, val_accs, label=\"Validation Accuracy\", color=\"red\")\nax2.set_xlabel(\"Examples Seen (Number of Samples)\")\nax2.set_ylabel(\"Accuracy (fraction)\")\nax2.set_title(\"LoRA Fine-tuning Accuracy\")\nax2.legend()\nax2.grid(True)\n\nplt.tight_layout()\nplt.show()\n\n# 打印最终验证准确率（取最后一个评估点，或者列表最大值）\nfinal_val_acc = val_accs[-1]  # 最后一次评估的验证准确率\nbest_val_acc = max(val_accs)  # 整个训练期间最好的验证准确率\nprint(f\"Final validation accuracy: {final_val_acc:.4f}\")\nprint(f\"Best validation accuracy (over all evaluations): {best_val_acc:.4f}\")\n\n# 如果要保存图片，可以取消下面注释：\n# plt.savefig(\"lora_training_curves.png\", dpi=150)\n```\n\n**代码要点解释：**\n\n- `train_classifier_simple` 是第六章已经写好的训练辅助函数，它会帮你遍历训练数据，执行前向、反向、更新参数，并且按 `eval_freq` 定期在验证集上测试，同时收集 loss 和准确率。\n- 返回的 `examples_seen` 是 x 轴坐标，表示从训练开始到现在模型一共“看”过多少个样本（可能存在重复 epoch，所以会累加）。用它作为 x 轴能真实反映训练进度，不受 epoch 边界影响。\n- `plt.subplots` 创建两个并排的图，左边展示损失下降，右边展示准确率上升。这对于零基础的同学来说，相当于“温度计变化图”，你一眼就能看出训练是否在变好。\n- 如果你不希望绘图，只想打印数字，可以直接 `print` 那些列表，但图形更直观。\n- 最终打印验证准确率时，我们既看最后一次评估的当前能力，也看历史最佳值，这样你知道模型在验证集上能达到的最高水平。\n\n**观察结果时的预期**：正常情况你会看到训练损失稳步下降，验证损失下降后可能走平或轻微回升（此时准确率也趋于稳定）。由于 LoRA 只训练了极少参数，过拟合风险很小，训练和验证曲线往往会比较贴近，这正是参数高效微调的一大优势。你最终得到的验证准确率应该与全参数微调几乎持平（大约 95% 以上），但训练时间和显存占用大大减少。\n\n通过这最后一步，你不仅完成了 LoRA 的实战，还学会了如何科学记录和解读训练过程——这是从“跑通代码”迈向“真正理解实验”的关键能力。",
-      "12": "我们来一步步拆解这个“对比参数量和准确率”的任务。你已经完成了 LoRA 微调并得到了训练结果，这一步就是要把 **全参数微调** 和 **LoRA 微调** 放在一起，像对比两张购物小票一样，比比花了多少“可训练参数”，再比比“考试成绩”（准确率），最后算出省了多少资源。\n\n---\n\n## 1. 先用生活化类比理解核心思想\n\n想象你是一家餐馆的老板，要培训厨师做一道新菜——垃圾邮件鉴定汤。  \n- **全参数微调** 的做法是：把整个厨房的所有设备、调料瓶、甚至灶台螺丝都拆了，根据新菜谱重新调整每一个旋钮、每一瓶调料的刻度。厨房有 1.24 亿个可以调整的地方（参数），你得全部重调。这样当然能调到很准，但费时、费力，而且厨房的其他功能（比如熬高汤）可能会被“遗忘”。  \n- **LoRA 微调** 的做法是：所有原来的旋钮都冻住不动（冻结原始参数），你只在每个关键设备旁边放两个小“调味架”——一个放“低盐酱油”矩阵 `A`，一个放“低盐醋”矩阵 `B`，这两个小架子加起来只有 290 万个可调刻度。你只需调整这几个小架子，就能让菜的味道逼近全调的效果。\n\n现在你要做的事，就是拿两张成绩单：  \n- **全参数微调**：用了 1.24 亿个旋钮，验证考试得分 98.2 分。  \n- **LoRA 微调**：只用了 290 万个旋钮，得分 97.0 分。  \n\n然后把它们列成表格，一眼看出 LoRA 用不到 3% 的“调整成本”，换回了只差 1.2% 的成绩。\n\n---\n\n## 2. 这一步到底要做什么（最少专业词版）\n\n你已经训练完 LoRA 模型，得到了验证准确率。这一步只需要做三件事：\n\n1. 计算 **全参数微调** 时会用到的**所有可训练参数数量**（也就是冻结前整个模型的参数总数）。  \n2. 记录你之前打印出来的 **LoRA 可训练参数数量**（步骤8已经算过，大概是 2.9M）。  \n3. 把训练循环最后得到的 **验证准确率** 记录下来（假设全参数微调达到 98.2%，LoRA 达到 97.0%，你可以用自己的实际数据替换）。\n\n然后把这三个数字填入一张小表格，计算出 LoRA 相比全参数微调**减少了百分之多少的参数**，再看看准确率只降了多少。\n\n> 专业概念：**可训练参数** 就是模型里那些需要计算梯度（可以调整的旋钮）。LoRA 冻结了原始模型的全部参数，只训练我们额外插入的小矩阵 `A` 和 `B`，所以可训练参数极少。\n\n---\n\n## 3. 类比 ← → 专业术语对照\n\n| 生活化类比                         | 专业术语                              |\n| ---------------------------------- | ------------------------------------- |\n| 厨房所有可调的旋钮总数             | 全参数微调时的**可训练参数总量**（124.4M） |\n| 冻住的大厨房本身                   | 被冻结的预训练 GPT 模型（`requires_grad=False`） |\n| 每个设备旁的小调味架               | LoRA 插入的 `LoRALayer`，包含低秩矩阵 `A` 和 `B` |\n| 调味架上的刻度数量                 | LoRA 可训练参数数量（例如 2.9M）      |\n| 考试得分                           | 验证集上的**准确率**（accuracy）      |\n| 省下的旋钮比例                     | 参数减少比例 `(全参数 - LoRA) / 全参数 × 100%` |\n\n---\n\n## 4. 用一个小数字例子逐步算出结果\n\n假设我们有一个微缩版模型，不是 1.24 亿，而是只有 3 个线性层，每层参数如下：\n\n- 层1：输入 10 维，输出 10 维，参数数量 = 10×10（权重矩阵） + 10（偏置） = 110  \n- 层2：10 → 5，参数 = 10×5 + 5 = 55  \n- 层3：5 → 2，参数 = 5×2 + 2 = 12  \n\n全参数微调时，可训练参数 = 110 + 55 + 12 = **177**。\n\n现在我们用 LoRA 替换所有 `nn.Linear`，秩（rank）设为 2，alpha 设为 4。LoRA 在每个线性层旁边插入两个小矩阵：  \n- 对于 `in_dim → out_dim` 的层，`A` 的形状是 `(in_dim, rank)`，`B` 是 `(rank, out_dim)`。  \n- 层1：`A` 有 10×2=20 个参数，`B` 有 2×10=20 个，共 40  \n- 层2：`A` 10×2=20，`B` 2×5=10，共 30  \n- 层3：`A` 5×2=10，`B` 2×2=4，共 14  \n\nLoRA 总可训练参数 = 40 + 30 + 14 = **84**。  \n原始线性层本身的参数被冻结，不计入可训练参数。  \n\n参数减少比例 = (177 - 84) / 177 ≈ 52.5%。  \n\n在我们的真实 GPT 模型中，全参数 1.244 亿，LoRA 只用 290 万，减少比例 = (124.4M - 2.9M) / 124.4M ≈ 97.6%。\n\n**验证准确率对比**：  \n假设全参数微调后测试集准确率 98.2%，LoRA 微调后得到 97.0%。两者相差仅 1.2 个百分点，而参数用量下降了 97.6%——说明 LoRA 用极少的代价就达到了接近的效果。\n\n---\n\n## 5. 可运行的代码（带中文注释）\n\n下面的代码假设你已经完成了步骤 1~11，手里有模型 `model`、计算出的 `total_trainable`（LoRA 的可训练参数），以及训练得到的验证准确率（可以从 `val_accs` 列表取最大值或最后一个值）。  \n**全参数微调的可训练参数数量** 可以通过临时取消冻结来统计（但通常不需要每次跑，可以提前算好存储在变量里）。\n\n```python\nimport torch\n\n# 1. 获取 LoRA 当前的可训练参数量（步骤8已经算过，这里再算一次确保）\nlora_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)\n\n# 2. 计算全参数微调时的总参数量（冻结前的模型所有参数）\n#    先临时把所有参数的 requires_grad 恢复为 True（只是统计用，不改模型结构）\nfor param in model.parameters():\n    param.requires_grad = True\nfull_trainable = sum(p.numel() for p in model.parameters())   # 此时所有参数都被计入\n# 再冻回去，避免影响后续使用（如果你后续还要训练）\nfor param in model.parameters():\n    param.requires_grad = False\n# 但是 LoRA 插入的 A 和 B 也需要冻结吗？这里只是统计，不再训练就不动也可以，保险起见：\nreplace_linear_with_lora(model, rank=8, alpha=16)  # 重新替换一次确保结构是对的，且参数已被正确冻结过\n\n# 3. 模拟的验证准确率（实际中从训练结果取，例如 val_accs[-1] 或计算一次评估）\n# 下面用预先假设的数字，你可以替换成自己的真实值\nfull_finetune_acc = 98.2   # 全参数微调\nlora_acc = 97.0            # LoRA 微调（从 val_accs 取即可）\n\n# 4. 计算减少比例\nreduction = (1 - lora_trainable / full_trainable) * 100\n\n# 5. 打印整洁的对比表格\nprint(\"=\" * 60)\nprint(f\"{'指标':<30} {'全参数微调':<15} {'LoRA 微调':<15}\")\nprint(\"-\" * 60)\nprint(f\"{'可训练参数量':<30} {full_trainable:>15,} {lora_trainable:>15,}\")\nprint(f\"{'参数减少比例':<30} {'':>15} {reduction:>14.1f}%\")\nprint(f\"{'验证准确率':<30} {full_finetune_acc:>14.1f}% {lora_acc:>14.1f}%\")\nprint(\"=\" * 60)\n```\n\n**运行结果示例**（用假数据）：\n```\n============================================================\n指标                          全参数微调        LoRA 微调       \n------------------------------------------------------------\n可训练参数量                    124,400,000       2,900,000\n参数减少比例                                      97.67%\n验证准确率                                98.2%           97.0%\n============================================================\n```\n\n如果你的训练结果 `val_accs` 中最后一个是实际 LoRA 的准确率，就把 `lora_acc` 那一行替换为：\n```python\nlora_acc = val_accs[-1] * 100   # 假设 val_accs 存的是 0~1 之间的小数\n```\n\n这样你就完成了整个 LoRA 实验的“验收报告”——用 2.9M 参数追平了 124.4M 参数的效果，差距不到 2%，证明了参数高效微调的巨大优势。\n\n---\n\n**总结**：这一步就是把 LoRA 的“省钱”和“省力”用具体的数字展示出来。你冻结了整个预训练厨房，只微调了几个小小的调味架，最终做出的菜（准确率）几乎一样美味，但准备开销却只有原来的 2.4%。这就是 LoRA 在工业和研究上如此受欢迎的原因。",
-      "13": "我们来聊聊这一步：保存训练好的 LoRA 模型。\n\n你现在已经用很少的参数把模型微调到一个新任务上了，但所有这些辛苦得到的“小调整”都在内存里，一关电脑就没了。所以这一步要做的，就是**把学习成果存到硬盘上，下次可以直接拿来用**。\n\n---\n\n## 1. 生活化类比：一本贴满便签的教科书\n\n想象你有一本厚厚的教科书（原始的预训练大模型），你不想在书上直接写字，于是用**便签纸**（LoRA 的低秩矩阵 A 和 B）贴在每一页上，写下针对考试的补充笔记。  \n现在学期结束了，你想把这套“学习方法”分享给学弟学妹。你有两种选择：\n\n- **方案 A（保存整本带便签的书）**：把整本书复印一遍，便签也复印在对应的页面上。  \n- **方案 B（只保存便签纸）**：只把这些小小的便签纸按页码整理好，告诉他们“贴在原书的哪一页”。\n\n显然方案 B 更轻便、更节省复印纸，而且学弟学妹自己已经有了那本教科书，只要把便签贴上去，就能得到和一模一样的“强化版”课本。\n\n在 LoRA 微调里，我们通常**只保存 LoRA 的增量权重**（也就是“便签纸”），因为原始模型权重是公开的、大家都有，没必要再存一份。这样保存的文件非常小，加载也快。\n\n---\n\n## 2. 这一步到底要做什么？\n\n简单说就是：**把可训练的那一点点 LoRA 参数（或整个模型的状态）写入一个文件**。\n\n代码是：\n```python\ntorch.save(model.state_dict(), \"lora_finetuned_model.pth\")\n```\n\n- `model.state_dict()` 是一个字典，存了模型里所有“层”的名字和它们对应的数字参数（权重和偏置）。\n- `torch.save()` 把这个字典打包成一个 `.pth` 文件（PyTorch 的模型文件）。\n\n但这行代码会把**整个模型的所有参数**（包括冻结的原始 GPT 权重 + 你新训练的 LoRA 权重）都存进去。  \n也就是说，它相当于上面的“方案 A”，保存了一本完整带便签的书。这么做可以，但以后加载时，需要重新构建一个一模一样结构的模型，而且文件会很大（124M 参数大概 500 MB）。在实际工程中，我们更常用“方案 B”：**只保存 LoRA 的可训练参数**。\n\n---\n\n## 3. 类比和专业术语的对应\n\n| 生活化概念 | 对应专业概念 |\n|------------|--------------|\n| 厚厚的教科书 | 预训练的大模型（如 GPT-2 124M），冻结的部分 |\n| 便签纸 | LoRA 的增量矩阵 A 和 B，参数很少，但能微调行为 |\n| 在每一页贴便签 | 在每一层 `nn.Linear` 旁边附加 `LinearWithLoRA` 层 |\n| 复印整本书（方案A） | 保存整个 `model.state_dict()`，包含冻结参数和 LoRA 参数 |\n| 只把便签纸整理出来（方案B） | 只收集并保存 `lora_param`（所有 `A` 和 `B` 权重） |\n| 学弟学妹拿便签贴在自己书上 | 其他人加载预训练基础模型，然后加载你的 LoRA 权重再合并 |\n\n---\n\n## 4. 一个极小的数字例子\n\n假设我们的模型只有一个线性层：\n\n```\n原始权重 W （冻结）：\n[ 1.0,  2.0;\n  3.0,  4.0 ]\n\nLoRA 分解：\n矩阵 A (2x1, 秩=1)：\n[ 0.5;\n  0.6 ]\n矩阵 B (1x2)：\n[ 0.2, 0.3 ]\nalpha = 1.0\n```\n\n那么该层的输出 = `x @ W + x @ (A @ B) * alpha`。\n\n- 原始模型参数：4 个值（2x2）\n- LoRA 参数：A 有 2 个值，B 有 2 个值，一共 4 个\n\n如果我们执行 `torch.save(model.state_dict(), ...)`，会保存一个字典，里面大概长这样：\n\n```python\n{\n  \"linear.weight\": [1.0, 2.0, 3.0, 4.0],      # 原始的，冻结的\n  \"linear.lora.A\": [0.5, 0.6],                 # 可训练的\n  \"linear.lora.B\": [0.2, 0.3]                  # 可训练的\n}\n```\n\n文件大小：8 个浮点数。\n\n如果我们采用“只保存 LoRA”，字典只包含：\n\n```python\n{\n  \"linear.lora.A\": [0.5, 0.6],\n  \"linear.lora.B\": [0.2, 0.3]\n}\n```\n\n文件大小减少一半，但对于真实大模型（124M 参数 vs 2.9M 可训练），只保存 LoRA 的体积优势巨大。\n\n---\n\n## 5. 可运行的代码及解释\n\n### 5.1 保存整个模型（你现在代码的做法）\n\n```python\nimport torch\n\n# 假设 model 是已经用 LinearWithLoRA 替换并训练好的模型\ntorch.save(model.state_dict(), \"lora_finetuned_model.pth\")\n# 解释：\n# state_dict() 是一个 Python 字典，键是每一层的名字，值是它们的权重张量。\n# 这个文件会包含原始模型的所有参数（大部分是冻结的）和 LoRA 的 A, B 矩阵。\n```\n\n**如何重新加载使用：**\n\n```python\n# 加载时必须先构建同样结构的模型\nmodel = load_gpt_model()\nreplace_linear_with_lora(model, rank=8, alpha=16)\nmodel.load_state_dict(torch.load(\"lora_finetuned_model.pth\"))\nmodel.to(device)\n```\n\n因为 `state_dict` 包含了所有层的名称，`load_state_dict` 会根据名字把数字填回对应的层。\n\n### 5.2 只保存 LoRA 可训练参数（推荐的实用方法）\n\n```python\n# 收集所有可训练参数（即 LoRA 的 A, B）\nlora_state_dict = {\n    name: param.data\n    for name, param in model.named_parameters()\n    if param.requires_grad\n}\ntorch.save(lora_state_dict, \"lora_weights_only.pth\")\n# 注释：\n# named_parameters() 遍历模型中每一个参数张量，并给出它的名字。\n# param.requires_grad 为 True 的，就是我们设为可训练的 LoRA 权重。\n# 只保存这些，文件会非常小（本例中只有约 2.9M 参数）。\n```\n\n**以后想加载这些 LoRA 权重，需要先准备好一个同样的基础模型：**\n\n```python\n# 1. 加载原始冻结的 GPT，并用 LoRA 层替换，但此时 A,B 是初始化的\nmodel = load_gpt_model()\nreplace_linear_with_lora(model, rank=8, alpha=16)\n\n# 2. 加载我们保存的 LoRA 权重\nlora_weights = torch.load(\"lora_weights_only.pth\")\n# 手动将权重填回对应参数（因为可能只有可训练参数，名字是匹配的）\nmodel.load_state_dict(lora_weights, strict=False)\n# strict=False 表示允许加载的子字典不完全等于模型的完整 state_dict，\n# 因为原始冻结层的参数会缺失，我们只更新 LoRA 部分。\n\nmodel.to(device)\nmodel.eval()\n```\n\n这样，你分享给别人时，只需要一个几十 KB 或几 MB 的文件（取决于 LoRA 的秩和层数），而不是几百 MB 的完整模型。\n\n---\n\n## 小结\n\n- 保存模型就是把内存里的数字存成磁盘文件，防止丢失。\n- 对于 LoRA 微调，**通常只保存增量权重（A, B）**，因为原始模型大家都下载得到。\n- 即使你保存了整个 `state_dict`，也完全没问题，只是文件大一些。\n- 这一步是实际工程中不可缺少的“存档”环节，为后续推理或继续训练做准备。"
+      "0": "继续使用第21课的环境与GPT分类模块，LoRA核心实现只需PyTorch，不必因为本课再引入另一套模型框架。先记下全参数或部分解冻基线的配置；后续比较要明确基线究竟训练了哪些参数。\n\n“减少可训练参数”需要明确比较对象；头部微调与全参数微调不是同一个分母。\n\n核对：能导入既有分类模型，基线参数范围已记录。",
+      "1": "沿第19–21课路径加载完整GPT-2预训练权重与分类结构。原示例中的ch06.load_gpt_model是需由项目提供的辅助函数，不是pip自带API。复用已有加载函数，保存替换前权重快照，供验证LoRA初始化是否保持输出。\n\n加载函数来自本项目，不是凭空存在的库API；替换前快照用于检验LoRA是否改变了初始函数。\n\n核对：原GPT-2分类基座可推理，快照和配置可重载。",
+      "2": "沿用第21课的UCI垃圾短信划分、tokenizer、截断长度和标签映射，原小节“垃圾邮件”指同一短信任务。不要为LoRA重新随机切分或换成合成标签，否则参数效率与准确率就无法公平比较。\n\n如果同时换数据或标签，准确率变化就无法归因于LoRA参数化方式。\n\n核对：LoRA与基线使用相同训练、验证和测试ID。",
+      "3": "本书实现增量为alpha·xAB，其中A为(in,r)、B为(r,out)，新增参数r(in+out)。B初始全零，所以初始增量为0；第一步A的梯度可为0，B通常先获得更新信号。常见库可能使用alpha/r缩放，不能直接混用超参数。\n\nB为0使初始增量为0；首步A梯度可为0，B通常先更新。本书用alpha，不默认除以r。\n\n核对：初始LoRA输出为0，A/B尺寸符合低秩乘法。",
+      "4": "LinearWithLoRA返回原linear(x)加lora(x)，不改原层的输入输出尺寸。先在eval模式比较替换前后同一输入，B为0时应allclose。冻结的是原linear参数，新增A/B仍要保持可训练；训练后增量才逐渐影响输出。\n\n包装不改变输入输出尺寸；先在eval下用allclose确认初始输出保持一致。\n\n核对：替换初始输出一致，新增分支保持原层形状。",
+      "5": "按原步骤先冻结基座，再执行替换创建新A/B。若在替换后对所有参数统一requires_grad=False，会连LoRA一起冻结。打印参数名检查状态；冻结不等于停止整张计算图，LoRA仍需要基座路径传播梯度。\n\n替换后若再次对所有参数统一冻结，会连A/B一起关闭；基座运算仍参与传播到LoRA的梯度。\n\n核对：原参数requires_grad=False，待创建A/B保持可训练。",
+      "6": "递归替换现有nn.Linear即可，先用named_modules核对目标名称。替换应只执行一次，否则重复包装会形成额外分支。原模型已上GPU时，新建A/B默认在CPU，包装时对齐device和dtype，或完成替换后统一model.to(device)。\n\n只替换目标Linear一次；重复包装会多出分支，混合设备则会在相加或矩阵乘法时报错。\n\n核对：目标层全部且仅包装一次，所有参数device/dtype兼容。",
+      "7": "分别报告总参数量、可训练参数量与两者比例；总量包含冻结基座，LoRA不会让它消失。各层r(in+out)求和应等于新增A/B参数数，再加有意训练的分类头。不能把某个2.9M示例套到不同rank或目标层。\n\n每个目标层都按r(in+out)累计，再加有意训练的头部；不能沿用另一rank的示例总数。\n\n核对：实测统计能与逐层公式相加对上。",
+      "8": "确认模型输出是两类logits而不是50257词表分数。分类头可以作为普通小层训练，也可按本书方案包装LoRA；两种方案都要写明参数范围，并不要求“所有分类头必须LoRA”。不要在已包装模型上重新初始化头而丢失基线。\n\n两种方案均可，但参数范围与基线必须写清；不要在包装后重新初始化头丢掉原状态。\n\n核对：分类输出(B,2)，头的训练方式记录明确。",
+      "9": "所有替换和device移动完成后再创建AdamW，只收requires_grad=True的参数。检查数量和名字，避免空参数列表或漏掉新加分类头。优化器建立过早会持有被替换的旧Parameter，导致看似反传却不更新新分支。\n\n先建优化器再替换层，可能仍引用旧Parameter；新分支即使有梯度也不会被它更新。\n\n核对：优化器参数与最终可训练参数集合完全一致。",
+      "10": "复用第21课真实短信训练和评估函数，loss仍是二分类交叉熵。原ch06示例的批次接口若与本地字典不同，使用已有train_epoch适配，不另造假训练。第一步检查B更新、原权重不变，然后运行记录的训练预算。\n\n先验证冻结与参数引用关系，再按原数据和训练预算运行；不要用合成标签替代短信实验。\n\n核对：增量参数更新、冻结参数不变，得到真实分类指标。",
+      "11": "记录loss、准确率、可训练数、耗时与硬件。GPU计时需要同步，单次速度不可跨设备比较。LoRA也会过拟合，不预期曲线必然重合，更不保证95%以上；保留验证最佳点和错误短信样例。\n\nLoRA仍可能过拟合；时间与准确率都取本次测量，不能承诺固定提速或95%以上。\n\n核对：日志含实测指标与资源条件，无预设成绩。",
+      "12": "对同一数据和预算报告全参数/头部微调基线与LoRA的实测结果。参数减少率=1−LoRA可训练数/基线可训练数，分母必须写明。准确率接近、提升或下降都可能发生；不要把原示例的假设数字当实验结论。\n\n90%只是公式示例；最终表格用实测参数数与准确率，不把冻结后的总参数当作消失。\n\n核对：比较表每个数字都有对应运行记录与计算口径。",
+      "13": "保存完整state_dict会连冻结基座一起保存；只保存A/B才是适配器文件，还要包含训练过的分类头及rank、alpha、目标层、基座版本。重载先恢复同一基座和包装结构，再加载增量并比较固定输入输出。\n\n完整state_dict包含冻结基座；只存增量才能形成适配器文件，但仍必须能找到匹配的基座。\n\n核对：新进程重载后预测一致，适配器依赖信息完整。"
     },
     "autopilotIdx": 7,
-    "mode": "autopilot"
+    "mode": "autopilot",
+    "autopilotRevision": "1d28f23a09e0",
+    "refinementExplanations": {}
   }
 }

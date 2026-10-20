@@ -1,0 +1,102 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "怎样确认代码正在正确的环境里运行？",
+    "previous": "第1课确定了路线；现在只准备以后反复使用的工程入口。",
+    "outcome": "能在共同工程中检查 Python 与 PyTorch，并使用 CPU 运行课程入口。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_160",
+        "title": "A.1 什么是 PyTorch",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      },
+      {
+        "chunk_id": "chunk_161",
+        "title": "A.1.1 PyTorch 的三个核心组件",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      },
+      {
+        "chunk_id": "chunk_163",
+        "title": "A.1.3 安装 PyTorch",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/%E9%99%84%E5%BD%95A.PyTorch%E7%AE%80%E4%BB%8B.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "Python 环境",
+        "explanation": "运行 Python 的解释器及它所安装的依赖集合。",
+        "analogy": "",
+        "first_step": "step_2"
+      },
+      {
+        "name": "PyTorch",
+        "explanation": "提供张量计算、自动微分和神经网络模块的 Python 库。",
+        "analogy": "",
+        "first_step": "step_2"
+      },
+      {
+        "name": "随机种子",
+        "explanation": "用于控制伪随机数生成起点的设置。",
+        "analogy": "",
+        "first_step": "step_2"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "参数",
+        "from_step": "step_1",
+        "reminder": "模型中会通过训练调整的数值。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 2",
+      "file": "run.py",
+      "focus": "确认解释器 → 导入 PyTorch → CPU 小实验"
+    },
+    "sessions": [
+      {
+        "title": "先确认解释器",
+        "minutes": 20,
+        "explanation": "共同工程的 README 给出安装步骤，后面的课程都在这个目录运行 `python run.py N`。如果电脑里有多套 Python，“安装成功”和“运行时能导入”可能指向不同环境。因此先打印当前解释器，再检查 PyTorch 的版本。终端用于输入命令，Notebook 的代码格用于运行 Python 代码，二者不要混写。默认实验使用 CPU，显卡检查为 False 不代表失败。现在的通过条件只是能导入库并完成一小次计算，不需要下载大模型，也不用为了跟随课程先配置显卡驱动。",
+        "code": "import sys\nimport torch\nprint('Python:', sys.executable)\nprint('PyTorch:', torch.__version__)\nprint('CPU:', torch.tensor([1, 2]) + 1)",
+        "expected": "显示本机解释器路径、版本号和 tensor([2, 3])。",
+        "check": {
+          "question": "pip 显示安装成功，但当前代码无法 import torch，优先检查什么？",
+          "options": [
+            "把模型变大",
+            "当前解释器与安装依赖时的解释器是否一致",
+            "更换训练数据"
+          ],
+          "answer": 1,
+          "explanation": "依赖属于具体 Python 环境；先核对解释器，才能确定是不是安装到了另一套环境。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "让小实验可以对照",
+        "minutes": 15,
+        "explanation": "许多参数从随机数开始，后面也会随机选择样本。今天先用**随机种子**固定一个很小的例子：设置种子，生成一组数，再重新设置同一个种子。两次结果应一致，这让之后的改动更容易比较。种子不是提高模型质量的技巧，它只是减少一部分实验差异；不同设备或软件版本之间也不保证所有计算都逐位相同。接着运行本课入口，确认共同工程可以被找到。以后遇到不一样的输出，先记录代码、种子和环境，再判断它是否属于真正的问题。",
+        "code": "import torch\ntorch.manual_seed(7)\na = torch.rand(3)\ntorch.manual_seed(7)\nb = torch.rand(3)\nprint(torch.equal(a, b))",
+        "expected": "打印 True；两次是在同一环境中重新设置相同种子后生成的。",
+        "check": {
+          "question": "固定种子主要帮助我们做什么？",
+          "options": [
+            "保证模型始终答对",
+            "保证所有硬件完全相同",
+            "让同一环境中的随机实验便于复现"
+          ],
+          "answer": 2,
+          "explanation": "固定种子控制伪随机起点，便于比较实验；它既不是质量保证，也不是跨平台一致性的保证。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "pipeline",
+      "title": "确认解释器 → 导入 PyTorch → CPU 小实验"
+    },
+    "reflection": "记下你运行命令的位置；遇到报错时保留第一段错误和解释器路径。",
+    "next_preview": "下一课将把普通数字组织成带有形状的张量。"
+  },
+  "aiCache": {}
+}

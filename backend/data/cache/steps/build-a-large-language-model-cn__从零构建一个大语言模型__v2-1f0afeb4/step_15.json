@@ -1,0 +1,127 @@
+{
+  "stepDetail": {
+    "curriculum_version": 2,
+    "question": "已有模块怎样为每个位置输出整个词汇表的分数？",
+    "previous": "复用第8课的嵌入和第14课的 block，保持共同工程的模型实现。",
+    "outcome": "能追踪 [B,T] 到 [B,T,V] 的前向过程，并识别生成时使用最后一个位置。",
+    "source_refs": [
+      {
+        "chunk_id": "chunk_052",
+        "title": "4.1 实现 LLM 的架构",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_063",
+        "title": "4.6 实现 GPT 模型",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_064",
+        "title": "Listing 4.7 The GPT model architecture implementation",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_065",
+        "title": "4.7 生成文本",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      },
+      {
+        "chunk_id": "chunk_066",
+        "title": "Listing 4.8 A function for the GPT model to generate text",
+        "url": "https://github.com/skindhu/Build-A-Large-Language-Model-CN/blob/main/cn-Book/4.%E4%BB%8E%E9%9B%B6%E5%BC%80%E5%A7%8B%E5%AE%9E%E7%8E%B0%E4%B8%80%E4%B8%AA%E7%94%A8%E4%BA%8E%E6%96%87%E6%9C%AC%E7%94%9F%E6%88%90%E7%9A%84%20GPT%20%E6%A8%A1%E5%9E%8B.md"
+      }
+    ],
+    "new_concepts": [
+      {
+        "name": "GPT 前向计算",
+        "explanation": "将编号经词元/位置嵌入、多个因果 Transformer block、最终归一化和输出投影得到分数。",
+        "analogy": "",
+        "first_step": "step_15"
+      },
+      {
+        "name": "logits",
+        "explanation": "未经 softmax 的候选类别原始分数，语言模型每个位置对应词汇表的一组分数。",
+        "analogy": "",
+        "first_step": "step_15"
+      },
+      {
+        "name": "自回归生成",
+        "explanation": "不断取当前序列最后位置的预测，选择一个词元追加后再重复计算。",
+        "analogy": "",
+        "first_step": "step_15"
+      }
+    ],
+    "reused_concepts": [
+      {
+        "name": "Transformer block",
+        "from_step": "step_14",
+        "reminder": "由因果多头注意力、前馈网络、归一化和残差连接组成的可重复模块。"
+      },
+      {
+        "name": "词元嵌入",
+        "from_step": "step_8",
+        "reminder": "按词元编号查询一个可训练向量，形成连续特征表示。"
+      },
+      {
+        "name": "位置嵌入",
+        "from_step": "step_8",
+        "reminder": "为不同位置提供可训练向量，与词元嵌入相加以加入位置信息。"
+      },
+      {
+        "name": "词汇表",
+        "from_step": "step_5",
+        "reminder": "词元与编号的对应集合。"
+      }
+    ],
+    "workbench": {
+      "command": "python run.py 15",
+      "file": "run.py",
+      "focus": "[B,T] → [B,T,D] → [B,T,V]"
+    },
+    "sessions": [
+      {
+        "title": "输出再次回到词汇表",
+        "minutes": 15,
+        "explanation": "现在所有主要零件都已见过。编号先查词元嵌入并加入位置嵌入，经过多个相同结构、不同参数的 block，最后归一化并投影到词汇表大小 V。每个输入位置因此得到 V 个 **logits**，形状是 `[B,T,V]`。这些原始分数还不是概率，大小也不要求落在0到1之间。运行本课入口时先看形状和参数数量，再看具体数值；随机初始化的模型即使接口完全正确，也没有完成语言学习。这里接通的是第1课的模型计算路线，训练仍是下一阶段的任务。",
+        "code": "from run import run_lesson\nprint(run_lesson(15))",
+        "expected": "输入为二维编号，输出为三维 logits；最后一维与当前工程的词汇表大小一致。",
+        "check": {
+          "question": "输出 [B,T,V] 的 V 代表什么？",
+          "options": [
+            "当前文本的字符数",
+            "词汇表中的候选词元数量",
+            "Transformer block 的数量"
+          ],
+          "answer": 1,
+          "explanation": "每个位置为整个词汇表提供一组候选分数，所以最后一维是词汇表大小。"
+        },
+        "id": "s1"
+      },
+      {
+        "title": "从最后位置开始续写",
+        "minutes": 15,
+        "explanation": "训练需要所有位置的预测，而续写当前输入只需要最后一个位置的 logits：它们对应“在全部已知前缀之后，接下来是什么”。选择一个词元并追加后，输入长度增加，再计算下一步，这就是自回归生成。下面不运行模型，而用手工张量验证索引和选择方向，所有数值都是教学设定。`argmax` 给出最大分数的下标，恰好就是候选词元编号；它返回的不是分数本身。模型是否能够写出流畅文字还需要训练与评估，不能仅由这一段选择代码成立来判断。",
+        "code": "import torch\nlogits = torch.tensor([[[1., 0., 2.], [0., 4., 1.]]])\nlast = logits[:, -1, :]\nnext_id = last.argmax(dim=-1)\nprint(last.shape, next_id)",
+        "expected": "最后位置的分数形状为 [1,3]，选择出的编号是1。",
+        "check": {
+          "question": "为何续写时通常取 logits[:, -1, :]？",
+          "options": [
+            "它表示现有前缀末尾的下一词元预测",
+            "它自动包含所有未来正确答案",
+            "它对应模型中最大的参数"
+          ],
+          "answer": 0,
+          "explanation": "每个位置预测紧接其后的词元；当前输入末尾的预测才是这次需要追加的内容。"
+        },
+        "id": "s2"
+      }
+    ],
+    "visualization": {
+      "type": "pipeline",
+      "title": "[B,T] → [B,T,D] → [B,T,V]"
+    },
+    "reflection": "记录你的一次实际输出形状，并指出 B、T、V 各自来自哪里。",
+    "next_preview": "下一课用正确的后续词元为这些分数计算损失。"
+  },
+  "aiCache": {}
+}
