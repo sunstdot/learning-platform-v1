@@ -33,6 +33,11 @@ def validate_parts(parts, refinements):
         if len(checkpoints) != 1 or members[-1]["id"] != checkpoints[0]["id"]:
             raise ValueError(f"{milestone} 必须且只能以检查点收尾")
     for part in owned:
+        milestone = part.get("milestone")
+        if milestone not in MILESTONES:
+            raise ValueError(
+                f'{part.get("id")} 的 milestone={milestone} 不在 '
+                f'{"、".join(MILESTONES)} 之内')
         refs = part.get("refs") or []
         if not any(ref.get("role") == "core" for ref in refs):
             raise ValueError(f'{part["id"]} 缺少 role=core 的引用')
@@ -45,7 +50,7 @@ def validate_parts(parts, refinements):
                 raise ValueError(f'{part["id"]} 引用了不存在的 {step_id}')
             if not any(a.get("order") == order for a in actions):
                 raise ValueError(f'{part["id"]} 引用的 {step_id} 没有 action_order={order}')
-        if part["milestone"] == "M1":
+        if milestone == "M1":
             for key in ("product", "gap", "files", "write_lines", "scaffold",
                         "predict", "run", "compare", "done"):
                 if key not in part:

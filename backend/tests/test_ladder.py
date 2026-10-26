@@ -60,6 +60,12 @@ class LadderValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "action_order"):
             ladder.validate_parts(self.parts, self.refinements)
 
+    def test_unknown_milestone_is_rejected(self):
+        self.parts["parts"][0]["milestone"] = "M7"
+        with self.assertRaisesRegex(ValueError, "h01") as ctx:
+            ladder.validate_parts(self.parts, self.refinements)
+        self.assertIn("M7", str(ctx.exception))
+
     def test_missing_core_ref_is_rejected(self):
         for ref in self.parts["parts"][0]["refs"]:
             ref["role"] = "lookup"
