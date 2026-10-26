@@ -36,10 +36,25 @@ class RunPartTests(unittest.TestCase):
         data = self.read("h01")
         self.assertTrue(data["skipped"])
         self.assertFalse(data["ok"])
+        self.assertEqual(data["checks"], {"skipped": True})
 
     def test_unknown_part(self):
         with self.assertRaisesRegex(ValueError, "h99"):
             run_part.run("h99", out_dir=self.out)
+
+    def test_skip_still_rejects_unknown_part(self):
+        with self.assertRaisesRegex(ValueError, "h99"):
+            run_part.run("h99", skip=True, note="x", out_dir=self.out)
+
+    def test_skip_rejects_part_below_range(self):
+        with self.assertRaisesRegex(ValueError, "h00"):
+            run_part.run("h00", skip=True, note="x", out_dir=self.out)
+
+    def test_skip_accepts_last_valid_part(self):
+        run_part.run("h30", skip=True, note="x", out_dir=self.out)
+        data = self.read("h30")
+        self.assertTrue(data["skipped"])
+        self.assertFalse(data["ok"])
 
     def test_cli_returns_zero_even_when_checks_fail(self):
         code = run_part.main(["h01"], out_dir=self.out)

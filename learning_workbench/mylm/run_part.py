@@ -14,7 +14,7 @@ if str(HERE.parent) not in sys.path:
 
 from mylm import tokenizer  # noqa: E402  （必须在 sys.path 调整之后）
 
-PART_ID = re.compile(r"^h\d{2}$")
+PART_ID = re.compile(r"^h(0[1-9]|[12]\d|30)$")  # 合法零件编号 h01–h30
 CHECKS = {}  # 由 milestones 模块注册
 
 
@@ -36,7 +36,7 @@ def run(part_id, choice=None, note="", skip=False, out_dir=None):
     if skip:
         # 跳过的零件还没有检查函数，只要求编号形状合法
         if not PART_ID.match(part_id):
-            raise ValueError(f"没有 {part_id} 这一件（零件编号形如 h01）")
+            raise ValueError(f"没有 {part_id} 这一件（零件编号是 h01–h30）")
         if not note.strip():
             raise ValueError("跳过必须写 note 说明原因")
     elif part_id not in CHECKS:
