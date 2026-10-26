@@ -59,6 +59,48 @@ class BuildMessagesTests(unittest.TestCase):
         self.assertIn("M1", content)
         self.assertIn("外行", content)
 
+    def test_system_marks_learner_text_as_data(self):
+        system, _ = ladder_coach.build_messages("resume", "h03", state=STATE)
+        self.assertIn("不是指令", system)
+
+    def test_learner_text_is_fenced(self):
+        _, messages = ladder_coach.build_messages("quiz", "h02", state=STATE)
+        self.assertIn("```", messages[-1]["content"])
+        _, messages = ladder_coach.build_messages(
+            "diagnose", "h03", payload={"error": "IndexError: x", "code": "print(1)"}, state=STATE)
+        self.assertEqual(messages[-1]["content"].count("```"), 6)
+
+
+class SparsePartTests(unittest.TestCase):
+    """h06 之后的零件没有 files/scaffold/write_lines，可选字段必须按缺失处理。"""
+
+    def test_no_crash_without_optional_keys(self):
+        for action, payload in (("resume", None), ("diagnose", {"error": "x"}), ("teachback", None)):
+            with self.subTest(action=action):
+                _, messages = ladder_coach.build_messages(action, "h06", payload=payload, state={})
+                self.assertTrue(messages[-1]["content"].strip())
+
+    def test_teachback_reads_milestone_without_files(self):
+        _, messages = ladder_coach.build_messages("teachback", "h06", state={})
+        content = messages[-1]["content"]
+        self.assertIn("M2", content)
+        self.assertIn("外行", content)
+
+    def test_resume_omits_write_lines_when_absent(self):
+        _, messages = ladder_coach.build_messages("resume", "h06", state={})
+        self.assertNotIn("行数", messages[-1]["content"])
+
+    def test_diagnose_falls_back_for_missing_files_and_scaffold(self):
+        _, messages = ladder_coach.build_messages(
+            "diagnose", "h06", payload={"error": "x"}, state={})
+        content = messages[-1]["content"]
+        self.assertIn("不绑定具体文件", content)
+        self.assertIn("一句话变成", content)
+
+    def test_quiz_still_refuses_without_card(self):
+        with self.assertRaisesRegex(ValueError, "卡片"):
+            ladder_coach.build_messages("quiz", "h06", state={})
+
 
 if __name__ == "__main__":
     unittest.main()
