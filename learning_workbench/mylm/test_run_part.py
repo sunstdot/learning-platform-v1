@@ -25,8 +25,13 @@ class RunPartTests(unittest.TestCase):
         self.assertEqual(data["prediction"]["choice"], 1)
 
     def test_h01_fails_when_vocab_unimplemented(self):
-        run_part.run("h01", out_dir=self.out)
-        self.assertFalse(self.read("h01")["ok"])
+        # 直接钉住「骨架期」的形态：词表为空时 h01 必须 ok=false。
+        # 用 mock 固定骨架行为，学习者填完 tokenizer 后这条不会转红。
+        with mock.patch.object(run_part.tokenizer, "build_vocab", return_value={}):
+            run_part.run("h01", out_dir=self.out)
+        data = self.read("h01")
+        self.assertIs(data["ok"], False)
+        self.assertIn("reason", data["checks"])
 
     def test_skip_requires_note(self):
         with self.assertRaisesRegex(ValueError, "note"):
@@ -70,7 +75,8 @@ class RunPartTests(unittest.TestCase):
         self.assertFalse(data["skipped"])
 
     def test_h02_fails_closed_on_skeleton(self):
-        run_part.run("h02", out_dir=self.out)
+        with mock.patch.object(run_part.tokenizer, "build_vocab", return_value={}):
+            run_part.run("h02", out_dir=self.out)
         data = self.read("h02")
         self.assertIs(data["ok"], False)
         self.assertIn("reason", data["checks"])
@@ -86,15 +92,16 @@ class RunPartTests(unittest.TestCase):
         self.assertFalse(data["skipped"])
 
     def test_h03_fails_closed_on_skeleton(self):
-        run_part.run("h03", out_dir=self.out)
+        with mock.patch.object(run_part.tokenizer, "build_vocab", return_value={}):
+            run_part.run("h03", out_dir=self.out)
         data = self.read("h03")
         self.assertIs(data["ok"], False)
         self.assertIs(data["checks"]["roundtrip_ok"], False)
         self.assertIn("reason", data["checks"])
 
-    def test_registered_checks_are_h01_to_h03(self):
-        # 页面只承诺 h01–h03 的命令；多注册或少注册这里都会响。
-        self.assertEqual(set(run_part.CHECKS), {"h01", "h02", "h03"})
+    def test_registered_checks_are_h01_to_h05(self):
+        # 页面只承诺 h01–h05 的命令；多注册或少注册这里都会响。
+        self.assertEqual(set(run_part.CHECKS), {"h01", "h02", "h03", "h04", "h05"})
 
     def test_h02_rejects_partial_vocab_that_still_looks_contiguous(self):
         # 只留一半真实字符，编号照样连续、特殊符号照样在后——旧实现会误判 ok。
@@ -125,3 +132,69 @@ class RunPartTests(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertEqual(run_part.main([part], out_dir=self.out), 0)
                 self.assertFalse(self.read(part)["ok"])
+
+    def test_h04_and_h05_write_artifacts_with_schema(self):
+        run_part.run("h04", choice=1, note="未知字符映射到 unk", out_dir=self.out)
+        run_part.run("h05", choice=0, note="重写时先想起词表构建", out_dir=self.out)
+        for part, choice in (("h04", 1), ("h05", 0)):
+            with self.subTest(part=part):
+                data = self.read(part)
+                self.assertEqual(set(data), {"part", "at", "ok", "prediction",
+                                             "checks", "skipped", "note"})
+                self.assertEqual(data["part"], part)
+                self.assertEqual(data["prediction"]["choice"], choice)
+                self.assertIs(data["skipped"], False)
+                self.assertIsInstance(data["ok"], bool)
+
+    def test_h04_and_h05_fail_closed_while_tokenizer_is_skeleton(self):
+        # 骨架期的真实状态：套件跑得起来，但有失败与错误。这里不断言具体数字
+        # （学习者填完就会变），只断言「没全过就 ok=false 且计数如实」。
+        for part in ("h04", "h05"):
+            with self.subTest(part=part):
+                run_part.run(part, out_dir=self.out)
+                data = self.read(part)
+                checks = data["checks"]
+                self.assertIs(data["ok"], False)
+                self.assertGreater(checks["tests_run"], 0)
+                self.assertGreater(checks["failures"] + checks["errors"], 0)
+
+    def test_h04_and_h05_do_not_swallow_a_broken_import(self):
+        # 收集阶段就出错时必须继续 fail closed，而不是把异常吞成 ok。
+        with mock.patch.object(run_part.unittest.defaultTestLoader, "loadTestsFromName",
+                               side_effect=ImportError("mylm.test_tokenizer 起不来")):
+            for part in ("h04", "h05"):
+                with self.subTest(part=part):
+                    result = run_part.CHECKS[part]()
+                    self.assertIs(result["ok"], False)
+                    self.assertEqual(set(result["checks"]),
+                                     {"tests_run", "failures", "errors", "reason"})
+                    self.assertEqual(result["checks"]["errors"], 1)
+
+    def test_h04_and_h05_fail_closed_when_the_suite_collects_nothing(self):
+        # 空套件（0 个用例）不该被判成通过。
+        with mock.patch.object(run_part.unittest.defaultTestLoader, "loadTestsFromName",
+                               return_value=unittest.TestSuite([])):
+            for part in ("h04", "h05"):
+                with self.subTest(part=part):
+                    result = run_part.CHECKS[part]()
+                    self.assertIs(result["ok"], False)
+                    self.assertEqual(result["checks"]["tests_run"], 0)
+
+    def test_h04_and_h05_can_reach_ok_once_the_suite_passes(self):
+        # 用一个必然通过的一次性套件替换加载器，证明「全过 → ok=true」这条路是通的。
+        # 每次调用要新造一个 suite：同一个 suite 跑第二遍会被清空。
+        class GreenTest(unittest.TestCase):
+            def test_green(self):
+                self.assertTrue(True)
+
+        def build_green_suite(*_args, **_kwargs):
+            return unittest.TestSuite([GreenTest("test_green")])
+
+        with mock.patch.object(run_part.unittest.defaultTestLoader, "loadTestsFromName",
+                               side_effect=build_green_suite):
+            for part in ("h04", "h05"):
+                with self.subTest(part=part):
+                    result = run_part.CHECKS[part]()
+                    self.assertIs(result["ok"], True)
+                    self.assertEqual(result["checks"],
+                                     {"tests_run": 1, "failures": 0, "errors": 0})

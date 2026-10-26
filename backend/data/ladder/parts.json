@@ -23,7 +23,7 @@
       "predict": {
         "question": "同一段文本里，出现频率高的字，编号会更小吗？",
         "options": ["会，按频率排序", "不会，按首次出现顺序", "取决于实现，两者都常见"],
-        "answer": 1
+        "answer": 2
       },
       "run": {"command": "python3 mylm/run_part.py h01", "expect": "词表大小等于文本中不重复字符数"},
       "compare": "original_course.py 5",
@@ -95,7 +95,7 @@
         "options": ["报错，问题早发现", "映射到 <unk>，训练不中断", "两者都对，看阶段"],
         "answer": 1
       },
-      "run": {"command": "python3 -m unittest mylm.test_tokenizer -v", "expect": "5 个用例全部通过"},
+      "run": {"command": "python3 mylm/run_part.py h04", "expect": "tests_run == 9，failures 与 errors 都是 0"},
       "compare": "original_course.py 5",
       "refs": [
         {"step_id": "step_5", "action_order": 9, "role": "core"},
@@ -121,7 +121,7 @@
         "answer": 0,
         "note": "本题无标准答案，用于回忆，不参与 ok 判定"
       },
-      "run": {"command": "python3 -m unittest mylm.test_tokenizer -v", "expect": "上一轮全部用例通过"},
+      "run": {"command": "python3 mylm/run_part.py h05", "expect": "同一套 9 个用例全部通过，且 tokenizer.py 不 import model.py"},
       "compare": "git stash list 里你自己上一版的 tokenizer.py",
       "refs": [{"step_id": "step_5", "action_order": 15, "role": "core"}],
       "done": {"checks": ["h03 与 h04 的全部用例通过", "没有 import model.py"]}

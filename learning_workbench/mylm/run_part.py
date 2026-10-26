@@ -1,8 +1,10 @@
 """每个零件的统一入口：跑检查、写 artifacts/hNN.json。"""
 import argparse
+import io
 import json
 import re
 import sys
+import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,7 +28,7 @@ def _check_h01():
         return {"ok": False, "checks": {"reason": EMPTY_VOCAB}}
     ids = sorted(vocab.values())
     contiguous = ids == list(range(len(ids)))
-    size_ok = len(vocab) - len(set("我在学习写字")) == 2
+    size_ok = len(vocab) - len(set(SAMPLE_TEXT)) == 2
     return {"ok": contiguous and size_ok,
             "checks": {"contiguous": contiguous, "special_added": size_ok, "vocab_size": len(vocab)}}
 
@@ -46,8 +48,8 @@ def _check_h02():
                       and bool(real_ids)
                       and all(i > max(real_ids) for i in special_ids))
     # 光有连续编号和「特殊符号在后」还不够：漏掉一半真实字符的词表同样满足
-    # 这两条。必须核对样本里每个字符都在词表里，即 parts.json 的
-    # `vocab_size == 原大小 + 2`。
+    # 这两条。必须核对样本里每个字符都在词表里。这一条只保证词表「至少」覆盖
+    # 样本；「不多不少、恰好原大小 + 2」的等号判定在 h01 的 size_ok 里。
     covers_sample = set(SAMPLE_TEXT) <= set(vocab)
     return {"ok": contiguous and special_tokens and covers_sample,
             "checks": {"special_tokens": special_tokens, "contiguous": contiguous,
@@ -65,9 +67,46 @@ def _check_h03():
     return {"ok": roundtrip_ok and empty_ok, "checks": checks}
 
 
-# 可运行的零件就是这三件；h04 起仍走 --skip。零件顺序的真相在
+# h04 与 h05 的判据是同一条：tokenizer 的测试套件全部通过。命令不能再写成
+# `python3 -m unittest`——那条命令不写产物，页面就无法知道这一件过了没有。
+TOKENIZER_SUITE = "mylm.test_tokenizer"
+
+
+def _run_tokenizer_suite():
+    """在进程内跑 tokenizer 的测试套件，返回 (是否全部通过, 计数)。
+
+    收集阶段就 import 失败时，loadTestsFromName 返回的是一个必失败的用例，
+    跑起来记作 error；连收集都抛异常时这里显式判失败——两种情况都不会被
+    当成「通过」，骨架没填完就一定是 ok=false。
+    """
+    try:
+        suite = unittest.defaultTestLoader.loadTestsFromName(TOKENIZER_SUITE)
+        result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
+    except Exception as exc:
+        return False, {"tests_run": 0, "failures": 0, "errors": 1,
+                       "reason": f"{type(exc).__name__}: {exc}"}
+    # 一个用例都没收集到不算通过：空套件不该让零件变绿。
+    passed = result.testsRun > 0 and result.wasSuccessful()
+    return passed, {"tests_run": result.testsRun,
+                    "failures": len(result.failures),
+                    "errors": len(result.errors)}
+
+
+def _check_h04():
+    ok, checks = _run_tokenizer_suite()
+    return {"ok": ok, "checks": checks}
+
+
+def _check_h05():
+    # 检查点不加新判据：重写的 tokenizer.py 要能过同一套用例。
+    ok, checks = _run_tokenizer_suite()
+    return {"ok": ok, "checks": checks}
+
+
+# 可运行的零件就是这五件；h06 起仍走 --skip。零件顺序的真相在
 # backend/data/ladder/parts.json，这里只负责让页面上的命令跑得通。
-CHECKS = {"h01": _check_h01, "h02": _check_h02, "h03": _check_h03}
+CHECKS = {"h01": _check_h01, "h02": _check_h02, "h03": _check_h03,
+          "h04": _check_h04, "h05": _check_h05}
 
 
 def run(part_id, choice=None, note="", skip=False, out_dir=None):
