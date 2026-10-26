@@ -176,3 +176,25 @@ export async function getCurriculumSource(bookId, chunkId) {
 export function getWorkbenchURL() {
   return OFFLINE ? `${OFFLINE_DATA}/learning-workbench.zip` : `${API_BASE}/api/curriculum/workbench`;
 }
+
+export async function fetchLadder() {
+  const response = await fetch(`${API_BASE}/api/ladder`);
+  if (!response.ok) throw new Error('阶梯加载失败');
+  return response.json();
+}
+
+export async function fetchLadderPart(partId) {
+  const response = await fetch(`${API_BASE}/api/ladder/parts/${partId}`);
+  if (!response.ok) throw new Error('零件加载失败');
+  return response.json();
+}
+
+export async function fetchAlbum() {
+  const response = await fetch(`${API_BASE}/api/ladder/album`);
+  if (!response.ok) throw new Error('相册加载失败');
+  return response.json();
+}
+
+export async function postCoach(action, partId, payload = {}) {
+  return postJSON('/api/ladder/coach', { action, part_id: partId, ...payload });
+}
