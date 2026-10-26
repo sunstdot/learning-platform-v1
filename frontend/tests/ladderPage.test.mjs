@@ -87,3 +87,30 @@ test('resume card shows last three cards and current part', () => {
   assert.match(html, /第四张/);
   assert.doesNotMatch(html, /第一张/);
 });
+
+test('card editor uses the three-line template', () => {
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [] },
+    initialPart: { id: 'h01', milestone: 'M1', title: 't', refs: [], done: { checks: [] } },
+  }));
+  assert.match(html, /我以为/);
+  assert.match(html, /实际/);
+  assert.match(html, /所以/);
+});
+
+test('empty album explains when the first shot appears', () => {
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: { goal: 'g', album_prompt: 'Every effort moves you', milestones: [], parts: [] },
+    initialAlbum: { prompt: 'Every effort moves you', shots: [] },
+  }));
+  assert.match(html, /h08/);
+  assert.match(html, /Every effort moves you/);
+});
+
+test('album renders shots in part order', () => {
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [] },
+    initialAlbum: { prompt: 'p', shots: [{ part: 'h19', text: '第二张' }, { part: 'h08', text: '第一张' }] },
+  }));
+  assert.ok(html.indexOf('第一张') < html.indexOf('第二张'));
+});
