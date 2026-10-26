@@ -118,7 +118,6 @@
       "predict": {
         "question": "重写时最先想不起来的是哪一块？（写下你的猜测，运行后再核对）",
         "options": ["词表构建", "特殊符号处理", "encode / decode 的对称性"],
-        "answer": 0,
         "note": "本题无标准答案，用于回忆，不参与 ok 判定"
       },
       "run": {"command": "python3 mylm/run_part.py h05", "expect": "同一套 9 个用例全部通过，且 tokenizer.py 不 import model.py"},

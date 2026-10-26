@@ -128,10 +128,15 @@ class RunPartTests(unittest.TestCase):
         self.assertEqual(full_result["checks"]["vocab_size"], len(set(run_part.SAMPLE_TEXT)) + 2)
 
     def test_h02_and_h03_reachable_from_cli(self):
+        # 只钉「命令行跑得通、产物形状对」。ok 取决于学习者 tokenizer 的进度，
+        # 在这里断言它，等学习者填完实现这条测试就会转红。
         for part in ("h02", "h03"):
             with self.subTest(part=part):
                 self.assertEqual(run_part.main([part], out_dir=self.out), 0)
-                self.assertFalse(self.read(part)["ok"])
+                data = self.read(part)
+                self.assertEqual(set(data), {"part", "at", "ok", "prediction",
+                                             "checks", "skipped", "note"})
+                self.assertEqual(data["part"], part)
 
     def test_h04_and_h05_write_artifacts_with_schema(self):
         run_part.run("h04", choice=1, note="未知字符映射到 unk", out_dir=self.out)
@@ -146,17 +151,46 @@ class RunPartTests(unittest.TestCase):
                 self.assertIs(data["skipped"], False)
                 self.assertIsInstance(data["ok"], bool)
 
-    def test_h04_and_h05_fail_closed_while_tokenizer_is_skeleton(self):
-        # 骨架期的真实状态：套件跑得起来，但有失败与错误。这里不断言具体数字
-        # （学习者填完就会变），只断言「没全过就 ok=false 且计数如实」。
-        for part in ("h04", "h05"):
-            with self.subTest(part=part):
-                run_part.run(part, out_dir=self.out)
-                data = self.read(part)
-                checks = data["checks"]
-                self.assertIs(data["ok"], False)
-                self.assertGreater(checks["tests_run"], 0)
-                self.assertGreater(checks["failures"] + checks["errors"], 0)
+    def test_h04_and_h05_fail_closed_when_the_suite_is_red(self):
+        # 判据的来源是套件结果，不是学习者 tokenizer 的进度：这里换掉加载器，
+        # 喂一个必然失败的套件，h04/h05 就必须 ok=false 且计数如实。
+        class RedTest(unittest.TestCase):
+            def test_red(self):
+                self.fail("模拟套件里的失败用例")
+
+        def build_red_suite(*_args, **_kwargs):
+            return unittest.TestSuite([RedTest("test_red")])
+
+        with mock.patch.object(run_part.unittest.defaultTestLoader, "loadTestsFromName",
+                               side_effect=build_red_suite):
+            for part in ("h04", "h05"):
+                with self.subTest(part=part):
+                    run_part.run(part, out_dir=self.out)
+                    data = self.read(part)
+                    checks = data["checks"]
+                    self.assertIs(data["ok"], False)
+                    self.assertGreater(checks["tests_run"], 0)
+                    self.assertGreater(checks["failures"] + checks["errors"], 0)
+
+    def test_h04_and_h05_artifact_goes_green_when_the_suite_passes(self):
+        # 同一入口的另一半：套件全过时产物里的 ok 必须是 true。没有这一条，
+        # 上面的 fail closed 可以靠「永远判红」蒙混过去。
+        class GreenTest(unittest.TestCase):
+            def test_green(self):
+                self.assertTrue(True)
+
+        def build_green_suite(*_args, **_kwargs):
+            return unittest.TestSuite([GreenTest("test_green")])
+
+        with mock.patch.object(run_part.unittest.defaultTestLoader, "loadTestsFromName",
+                               side_effect=build_green_suite):
+            for part in ("h04", "h05"):
+                with self.subTest(part=part):
+                    run_part.run(part, out_dir=self.out)
+                    data = self.read(part)
+                    self.assertIs(data["ok"], True)
+                    self.assertEqual(data["checks"],
+                                     {"tests_run": 1, "failures": 0, "errors": 0})
 
     def test_h04_and_h05_do_not_swallow_a_broken_import(self):
         # 收集阶段就出错时必须继续 fail closed，而不是把异常吞成 ok。

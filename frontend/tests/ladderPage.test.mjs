@@ -219,13 +219,13 @@ test('a part without a predict block says so instead of revealing anything', () 
 });
 
 test('a recall-only prediction shows its note, not a verdict', () => {
+  // 回忆题的 predict 里没有 answer：渲染时就该只出 note，不能出现任何判定字样。
   const html = renderToStaticMarkup(createElement(PredictCheck, {
     part: {
       ...PREDICT_PART,
       predict: {
         question: '重写时最先想不起来的是哪一块？',
         options: ['词表构建', '特殊符号处理', 'encode / decode 的对称性'],
-        answer: 0,
         note: '本题无标准答案，用于回忆，不参与 ok 判定',
       },
     },
@@ -233,4 +233,5 @@ test('a recall-only prediction shows its note, not a verdict', () => {
     onChange: () => {},
   }));
   assert.match(html, /本题无标准答案/);
+  assert.doesNotMatch(html, /正确答案/);
 });
