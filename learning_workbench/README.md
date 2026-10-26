@@ -6,6 +6,10 @@
 
 `original_course.py N` 与平台原有课号一致；`run.py N` 是同样的快捷入口。原有322个学习小节仍在网页中，实验入口不改变它们的划分。
 
+## 先看这里
+
+如果你在跟着每天一小时的阶梯学习，入口是 `mylm/README.md`；`original_course.py` 用于对答案，不是主线。
+
 ## 开始一次实验
 
 推荐使用 Python 3.11 或 3.12，在解压后的 `learning_workbench` 文件夹打开终端。M 系列 Mac 使用原生 arm64 Python 即可；这里固定使用 CPU，不要求 CUDA 或 MPS。

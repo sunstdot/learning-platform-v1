@@ -31,3 +31,9 @@
 在backend目录执行 `python scripts/rebuild_curriculum.py --validate-only` 检查原结构约束，执行 `python scripts/rebuild_curriculum.py --refresh` 更新内容并保留学习记录。校验会阻止擅自增删小节或改变名称/顺序。
 
 在frontend目录执行 `npm run build:offline` 生成离线资源。原书插图、外部资料和AI问答仍需要网络；离线笔记保存在当前浏览器。
+
+## 学习台
+
+`/ladder` 是每天一小时的入口：6 个里程碑、30 个零件。零件完成与否由 `learning_workbench/mylm/artifacts/hNN.json` 决定，卡片在 `mylm/cards/`。旧页面与 322 个原小节保留为参考资料，不再作为学习主线。
+
+第一期实现 M1（h01–h05）。M2–M6 的零件顺序已锁定在 `backend/data/ladder/parts.json`，细目由后续里程碑计划补充。
