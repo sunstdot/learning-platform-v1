@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchLadder, fetchLadderPart, fetchAlbum } from "../api/client";
+import { fetchLadder, fetchLadderPart, fetchAlbum, postCoach } from "../api/client";
 import PartBrief from "../components/ladder/PartBrief";
 import ScaffoldEditor from "../components/ladder/ScaffoldEditor";
 import PredictCheck from "../components/ladder/PredictCheck";
@@ -11,13 +11,14 @@ import GrowthAlbum from "../components/ladder/GrowthAlbum";
 
 const STATUS_LABEL = { done: "已完成", card_only: "只写了卡片", skipped: "已跳过", todo: "未开始" };
 
-export default function LadderPage({ initialData, initialPart, initialCards, initialAlbum }) {
+export default function LadderPage({ initialData, initialPart, initialCards, initialAlbum, initialCoach }) {
   const [data, setData] = useState(initialData || null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(initialPart || null);
   const [prediction, setPrediction] = useState(null);
   const [card, setCard] = useState("");
   const [album, setAlbum] = useState(initialAlbum || null);
+  const [coach, setCoach] = useState(initialCoach || "");
   const partRequest = useRef(0);
 
   useEffect(() => {
@@ -40,6 +41,21 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
     return () => { alive = false; };
   }, [initialAlbum]);
 
+  // 教练的接续动作：页面打开时一次，用当前零件的上下文重建「我停在哪」。
+  // 第一期只做这一件事；diagnose / quiz / teachback 三个动作的入口留到第二阶段，
+  // 后端接口（/api/ladder/coach）已经就绪，届时接上即可。
+  const resumePart = (data && data.current_part) || null;
+  useEffect(() => {
+    if (initialData || !resumePart) return;
+    let alive = true;
+    postCoach("resume", resumePart).then(
+      (value) => { if (alive) setCoach((value && value.answer) || ""); },
+      // 教练失败不打扰学习者：接续卡退回静态文案，页面不出错。
+      () => { if (alive) setCoach(""); },
+    );
+    return () => { alive = false; };
+  }, [initialData, resumePart]);
+
   function openPart(id) {
     partRequest.current += 1;
     const request = partRequest.current;
@@ -58,7 +74,7 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
   const cards = initialCards || data.cards || [];
 
   return <main className="ladder">
-    <ResumeCard parts={parts} currentPart={data.current_part || (selected && selected.id)} cards={cards} />
+    <ResumeCard parts={parts} currentPart={data.current_part || (selected && selected.id)} cards={cards} coach={coach} />
     <h1>{data.goal}</h1>
     <p className="ladder__album-prompt">{data.album_prompt}</p>
     <ul className="ladder__parts">
@@ -75,8 +91,8 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
       <ScaffoldEditor part={selected} />
       <PredictCheck part={selected} value={prediction} onChange={setPrediction} />
       <RunGuide part={selected} />
-      <DoneCheck part={selected} artifact={selected.artifact} />
       <CardEditor part={selected} value={card} onChange={setCard} />
+      <DoneCheck part={selected} artifact={selected.artifact} />
     </article>}
     {album && <GrowthAlbum prompt={album.prompt || data.album_prompt} shots={album.shots || []} failed={album.failed} />}
   </main>;

@@ -8,6 +8,7 @@ import {
   DeleteOutlined,
   FolderOutlined,
   BarChartOutlined,
+  ExperimentOutlined,
 } from "@ant-design/icons";
 import { fetchBooks, generateSteps, getStepDetail, chatWithModel, saveCacheToFile, loadCacheFromFile, regenerateRadar, persistCacheLocally } from "../api/client";
 import BookUpload from "../components/BookUpload";
@@ -475,6 +476,11 @@ export default function LearningPage() {
             </Button>
           </Link>
         )}
+        <Link to="/ladder">
+          <Button icon={<ExperimentOutlined />} size="small">
+            学习台
+          </Button>
+        </Link>
         <Button
           className="upload-btn"
           icon={<PlusOutlined />}

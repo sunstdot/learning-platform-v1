@@ -1410,6 +1410,266 @@ html, body, #root {
 }
 
 /* ============================================
+   Learning Ladder (/ladder)
+   ============================================ */
+.ladder {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 28px 24px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ladder h1 {
+  margin: 4px 0 0;
+  font-family: var(--font-heading);
+  font-size: 24px;
+  line-height: 1.35;
+}
+
+.ladder__album-prompt {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--td-text-muted);
+}
+
+/* --- 接续卡 --- */
+.ladder__resume {
+  background: var(--td-surface);
+  border: 1px solid var(--td-border);
+  border-left: 3px solid var(--td-primary);
+  border-radius: var(--td-radius);
+  padding: 14px 18px;
+  box-shadow: var(--td-shadow-sm);
+}
+
+.ladder__resume p {
+  margin: 0 0 6px;
+}
+
+.ladder__resume ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--td-text-secondary);
+  font-size: 14px;
+}
+
+.ladder__coach {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed var(--td-border);
+}
+
+.ladder__coach h2 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--td-primary);
+}
+
+/* --- 阶梯 --- */
+.ladder__parts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.ladder__parts button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px 9px 26px;
+  position: relative;
+  background: var(--td-surface);
+  border: 1px solid var(--td-border);
+  border-radius: var(--td-radius-sm);
+  color: var(--td-text);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ladder__parts button:hover {
+  border-color: var(--td-primary-border);
+  box-shadow: var(--td-shadow-sm);
+}
+
+/* 四种状态：颜色 + 左侧小标记，不靠颜色单独区分。 */
+.ladder__parts li[data-status] button::before {
+  content: '';
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 50%;
+  background: var(--td-border);
+}
+
+.ladder__parts li[data-status="done"] button { border-color: var(--td-success-border); background: var(--td-success-light); }
+.ladder__parts li[data-status="done"] button::before { content: '✓'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-success); font-size: 11px; font-weight: 700; }
+
+.ladder__parts li[data-status="card_only"] button { border-color: var(--td-accent-border); background: var(--td-accent-light); }
+.ladder__parts li[data-status="card_only"] button::before { content: '✎'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-warn); font-size: 11px; }
+
+.ladder__parts li[data-status="skipped"] button { background: var(--td-surface-alt); color: var(--td-text-muted); }
+.ladder__parts li[data-status="skipped"] button::before { content: '—'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-text-muted); font-size: 11px; }
+
+.ladder__parts li[data-status="todo"] button { background: var(--td-surface); }
+.ladder__parts li[data-status="todo"] button::before { content: ''; border: 1px solid var(--td-border); background: var(--td-surface); box-sizing: border-box; }
+
+/* --- 今天这一小时 --- */
+.ladder-part {
+  background: var(--td-surface);
+  border: 1px solid var(--td-border);
+  border-radius: var(--td-radius-lg);
+  padding: 20px 24px 24px;
+  box-shadow: var(--td-shadow);
+}
+
+.ladder-part > h2 {
+  margin: 0 0 12px;
+  font-family: var(--font-heading);
+  font-size: 19px;
+}
+
+.ladder-part > section {
+  padding: 14px 0;
+  border-top: 1px solid var(--td-border-light);
+}
+
+.ladder-part > section:first-of-type {
+  border-top: none;
+}
+
+.ladder-part h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--td-primary);
+}
+
+.ladder-part h4 {
+  margin: 12px 0 6px;
+  font-size: 15px;
+}
+
+.ladder-part p {
+  margin: 0 0 8px;
+  line-height: 1.6;
+}
+
+.ladder-part pre {
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  background: var(--td-surface-alt);
+  border-radius: var(--td-radius-sm);
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.ladder-part textarea {
+  width: 100%;
+  min-height: 64px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--td-border);
+  border-radius: var(--td-radius-sm);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.ladder-part__predict label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+
+.ladder-part__reveal {
+  padding: 10px 12px;
+  background: var(--td-primary-bg);
+  border-left: 3px solid var(--td-primary);
+  border-radius: var(--td-radius-sm);
+}
+
+.ladder-part__muted,
+.ladder-part__note {
+  color: var(--td-text-muted);
+  font-size: 13px;
+}
+
+.ladder-part__expected {
+  color: var(--td-text-secondary);
+  font-size: 14px;
+}
+
+.ladder-part__checks {
+  margin: 8px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 6px 16px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.ladder-part__checks div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px dotted var(--td-border);
+}
+
+.ladder-part__checks dt { color: var(--td-text-muted); }
+.ladder-part__checks dd { margin: 0; }
+
+/* --- 成长相册 --- */
+.ladder__album {
+  background: var(--td-surface);
+  border: 1px solid var(--td-border);
+  border-radius: var(--td-radius-lg);
+  padding: 18px 22px;
+  box-shadow: var(--td-shadow-sm);
+}
+
+.ladder__album h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-heading);
+  font-size: 17px;
+}
+
+.ladder__album ol {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ladder__album strong {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--td-primary);
+  margin-bottom: 4px;
+}
+
+/* ============================================
    Scrollbar Global
    ============================================ */
 ::-webkit-scrollbar {

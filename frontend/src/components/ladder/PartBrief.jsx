@@ -1,5 +1,6 @@
 import MarkdownContent from "../MarkdownContent";
 import SectionDiagram from "../SectionDiagram";
+import LearningVisual from "../LearningVisual";
 
 function refKey(ref, index) {
   return ref.id || `${ref.step_id}-${ref.action_order}-${index}`;
@@ -19,6 +20,7 @@ export default function PartBrief({ part }) {
       <h4>{ref.action}</h4>
       <MarkdownContent content={ref.concise} />
       {ref.illustration && <SectionDiagram diagram={ref.illustration} />}
+      {ref.visualization && <LearningVisual visualization={ref.visualization} />}
       {ref.expected && <p className="ladder-part__expected">观察：{ref.expected}</p>}
       {(ref.source_refs || []).map((source, sourceIndex) => <a
         key={source.chunk_id || `${sourceIndex}-${source.url}`}

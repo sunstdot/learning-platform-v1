@@ -178,23 +178,31 @@ export function getWorkbenchURL() {
 }
 
 export async function fetchLadder() {
+  // 阶梯的真相在后端的 artifacts/cards 里，离线包导出不了它。
+  if (OFFLINE) return offlineUnavailable('学习台阶梯');
   const response = await fetch(`${API_BASE}/api/ladder`);
   if (!response.ok) throw new Error('阶梯加载失败');
   return response.json();
 }
 
 export async function fetchLadderPart(partId) {
-  const response = await fetch(`${API_BASE}/api/ladder/parts/${partId}`);
+  // 零件编号进路径，必须编码；h01 之外的编号以后可能带后缀。
+  if (OFFLINE) return offlineUnavailable('零件详情');
+  const response = await fetch(`${API_BASE}/api/ladder/parts/${encodeURIComponent(partId)}`);
   if (!response.ok) throw new Error('零件加载失败');
   return response.json();
 }
 
 export async function fetchAlbum() {
+  // 相册不是错误态：离线包里没有快照，就如实说「还没有」。
+  if (OFFLINE) return { prompt: 'Every effort moves you', shots: [] };
   const response = await fetch(`${API_BASE}/api/ladder/album`);
   if (!response.ok) throw new Error('相册加载失败');
   return response.json();
 }
 
 export async function postCoach(action, partId, payload = {}) {
-  return postJSON('/api/ladder/coach', { action, part_id: partId, ...payload });
+  // payload 放在前面：调用方不能用自己的 action / part_id 覆盖掉真实值。
+  if (OFFLINE) return offlineUnavailable('教练');
+  return postJSON('/api/ladder/coach', { ...payload, action, part_id: partId });
 }
