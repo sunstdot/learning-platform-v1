@@ -92,12 +92,30 @@ class RunPartTests(unittest.TestCase):
         self.assertFalse(data["skipped"])
 
     def test_h03_fails_closed_on_skeleton(self):
-        with mock.patch.object(run_part.tokenizer, "build_vocab", return_value={}):
+        # 三条一起钉成骨架行为：只 patch build_vocab 的话，空词表下仍会调用
+        # 学习者写的 encode/decode。正确答案里若直接读 self.vocab[UNK]（没用缓存的
+        # self.unk），空词表就抛 KeyError，run() 兜成 {reason:...}，产物里没有
+        # roundtrip_ok，这条测试反而会红——那是实现风格差异，不是缺陷。
+        with mock.patch.object(run_part.tokenizer, "build_vocab", return_value={}), \
+                mock.patch.object(run_part.tokenizer.Tokenizer, "encode", return_value=[]), \
+                mock.patch.object(run_part.tokenizer.Tokenizer, "decode", return_value=""):
             run_part.run("h03", out_dir=self.out)
         data = self.read("h03")
         self.assertIs(data["ok"], False)
         self.assertIs(data["checks"]["roundtrip_ok"], False)
+        self.assertIs(data["checks"]["empty_ok"], True)
         self.assertIn("reason", data["checks"])
+
+    def test_tokenizer_suite_name_is_pinned(self):
+        # 所有 h04/h05 用例都截获了 loadTestsFromName，套件名写错也没人察觉，
+        # 学习者那边却会静默失败。这里把名字本身钉住。
+        self.assertEqual(run_part.TOKENIZER_SUITE, "mylm.test_tokenizer")
+
+    def test_tokenizer_suite_name_actually_loads(self):
+        # 名字对还不够：得真能收集出用例。只数个数，不看通过与否，
+        # 所以与学习者填到哪一步无关。
+        suite = unittest.defaultTestLoader.loadTestsFromName(run_part.TOKENIZER_SUITE)
+        self.assertGreater(suite.countTestCases(), 0)
 
     def test_registered_checks_are_h01_to_h05(self):
         # 页面只承诺 h01–h05 的命令；多注册或少注册这里都会响。
