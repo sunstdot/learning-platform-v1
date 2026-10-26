@@ -40,3 +40,37 @@ test('four statuses are visually distinct', () => {
     assert.match(html, new RegExp(label));
   }
 });
+
+test('part detail renders nine sections in order', () => {
+  const part = {
+    id: 'h11', milestone: 'M3', title: '缩放', status: 'todo',
+    product: '输出形状不变', gap: '点积随维度变大',
+    files: ['mylm/attention.py'], write_lines: 3, scaffold: '只留缩放一行',
+    predict: { question: '会变尖还是变平？', options: ['变尖', '变平'], answer: 0 },
+    run: { command: 'python3 mylm/run_part.py h11', expect: '最大权重变小' },
+    compare: 'original_course.py 10',
+    refs: [{ role: 'core', action: '实现前向', concise: '只加缩放', expected: '稳定', source_refs: [] }],
+    done: { checks: ['attn_rowsum == 1.0'] },
+  };
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [part] },
+    initialPart: part,
+  }));
+  const order = ['今天的产物', '为什么现在做它', '只读这一段', '你写这几行', '先预测', '跑什么', '对答案', '完成判据'];
+  let last = -1;
+  for (const heading of order) {
+    const at = html.indexOf(heading);
+    assert.ok(at > last, `${heading} 顺序错误`);
+    last = at;
+  }
+});
+
+test('resume card shows last three cards and current part', () => {
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [], currentPart: 'h03' },
+    initialCards: [{ part: 'h01', text: '第一张' }, { part: 'h02', text: '第二张' }, { part: 'h03', text: '第三张' }],
+  }));
+  assert.match(html, /第一张/);
+  assert.match(html, /第三张/);
+  assert.match(html, /h03/);
+});
