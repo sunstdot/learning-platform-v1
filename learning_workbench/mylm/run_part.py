@@ -35,7 +35,8 @@ def _check_h02():
     vocab = tokenizer.build_vocab(SAMPLE_TEXT)
     if not vocab:
         return {"ok": False, "checks": {"special_tokens": False, "contiguous": False,
-                                       "vocab_size": 0, "reason": EMPTY_VOCAB}}
+                                       "covers_sample": False, "vocab_size": 0,
+                                       "reason": EMPTY_VOCAB}}
     ids = sorted(vocab.values())
     contiguous = ids == list(range(len(ids)))
     real_ids = [vocab[c] for c in set(SAMPLE_TEXT) if c in vocab]
@@ -44,9 +45,13 @@ def _check_h02():
     special_tokens = (all(i is not None for i in special_ids)
                       and bool(real_ids)
                       and all(i > max(real_ids) for i in special_ids))
-    return {"ok": contiguous and special_tokens,
+    # 光有连续编号和「特殊符号在后」还不够：漏掉一半真实字符的词表同样满足
+    # 这两条。必须核对样本里每个字符都在词表里，即 parts.json 的
+    # `vocab_size == 原大小 + 2`。
+    covers_sample = set(SAMPLE_TEXT) <= set(vocab)
+    return {"ok": contiguous and special_tokens and covers_sample,
             "checks": {"special_tokens": special_tokens, "contiguous": contiguous,
-                       "vocab_size": len(vocab)}}
+                       "covers_sample": covers_sample, "vocab_size": len(vocab)}}
 
 
 def _check_h03():
