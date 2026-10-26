@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "goal": "造出一个能加载 GPT-2 权重并生成通顺英文的模型",
+  "album_prompt": "Every effort moves you",
+  "milestones": [
+    {"id": "M1", "title": "把文字变成编号", "product": "任意中文句子变成一串整数，并能原样还原"},
+    {"id": "M2", "title": "编号变成向量、知道位置", "product": "一句话变成 (T, D) 的张量"},
+    {"id": "M3", "title": "模型能看见上下文", "product": "你自己输入句子的注意力热力图"},
+    {"id": "M4", "title": "能完整算一遍", "product": "形状全对，输出是乱码"},
+    {"id": "M5", "title": "模型会学习", "product": "loss 曲线下降，你看出它在学"},
+    {"id": "M6", "title": "模型开口说话", "product": "同一提示词，生成通顺英文"}
+  ],
+  "parts": [
+    {
+      "id": "h01",
+      "milestone": "M1",
+      "title": "字符表：把文本里的每个字符编成一个整数",
+      "product": "tokenizer.py 里出现 build_vocab(text)，返回 {字符: 编号} 且编号从 0 连续",
+      "gap": "现在没有任何东西能把「你好」变成模型能吃的东西。所有后续零件都从这里开始。",
+      "files": ["mylm/tokenizer.py"],
+      "write_lines": 8,
+      "scaffold": "读取语料的函数、打印函数、断言骨架已就绪；只留编号分配这几行",
+      "predict": {
+        "question": "同一段文本里，出现频率高的字，编号会更小吗？",
+        "options": ["会，按频率排序", "不会，按首次出现顺序", "取决于实现，两者都常见"],
+        "answer": 1
+      },
+      "run": {"command": "python3 mylm/run_part.py h01", "expect": "词表大小等于文本中不重复字符数"},
+      "compare": "original_course.py 5",
+      "refs": [
+        {"step_id": "step_5", "action_order": 3, "role": "core"},
+        {"step_id": "step_5", "action_order": 5, "role": "core"},
+        {"step_id": "step_5", "action_order": 6, "role": "core"}
+      ],
+      "done": {"checks": ["vocab_size == len(set(text))", "编号从 0 开始且连续"]}
+    },
+    {
+      "id": "h02",
+      "milestone": "M1",
+      "title": "词表大小与特殊符号：<unk>、文本结束符",
+      "product": "词表多了两个特殊编号，未知字符有了去处",
+      "gap": "上一件的词表只认识语料里出现过的字。换一段文本，遇到新字就没有编号可用。",
+      "files": ["mylm/tokenizer.py"],
+      "write_lines": 6,
+      "scaffold": "词表构建与编号分配沿用 h01；只留特殊符号的插入位置与编号规则",
+      "predict": {
+        "question": "把 <unk> 和结束符放进词表，原字符的编号需要变吗？",
+        "options": ["需要，全部后移", "不需要，追加在末尾即可", "取决于符号放前面还是后面"],
+        "answer": 2
+      },
+      "run": {"command": "python3 mylm/run_part.py h02", "expect": "vocab_size == 原大小 + 2"},
+      "compare": "original_course.py 5",
+      "refs": [
+        {"step_id": "step_5", "action_order": 10, "role": "core"},
+        {"step_id": "step_5", "action_order": 11, "role": "core"},
+        {"step_id": "step_6", "action_order": 11, "role": "lookup"}
+      ],
+      "done": {"checks": ["未知字符映射到 unk 编号", "vocab_size 增加 2"]}
+    },
+    {
+      "id": "h03",
+      "milestone": "M1",
+      "title": "encode / decode 往返：decode(encode(s)) == s",
+      "product": "tokenizer.py 有可调用的 encode 与 decode，往返后文本完全一致",
+      "gap": "有词表不等于能双向转换。没有 encode，模型拿不到输入；没有 decode，模型的输出无法变回文字。",
+      "files": ["mylm/tokenizer.py"],
+      "write_lines": 10,
+      "scaffold": "Tokenizer 类的构造与属性已就绪；留 encode 与 decode 两个方法体",
+      "predict": {
+        "question": "encode 后再 decode，哪个环节最容易让文本对不上？",
+        "options": ["编号顺序", "未知字符被替换成 <unk>", "特殊符号被保留"],
+        "answer": 1
+      },
+      "run": {"command": "python3 mylm/run_part.py h03", "expect": "roundtrip_ok == true"},
+      "compare": "original_course.py 5",
+      "refs": [
+        {"step_id": "step_5", "action_order": 7, "role": "core"},
+        {"step_id": "step_5", "action_order": 8, "role": "core"},
+        {"step_id": "step_5", "action_order": 13, "role": "core"},
+        {"step_id": "step_6", "action_order": 7, "role": "lookup"}
+      ],
+      "done": {"checks": ["decode(encode(s)) == s", "encode('') == []"]}
+    },
+    {
+      "id": "h04",
+      "milestone": "M1",
+      "title": "未知字符与边界：空串、超长串、非 UTF-8 杂字符",
+      "product": "边界用例全部通过，未知字符不崩溃",
+      "gap": "往返能过，只说明语料内自洽。真实文本里有表情、生僻字、空输入，这些会把问题暴露出来。",
+      "files": ["mylm/tokenizer.py", "mylm/test_tokenizer.py"],
+      "write_lines": 12,
+      "scaffold": "三个用例的输入已给出；留断言与 unk 兜底分支",
+      "predict": {
+        "question": "遇到词表外的字，让 encode 报错和映射到 <unk>，哪个更适合训练？",
+        "options": ["报错，问题早发现", "映射到 <unk>，训练不中断", "两者都对，看阶段"],
+        "answer": 1
+      },
+      "run": {"command": "python3 -m unittest mylm.test_tokenizer -v", "expect": "5 个用例全部通过"},
+      "compare": "original_course.py 5",
+      "refs": [
+        {"step_id": "step_5", "action_order": 9, "role": "core"},
+        {"step_id": "step_5", "action_order": 12, "role": "core"},
+        {"step_id": "step_5", "action_order": 14, "role": "core"},
+        {"step_id": "step_6", "action_order": 8, "role": "lookup"}
+      ],
+      "done": {"checks": ["空串不报错", "含表情的文本不崩溃", "未知字符落在 unk"]}
+    },
+    {
+      "id": "h05",
+      "milestone": "M1",
+      "title": "检查点：从空文件重写 tokenizer.py",
+      "product": "不看旧代码，从空文件写出能通过 h03/h04 全部用例的 tokenizer.py",
+      "gap": "前面四件都是照着改。这一件要求你从空文件写出来，写不出来的部分才是真正没学会的地方。",
+      "files": ["mylm/tokenizer.py"],
+      "write_lines": 20,
+      "scaffold": "只给空的 tokenizer.py 与测试文件；不给参考实现",
+      "checkpoint": true,
+      "predict": {
+        "question": "重写时最先想不起来的是哪一块？（写下你的猜测，运行后再核对）",
+        "options": ["词表构建", "特殊符号处理", "encode / decode 的对称性"],
+        "answer": 0,
+        "note": "本题无标准答案，用于回忆，不参与 ok 判定"
+      },
+      "run": {"command": "python3 -m unittest mylm.test_tokenizer -v", "expect": "上一轮全部用例通过"},
+      "compare": "git stash list 里你自己上一版的 tokenizer.py",
+      "refs": [{"step_id": "step_5", "action_order": 15, "role": "core"}],
+      "done": {"checks": ["h03 与 h04 的全部用例通过", "没有 import model.py"]}
+    },
+    {"id": "h06", "milestone": "M2", "title": "查表：整数 → 向量", "product": "一句话变成 (T, D) 的嵌入张量",
+     "refs": [{"step_id": "step_8", "action_order": 3, "role": "core"}, {"step_id": "step_8", "action_order": 4, "role": "core"}]},
+    {"id": "h07", "milestone": "M2", "title": "位置：同一个字在不同位置得到不同向量", "product": "位置嵌入叠加后，同字不同位",
+     "refs": [{"step_id": "step_8", "action_order": 5, "role": "core"}, {"step_id": "step_8", "action_order": 7, "role": "core"}]},
+    {"id": "h08", "milestone": "M2", "title": "检查点：句子 → (T, D) 张量", "product": "固定提示词第一次打进成长相册", "checkpoint": true,
+     "refs": [{"step_id": "step_8", "action_order": 11, "role": "core"}]},
+    {"id": "h09", "milestone": "M3", "title": "相似度即权重：没有可训练参数的注意力", "product": "一段输入的注意力权重矩阵",
+     "refs": [{"step_id": "step_9", "action_order": 3, "role": "core"}, {"step_id": "step_9", "action_order": 8, "role": "core"}]},
+    {"id": "h10", "milestone": "M3", "title": "为什么需要 Q/K/V", "product": "SelfAttentionV1 的投影层",
+     "refs": [{"step_id": "step_10", "action_order": 2, "role": "core"}, {"step_id": "step_10", "action_order": 3, "role": "core"}]},
+    {"id": "h11", "milestone": "M3", "title": "缩放：sqrt(d_k) 去掉会发生什么", "product": "缩放后的稳定权重分布",
+     "refs": [{"step_id": "step_10", "action_order": 7, "role": "core"}]},
+    {"id": "h12", "milestone": "M3", "title": "遮住未来：因果掩码", "product": "上三角全为 0 的注意力矩阵",
+     "refs": [{"step_id": "step_11", "action_order": 3, "role": "core"}, {"step_id": "step_11", "action_order": 6, "role": "core"}]},
+    {"id": "h13", "milestone": "M3", "title": "检查点：多头注意力 + 热力图", "product": "自己输入句子的注意力热力图", "checkpoint": true,
+     "refs": [{"step_id": "step_12", "action_order": 3, "role": "core"}, {"step_id": "step_12", "action_order": 7, "role": "core"}]},
+    {"id": "h14", "milestone": "M4", "title": "层归一化：均值 ≈ 0、方差 ≈ 1", "product": "LayerNorm 模块",
+     "refs": [{"step_id": "step_13", "action_order": 2, "role": "core"}, {"step_id": "step_13", "action_order": 3, "role": "core"}]},
+    {"id": "h15", "milestone": "M4", "title": "GELU 与 ReLU 的差别", "product": "GELU 实现与对比曲线",
+     "refs": [{"step_id": "step_13", "action_order": 4, "role": "core"}, {"step_id": "step_13", "action_order": 5, "role": "core"}]},
+    {"id": "h16", "milestone": "M4", "title": "前馈网络：Linear → GELU → Linear", "product": "维度不变的前馈模块",
+     "refs": [{"step_id": "step_13", "action_order": 6, "role": "core"}, {"step_id": "step_13", "action_order": 7, "role": "core"}]},
+    {"id": "h17", "milestone": "M4", "title": "残差连接：为什么梯度能穿过去", "product": "有无残差的梯度范数对比",
+     "refs": [{"step_id": "step_14", "action_order": 4, "role": "core"}, {"step_id": "step_14", "action_order": 5, "role": "core"}]},
+    {"id": "h18", "milestone": "M4", "title": "组装 Transformer Block", "product": "形状进出不变的 block",
+     "refs": [{"step_id": "step_14", "action_order": 7, "role": "core"}, {"step_id": "step_14", "action_order": 9, "role": "core"}]},
+    {"id": "h19", "milestone": "M4", "title": "检查点：完整 GPT 前向", "product": "形状全对、输出乱码", "checkpoint": true,
+     "refs": [{"step_id": "step_15", "action_order": 6, "role": "core"}, {"step_id": "step_15", "action_order": 7, "role": "core"}]},
+    {"id": "h20", "milestone": "M5", "title": "交叉熵：logits 为什么要展平", "product": "交叉熵损失函数",
+     "refs": [{"step_id": "step_16", "action_order": 4, "role": "core"}, {"step_id": "step_16", "action_order": 6, "role": "core"}]},
+    {"id": "h21", "milestone": "M5", "title": "困惑度：loss 换算成「在几个词里挑一个」", "product": "困惑度计算函数",
+     "refs": [{"step_id": "step_16", "action_order": 7, "role": "core"}]},
+    {"id": "h22", "milestone": "M5", "title": "训练循环四步", "product": "loss 开始下降的训练循环",
+     "refs": [{"step_id": "step_17", "action_order": 10, "role": "core"}]},
+    {"id": "h23", "milestone": "M5", "title": "train / eval 与 no_grad", "product": "评估不改参数的证据",
+     "refs": [{"step_id": "step_17", "action_order": 9, "role": "core"}]},
+    {"id": "h24", "milestone": "M5", "title": "保存与恢复", "product": "恢复后预测差异为 0",
+     "refs": [{"step_id": "step_19", "action_order": 1, "role": "core"}, {"step_id": "step_19", "action_order": 2, "role": "core"}]},
+    {"id": "h25", "milestone": "M5", "title": "检查点：loss 曲线 + 生成结果对比", "product": "loss 曲线与固定提示的生成对比", "checkpoint": true,
+     "refs": [{"step_id": "step_17", "action_order": 11, "role": "core"}, {"step_id": "step_17", "action_order": 13, "role": "core"}]},
+    {"id": "h26", "milestone": "M6", "title": "贪心解码：一直取最高分", "product": "能生成文本的解码循环",
+     "refs": [{"step_id": "step_18", "action_order": 3, "role": "core"}]},
+    {"id": "h27", "milestone": "M6", "title": "temperature 与 top-k", "product": "可调参数的采样函数",
+     "refs": [{"step_id": "step_18", "action_order": 5, "role": "core"}, {"step_id": "step_18", "action_order": 7, "role": "core"}]},
+    {"id": "h28", "milestone": "M6", "title": "权重映射：把 OpenAI 的权重名对到自己的层", "product": "assign 与映射函数",
+     "refs": [{"step_id": "step_19", "action_order": 5, "role": "core"}, {"step_id": "step_19", "action_order": 6, "role": "core"}]},
+    {"id": "h29", "milestone": "M6", "title": "加载真实的 GPT-2，第一次通顺输出", "product": "通顺英文",
+     "refs": [{"step_id": "step_19", "action_order": 11, "role": "core"}, {"step_id": "step_19", "action_order": 14, "role": "core"}]},
+    {"id": "h30", "milestone": "M6", "title": "收尾：写 README，讲清每一层为什么在那", "product": "能讲给外行的 README", "checkpoint": true,
+     "refs": [{"step_id": "step_19", "action_order": 15, "role": "core"}, {"step_id": "step_26", "action_order": 1, "role": "lookup"}]}
+  ]
+}
