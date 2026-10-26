@@ -28,7 +28,9 @@ def _cards_in_milestone(state, milestone):
 
 
 def _fenced(lines):
-    return ["```"] + list(lines) + ["```"]
+    # 学习者内容里若自带 ``` 会提前闭合围栏、把后续文本放到围栏外，这里把它改写成等价的一行。
+    safe = [str(line).replace("```", "'''") for line in lines]
+    return ["```"] + safe + ["```"]
 
 
 def _card_block(cards):
