@@ -38,7 +38,8 @@ async def ladder_album():
         for path in sorted(folder.glob("*.txt")):
             try:
                 shots.append({"part": path.stem, "text": path.read_text(encoding="utf-8")})
-            except OSError:
+            except (OSError, ValueError):
+                # 非 UTF-8 的 .txt 会抛 UnicodeDecodeError（ValueError 子类）：跳过这一张，不拖垮整个相册。
                 continue
     return {"prompt": ladder.load_parts()["album_prompt"], "shots": shots}
 
