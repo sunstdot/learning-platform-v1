@@ -15,13 +15,15 @@ if str(HERE.parent) not in sys.path:
 from mylm import tokenizer  # noqa: E402  （必须在 sys.path 调整之后）
 
 PART_ID = re.compile(r"^h(0[1-9]|[12]\d|30)$")  # 合法零件编号 h01–h30
-CHECKS = {}  # 由 milestones 模块注册
+# 三个零件共用同一段样本文本，各自的检查才对得上；要改就一起改。
+SAMPLE_TEXT = "我在学习我在写字"
+EMPTY_VOCAB = "build_vocab 返回空词表"
 
 
 def _check_h01():
-    vocab = tokenizer.build_vocab("我在学习我在写字")
+    vocab = tokenizer.build_vocab(SAMPLE_TEXT)
     if not vocab:
-        return {"ok": False, "checks": {"reason": "build_vocab 返回空词表"}}
+        return {"ok": False, "checks": {"reason": EMPTY_VOCAB}}
     ids = sorted(vocab.values())
     contiguous = ids == list(range(len(ids)))
     size_ok = len(vocab) - len(set("我在学习写字")) == 2
@@ -29,7 +31,38 @@ def _check_h01():
             "checks": {"contiguous": contiguous, "special_added": size_ok, "vocab_size": len(vocab)}}
 
 
-CHECKS["h01"] = _check_h01
+def _check_h02():
+    vocab = tokenizer.build_vocab(SAMPLE_TEXT)
+    if not vocab:
+        return {"ok": False, "checks": {"special_tokens": False, "contiguous": False,
+                                       "vocab_size": 0, "reason": EMPTY_VOCAB}}
+    ids = sorted(vocab.values())
+    contiguous = ids == list(range(len(ids)))
+    real_ids = [vocab[c] for c in set(SAMPLE_TEXT) if c in vocab]
+    special_ids = [vocab.get(tokenizer.UNK), vocab.get(tokenizer.EOT)]
+    # 先确认两个特殊符号都在，再比较编号，避免 None 参与大小比较。
+    special_tokens = (all(i is not None for i in special_ids)
+                      and bool(real_ids)
+                      and all(i > max(real_ids) for i in special_ids))
+    return {"ok": contiguous and special_tokens,
+            "checks": {"special_tokens": special_tokens, "contiguous": contiguous,
+                       "vocab_size": len(vocab)}}
+
+
+def _check_h03():
+    vocab = tokenizer.build_vocab(SAMPLE_TEXT)
+    tok = tokenizer.Tokenizer(vocab)
+    roundtrip_ok = tok.decode(tok.encode(SAMPLE_TEXT)) == SAMPLE_TEXT
+    empty_ok = tok.encode("") == [] and tok.decode([]) == ""
+    checks = {"roundtrip_ok": roundtrip_ok, "empty_ok": empty_ok}
+    if not vocab:
+        checks["reason"] = EMPTY_VOCAB
+    return {"ok": roundtrip_ok and empty_ok, "checks": checks}
+
+
+# 可运行的零件就是这三件；h04 起仍走 --skip。零件顺序的真相在
+# backend/data/ladder/parts.json，这里只负责让页面上的命令跑得通。
+CHECKS = {"h01": _check_h01, "h02": _check_h02, "h03": _check_h03}
 
 
 def run(part_id, choice=None, note="", skip=False, out_dir=None):

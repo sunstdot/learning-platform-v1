@@ -59,3 +59,44 @@ class RunPartTests(unittest.TestCase):
     def test_cli_returns_zero_even_when_checks_fail(self):
         code = run_part.main(["h01"], out_dir=self.out)
         self.assertEqual(code, 0)
+
+    def test_h02_writes_artifact_with_schema(self):
+        run_part.run("h02", choice=1, note="先猜按首次出现", out_dir=self.out)
+        data = self.read("h02")
+        self.assertEqual(set(data), {"part", "at", "ok", "prediction", "checks", "skipped", "note"})
+        self.assertEqual(data["part"], "h02")
+        self.assertEqual(data["prediction"]["choice"], 1)
+        self.assertFalse(data["skipped"])
+
+    def test_h02_fails_closed_on_skeleton(self):
+        run_part.run("h02", out_dir=self.out)
+        data = self.read("h02")
+        self.assertIs(data["ok"], False)
+        self.assertIn("reason", data["checks"])
+        self.assertIs(data["checks"]["special_tokens"], False)
+        self.assertIs(data["checks"]["contiguous"], False)
+
+    def test_h03_writes_artifact_with_schema(self):
+        run_part.run("h03", choice=2, note="空串应该返回空表", out_dir=self.out)
+        data = self.read("h03")
+        self.assertEqual(set(data), {"part", "at", "ok", "prediction", "checks", "skipped", "note"})
+        self.assertEqual(data["part"], "h03")
+        self.assertEqual(data["prediction"]["choice"], 2)
+        self.assertFalse(data["skipped"])
+
+    def test_h03_fails_closed_on_skeleton(self):
+        run_part.run("h03", out_dir=self.out)
+        data = self.read("h03")
+        self.assertIs(data["ok"], False)
+        self.assertIs(data["checks"]["roundtrip_ok"], False)
+        self.assertIn("reason", data["checks"])
+
+    def test_runnable_parts_match_parts_json_contract(self):
+        # parts.json 让学习者运行 h01–h03，CHECKS 必须正好注册这三件。
+        self.assertEqual(set(run_part.CHECKS), {"h01", "h02", "h03"})
+
+    def test_h02_and_h03_reachable_from_cli(self):
+        for part in ("h02", "h03"):
+            with self.subTest(part=part):
+                self.assertEqual(run_part.main([part], out_dir=self.out), 0)
+                self.assertFalse(self.read(part)["ok"])

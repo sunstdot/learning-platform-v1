@@ -34,6 +34,6 @@
 
 ## 学习台
 
-`/ladder` 是每天一小时的入口：6 个里程碑、30 个零件。零件完成与否由 `learning_workbench/mylm/artifacts/hNN.json` 决定，卡片在 `mylm/cards/`。旧页面与 322 个原小节保留为参考资料，不再作为学习主线。
+`/ladder` 是每天一小时的入口：6 个里程碑、30 个零件。零件完成与否由 `learning_workbench/mylm/artifacts/hNN.json` 决定，卡片由学习者手写进 `learning_workbench/mylm/cards/`，页面不保存卡片。旧页面与 322 个原小节保留为参考资料，不再作为学习主线。
 
-第一期实现 M1（h01–h05）。M2–M6 的零件顺序已锁定在 `backend/data/ladder/parts.json`，细目由后续里程碑计划补充。
+在 `learning_workbench` 目录运行 `python3 mylm/run_part.py h01` 即可跑一件的检查，h01–h03 的检查都可直接运行。h04/h05 通过 `python3 -m unittest mylm.test_tokenizer -v` 验收；M2–M6 的零件可在页面上 `--skip` 留痕。零件顺序已锁定在 `backend/data/ladder/parts.json`，细目由后续里程碑计划补充。
