@@ -35,7 +35,7 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
     let alive = true;
     fetchAlbum().then(
       (value) => { if (alive) setAlbum(value); },
-      () => { if (alive) setAlbum({ shots: [] }); },
+      () => { if (alive) setAlbum({ shots: [], failed: true }); },
     );
     return () => { alive = false; };
   }, [initialAlbum]);
@@ -78,6 +78,6 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
       <DoneCheck part={selected} artifact={selected.artifact} />
       <CardEditor part={selected} value={card} onChange={setCard} />
     </article>}
-    {album && <GrowthAlbum prompt={album.prompt || data.album_prompt} shots={album.shots || []} />}
+    {album && <GrowthAlbum prompt={album.prompt || data.album_prompt} shots={album.shots || []} failed={album.failed} />}
   </main>;
 }

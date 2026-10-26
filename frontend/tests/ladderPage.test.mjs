@@ -56,7 +56,7 @@ test('part detail renders nine sections in order', () => {
     initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [part] },
     initialPart: part,
   }));
-  const order = ['今天的产物', '为什么现在做它', '只读这一段', '你写这几行', '先预测', '跑什么', '对答案', '完成判据'];
+  const order = ['今天的产物', '为什么现在做它', '只读这一段', '你写这几行', '先预测', '跑什么', '对答案', '完成判据', '一句话卡片'];
   let last = -1;
   for (const heading of order) {
     const at = html.indexOf(heading);
