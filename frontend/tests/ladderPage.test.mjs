@@ -67,10 +67,23 @@ test('part detail renders nine sections in order', () => {
 
 test('resume card shows last three cards and current part', () => {
   const html = renderToStaticMarkup(createElement(LadderPage, {
-    initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [], currentPart: 'h03' },
-    initialCards: [{ part: 'h01', text: '第一张' }, { part: 'h02', text: '第二张' }, { part: 'h03', text: '第三张' }],
+    initialData: {
+      goal: 'g',
+      album_prompt: 'p',
+      milestones: [],
+      parts: [],
+      current_part: 'h09',
+      cards: [
+        { part: 'h01', text: '第一张' },
+        { part: 'h02', text: '第二张' },
+        { part: 'h03', text: '第三张' },
+        { part: 'h04', text: '第四张' },
+      ],
+    },
   }));
-  assert.match(html, /第一张/);
+  assert.match(html, /停在：h09/);
+  assert.match(html, /第二张/);
   assert.match(html, /第三张/);
-  assert.match(html, /h03/);
+  assert.match(html, /第四张/);
+  assert.doesNotMatch(html, /第一张/);
 });
