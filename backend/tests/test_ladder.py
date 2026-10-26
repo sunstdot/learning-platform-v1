@@ -81,3 +81,63 @@ class LadderValidationTests(unittest.TestCase):
         self.parts["parts"][0]["write_lines"] = 35
         with self.assertRaisesRegex(ValueError, "write_lines"):
             ladder.validate_parts(self.parts, self.refinements)
+
+
+class LadderViewTests(unittest.TestCase):
+    def setUp(self):
+        self.parts = ladder.load_parts()
+        self.state = {f"h{i:02d}": {"status": "todo", "artifact": None, "card": None, "card_meta": {}}
+                      for i in range(1, 31)}
+
+    def test_overview_marks_status(self):
+        self.state["h03"] = {"status": "card_only", "artifact": None, "card": "x", "card_meta": {}}
+        view = ladder.overview(self.state)
+        by_id = {p["id"]: p for p in view["parts"]}
+        self.assertEqual(by_id["h03"]["status"], "card_only")
+        self.assertEqual(by_id["h01"]["status"], "todo")
+        self.assertEqual(len(view["milestones"]), 6)
+        self.assertEqual(view["album_prompt"], "Every effort moves you")
+
+    def test_current_part_is_first_unfinished(self):
+        self.assertEqual(ladder.overview(self.state)["current_part"], "h01")
+        self.state["h01"] = {"status": "done", "artifact": {"ok": True}, "card": "c", "card_meta": {}}
+        self.state["h02"] = {"status": "skipped", "artifact": {"skipped": True}, "card": None, "card_meta": {}}
+        self.assertEqual(ladder.overview(self.state)["current_part"], "h03")
+
+    def test_current_part_none_when_all_done(self):
+        for key in self.state:
+            self.state[key] = {"status": "done", "artifact": {"ok": True}, "card": None, "card_meta": {}}
+        self.assertIsNone(ladder.overview(self.state)["current_part"])
+
+    def test_overview_lists_last_three_cards(self):
+        for i, part in enumerate(["h01", "h02", "h03", "h04"]):
+            self.state[part] = {"status": "card_only", "artifact": None, "card": f"卡{part}", "card_meta": {}}
+        cards = ladder.overview(self.state)["cards"]
+        self.assertEqual([c["part"] for c in cards], ["h02", "h03", "h04"])
+
+    def test_part_detail_carries_artifact(self):
+        self.state["h01"] = {"status": "done", "artifact": {"part": "h01", "ok": True}, "card": None, "card_meta": {}}
+        detail = ladder.part_detail("h01", self.state)
+        self.assertTrue(detail["artifact"]["ok"])
+
+    def test_part_detail_inlines_core_refs(self):
+        detail = ladder.part_detail("h01", self.state)
+        self.assertEqual(detail["id"], "h01")
+        self.assertEqual(detail["status"], "todo")
+        core = [r for r in detail["refs"] if r["role"] == "core"]
+        self.assertGreaterEqual(len(core), 1)
+        for ref in core:
+            self.assertTrue(ref["action"])
+            self.assertTrue(ref["concise"])
+            self.assertIn("illustration", ref)
+
+    def test_lookup_ref_has_no_body(self):
+        detail = ladder.part_detail("h02", self.state)
+        lookups = [r for r in detail["refs"] if r["role"] == "lookup"]
+        self.assertEqual(len(lookups), 1)
+        self.assertNotIn("concise", lookups[0])
+        self.assertIn("url", lookups[0])
+
+    def test_unknown_part_raises(self):
+        with self.assertRaisesRegex(ValueError, "h99"):
+            ladder.part_detail("h99", self.state)

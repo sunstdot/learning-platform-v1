@@ -1,6 +1,8 @@
-"""自顶向下学习台的阶梯定义：载入、校验。"""
+"""自顶向下学习台的阶梯定义：载入、校验、概览与单零件详情。"""
 import json
 from pathlib import Path
+
+from services.learner_state import read_part_state
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 PARTS_FILE = "ladder/parts.json"
@@ -55,3 +57,62 @@ def validate_parts(parts, refinements):
                         "predict", "run", "compare", "done"):
                 if key not in part:
                     raise ValueError(f'{part["id"]} 缺少 {key}')
+
+
+DEFAULT_STATE = {"status": "todo", "artifact": None, "card": None, "card_meta": {}}
+
+
+def _state_for(part_id, state):
+    return (state or {}).get(part_id) or DEFAULT_STATE
+
+
+def overview(state=None):
+    parts = load_parts()
+    state = state if state is not None else read_part_state()
+    ordered = parts["parts"]
+    # skipped 是学习者主动越过的零件，不再算「当前要做的那个」。
+    current = next((p["id"] for p in ordered
+                    if _state_for(p["id"], state)["status"] not in ("done", "skipped")), None)
+    cards = [{"part": p["id"], "text": _state_for(p["id"], state)["card"]}
+             for p in ordered if _state_for(p["id"], state)["card"]]
+    return {
+        "goal": parts["goal"],
+        "album_prompt": parts["album_prompt"],
+        "milestones": parts["milestones"],
+        "current_part": current,
+        "cards": cards[-3:],
+        "parts": [
+            {"id": p["id"], "title": p.get("title"), "milestone": p.get("milestone"),
+             "checkpoint": bool(p.get("checkpoint")),
+             "status": _state_for(p["id"], state)["status"],
+             "has_card": bool(_state_for(p["id"], state)["card"])}
+            for p in ordered
+        ],
+    }
+
+
+def _refinements():
+    return json.loads((Path(DATA_DIR) / "curriculum/llm-course-refinements.json").read_text(encoding="utf-8"))
+
+
+def part_detail(part_id, state=None):
+    parts = load_parts()
+    owned = next((p for p in parts["parts"] if p["id"] == part_id), None)
+    if owned is None:
+        raise ValueError(f"阶梯里没有 {part_id}")
+    refinements = _refinements()
+    resolved = []
+    for ref in owned.get("refs") or []:
+        action = next(a for a in refinements[ref["step_id"]]["actions"] if a["order"] == ref["action_order"])
+        if ref["role"] == "core":
+            resolved.append({**ref, "action": action["action"], "concise": action["concise"],
+                             "expected": action.get("expected"),
+                             "illustration": action.get("illustration"),
+                             "visualization": action.get("visualization"),
+                             "source_refs": action.get("source_refs") or []})
+        else:
+            first = (action.get("source_refs") or [{}])[0]
+            resolved.append({**ref, "action": action["action"],
+                             "url": first.get("url", ""), "title": first.get("title", "")})
+    return {**owned, "refs": resolved, "status": _state_for(part_id, state)["status"],
+            "artifact": _state_for(part_id, state)["artifact"]}
