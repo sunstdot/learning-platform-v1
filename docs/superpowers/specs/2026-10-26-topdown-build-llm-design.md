@@ -2,7 +2,10 @@
 
 **日期：** 2026-10-26  
 **分支：** `happy-v4`  
-**状态：** 待审阅  
+**状态：** 已批准，分阶段实现
+
+**实现范围：** 第一期只落地 **M1（h01–h05）+ 平台骨架**，M2–M6 的零件内容由后续计划逐个里程碑补充（零件清单与顺序已在本文件锁定，补充时不得改动）。第一期结束即可开始真实使用与校准。
+  
 **影响范围：** 新增 `backend/data/ladder/`、`backend/routers/ladder.py`、`backend/services/ladder.py`、`frontend/src/pages/LadderPage.jsx` 及配套组件；新增 `learning_workbench/mylm/` 脚手架。**不修改**现有 26 课页面、`plans.json`、`llm-course-original.json`、`llm-course-refinements.json`。
 
 ---
