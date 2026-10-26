@@ -1,5 +1,6 @@
 """自顶向下学习台的阶梯定义：载入、校验、概览与单零件详情。"""
 import json
+from functools import lru_cache
 from pathlib import Path
 
 from services.learner_state import read_part_state
@@ -92,7 +93,9 @@ def overview(state=None):
     }
 
 
+@lru_cache(maxsize=1)
 def _refinements():
+    # 这份 322 节的正文有几 MB，每个零件详情都要查它；进程内缓存一次即可。
     return json.loads((Path(DATA_DIR) / "curriculum/llm-course-refinements.json").read_text(encoding="utf-8"))
 
 
@@ -104,7 +107,15 @@ def part_detail(part_id, state=None):
     refinements = _refinements()
     resolved = []
     for ref in owned.get("refs") or []:
-        action = next(a for a in refinements[ref["step_id"]]["actions"] if a["order"] == ref["action_order"])
+        # 数据校验在别处做（validate_parts）；走到这里还查不到，说明数据被改坏了。
+        # 这里仍要给出带零件编号的报错，页面回的是 404 而不是 500。
+        actions = (refinements.get(ref.get("step_id")) or {}).get("actions") or []
+        if not actions:
+            raise ValueError(f'{part_id} 引用了不存在的 {ref.get("step_id")}')
+        action = next((a for a in actions if a.get("order") == ref.get("action_order")), None)
+        if action is None:
+            raise ValueError(
+                f'{part_id} 引用的 {ref.get("step_id")} 没有 action_order={ref.get("action_order")}')
         if ref["role"] == "core":
             resolved.append({**ref, "action": action["action"], "concise": action["concise"],
                              "expected": action.get("expected"),

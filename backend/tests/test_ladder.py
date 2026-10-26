@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 from services import ladder
 
@@ -141,6 +142,30 @@ class LadderViewTests(unittest.TestCase):
     def test_unknown_part_raises(self):
         with self.assertRaisesRegex(ValueError, "h99"):
             ladder.part_detail("h99", self.state)
+
+    def test_bad_ref_names_the_part_instead_of_raising_keyerror(self):
+        # 数据被改坏时，接口应当回一句带零件编号的 404，而不是 500。
+        broken = json.loads(json.dumps(self.parts))
+        broken["parts"][0]["refs"][0]["step_id"] = "step_999"
+        with mock.patch.object(ladder, "load_parts", return_value=broken):
+            with self.assertRaises(ValueError) as ctx:
+                ladder.part_detail("h01", self.state)
+        self.assertIn("h01", str(ctx.exception))
+        self.assertIn("step_999", str(ctx.exception))
+
+    def test_bad_action_order_names_the_part(self):
+        broken = json.loads(json.dumps(self.parts))
+        broken["parts"][0]["refs"][0]["action_order"] = 99
+        with mock.patch.object(ladder, "load_parts", return_value=broken):
+            with self.assertRaises(ValueError) as ctx:
+                ladder.part_detail("h01", self.state)
+        self.assertIn("h01", str(ctx.exception))
+        self.assertIn("action_order", str(ctx.exception))
+
+    def test_refinements_are_cached(self):
+        # 几 MB 的正文不重复读盘：同一个进程里只解析一次。
+        first = ladder._refinements()
+        self.assertIs(first, ladder._refinements())
 
     def test_state_for_missing_part_does_not_share_default(self):
         first = ladder._state_for("h99", {})
