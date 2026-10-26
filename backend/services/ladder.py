@@ -63,7 +63,8 @@ DEFAULT_STATE = {"status": "todo", "artifact": None, "card": None, "card_meta": 
 
 
 def _state_for(part_id, state):
-    return (state or {}).get(part_id) or DEFAULT_STATE
+    # 缺省值每次给新副本：调用方改写返回的 dict 不会污染后续零件的缺省值。
+    return (state or {}).get(part_id) or dict(DEFAULT_STATE)
 
 
 def overview(state=None):

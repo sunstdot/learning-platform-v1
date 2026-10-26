@@ -141,3 +141,11 @@ class LadderViewTests(unittest.TestCase):
     def test_unknown_part_raises(self):
         with self.assertRaisesRegex(ValueError, "h99"):
             ladder.part_detail("h99", self.state)
+
+    def test_state_for_missing_part_does_not_share_default(self):
+        first = ladder._state_for("h99", {})
+        first["status"] = "done"
+        second = ladder._state_for("h98", {})
+        self.assertEqual(second["status"], "todo")
+        self.assertIsNot(first, second)
+        self.assertEqual(sorted(second), ["artifact", "card", "card_meta", "status"])
