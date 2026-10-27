@@ -235,3 +235,25 @@ test('a recall-only prediction shows its note, not a verdict', () => {
   assert.match(html, /本题无标准答案/);
   assert.doesNotMatch(html, /正确答案/);
 });
+
+test('opening a part puts its detail above the ladder, not below thirty rows', () => {
+  // 点击零件后详情必须在列表之上：之前它渲染在 30 个零件之后，
+  // 点在顶部的用户看不到任何变化。
+  const part = {
+    id: 'h01', milestone: 'M1', title: '字符表', status: 'todo',
+    product: '产物', gap: '缺口', files: ['mylm/tokenizer.py'], write_lines: 8,
+    scaffold: '骨架', run: { command: 'python3 mylm/run_part.py h01', expect: 'x' },
+    compare: 'original_course.py 5', refs: [], done: { checks: ['a'] },
+  };
+  const other = { id: 'h02', title: '词表', milestone: 'M1', status: 'todo' };
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [part, other] },
+    initialPart: part,
+  }));
+  const detail = html.indexOf('今天的产物');
+  const list = html.indexOf('ladder__parts');
+  assert.ok(detail > -1, '详情应渲染');
+  assert.ok(list > -1, '列表应渲染');
+  assert.ok(detail < list, '详情必须在列表之前');
+  assert.match(html, /aria-pressed="true"/);
+});

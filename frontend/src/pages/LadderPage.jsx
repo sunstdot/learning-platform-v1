@@ -20,6 +20,17 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
   const [album, setAlbum] = useState(initialAlbum || null);
   const [coach, setCoach] = useState(initialCoach || "");
   const partRequest = useRef(0);
+  const detailRef = useRef(null);
+  // 点击零件后，详情在列表上方出现；视口停在原地的用户需要一个明确的落点。
+  const pendingScroll = useRef(false);
+
+  useEffect(() => {
+    if (!selected || !pendingScroll.current) return;
+    pendingScroll.current = false;
+    if (detailRef.current && detailRef.current.scrollIntoView) {
+      detailRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [selected]);
 
   useEffect(() => {
     if (initialData) return;
@@ -59,6 +70,7 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
   function openPart(id) {
     partRequest.current += 1;
     const request = partRequest.current;
+    pendingScroll.current = true;
     setPrediction(null);
     setCard("");
     fetchLadderPart(id).then(
@@ -77,15 +89,7 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
     <ResumeCard parts={parts} currentPart={data.current_part || (selected && selected.id)} cards={cards} coach={coach} />
     <h1>{data.goal}</h1>
     <p className="ladder__album-prompt">{data.album_prompt}</p>
-    <ul className="ladder__parts">
-      {parts.map((part) => <li key={part.id} data-status={part.status}>
-        <button type="button" onClick={() => openPart(part.id)}>
-          <span>{part.id} · {part.title}</span>
-          <span>{STATUS_LABEL[part.status] || part.status}</span>
-        </button>
-      </li>)}
-    </ul>
-    {selected && <article className="ladder-part">
+    {selected && <article className="ladder-part" ref={detailRef}>
       <h2>{selected.id} · {selected.title}</h2>
       <PartBrief part={selected} />
       <ScaffoldEditor part={selected} />
@@ -94,6 +98,14 @@ export default function LadderPage({ initialData, initialPart, initialCards, ini
       <CardEditor part={selected} value={card} onChange={setCard} />
       <DoneCheck part={selected} artifact={selected.artifact} />
     </article>}
+    <ul className="ladder__parts">
+      {parts.map((part) => <li key={part.id} data-status={part.status}>
+        <button type="button" onClick={() => openPart(part.id)} aria-pressed={selected && selected.id === part.id}>
+          <span>{part.id} · {part.title}</span>
+          <span>{STATUS_LABEL[part.status] || part.status}</span>
+        </button>
+      </li>)}
+    </ul>
     {album && <GrowthAlbum prompt={album.prompt || data.album_prompt} shots={album.shots || []} failed={album.failed} />}
   </main>;
 }
