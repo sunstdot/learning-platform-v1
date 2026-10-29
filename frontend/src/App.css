@@ -1414,11 +1414,26 @@ html, body, #root {
    ============================================ */
 .ladder {
   max-width: 1080px;
+  /* #root 是 height:100% + overflow:hidden，页面必须自己承担滚动，
+     否则内容超出视口会被裁掉，滚轮没有任何反应。 */
+  height: 100%;
+  overflow-y: auto;
   margin: 0 auto;
   padding: 28px 24px 64px;
   display: flex;
   flex-direction: column;
   gap: 20px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--td-border) transparent;
+}
+
+.ladder::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ladder::-webkit-scrollbar-thumb {
+  background: var(--td-border);
+  border-radius: 6px;
 }
 
 .ladder h1 {

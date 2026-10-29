@@ -257,3 +257,12 @@ test('opening a part puts its detail above the ladder, not below thirty rows', (
   assert.ok(detail < list, '详情必须在列表之前');
   assert.match(html, /aria-pressed="true"/);
 });
+
+test('the ladder owns its scrolling because #root clips overflow', () => {
+  // #root 是 height:100% + overflow:hidden；页面不自带滚动容器，
+  // 超出一屏的内容会被裁掉，滚轮完全没反应。
+  const css = readFileSync(new URL('../src/App.css', import.meta.url), 'utf8');
+  const shell = css.slice(css.indexOf('.ladder {'), css.indexOf('.ladder__'));
+  assert.match(shell, /height:\s*100%/, '.ladder 需要撑满 #root');
+  assert.match(shell, /overflow-y:\s*auto/, '.ladder 需要自己滚动');
+});
