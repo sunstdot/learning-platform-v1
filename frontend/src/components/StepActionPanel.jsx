@@ -166,6 +166,8 @@ function SelfTestSection({ selfTest }) {
   if (allQuestions.length === 0) return null;
 
   const typeColors = { "概念": "processing", "代码": "purple", "开放": "warning" };
+  // 开放题没有标准答案，只有思考方向（thinking_direction），标签不能写成「答案」。
+  const answerLabels = { "开放": "作答方向" };
 
   return (
     <div className="micro-section">
@@ -182,7 +184,7 @@ function SelfTestSection({ selfTest }) {
             </div>
             {q.answer && (
               <div className="selftest-answer">
-                <strong>答案</strong>
+                <strong>{answerLabels[q.type] || "答案"}</strong>
                 <MarkdownContent content={q.answer} />
               </div>
             )}
