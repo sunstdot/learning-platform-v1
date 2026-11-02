@@ -117,9 +117,35 @@ class RunPartTests(unittest.TestCase):
         suite = unittest.defaultTestLoader.loadTestsFromName(run_part.TOKENIZER_SUITE)
         self.assertGreater(suite.countTestCases(), 0)
 
-    def test_registered_checks_are_h01_to_h05(self):
-        # 页面只承诺 h01–h05 的命令；多注册或少注册这里都会响。
-        self.assertEqual(set(run_part.CHECKS), {"h01", "h02", "h03", "h04", "h05"})
+    def test_m1_artifacts_include_real_learning_evidence(self):
+        full = {"我": 0, "在": 1, "学": 2, "习": 3, "写": 4, "字": 5,
+                "<unk>": 6, "<eot>": 7}
+        with mock.patch.object(run_part.tokenizer, "build_vocab", return_value=full):
+            h01 = run_part._check_h01()
+            h02 = run_part._check_h02()
+        self.assertEqual(h01["checks"]["vocab_entries"], [
+            {"token": "我", "id": 0}, {"token": "在", "id": 1},
+            {"token": "学", "id": 2}, {"token": "习", "id": 3},
+            {"token": "写", "id": 4}, {"token": "字", "id": 5},
+        ])
+        self.assertEqual(h02["checks"]["special_ids"], {"<unk>": 6, "<eot>": 7})
+
+        with mock.patch.object(run_part.tokenizer, "build_vocab", return_value=full), \
+                mock.patch.object(run_part.tokenizer.Tokenizer, "encode", return_value=[0, 1, 2]), \
+                mock.patch.object(run_part.tokenizer.Tokenizer, "decode", return_value="我在学"):
+            h03 = run_part._check_h03()
+        self.assertEqual(h03["checks"]["sample_text"], run_part.SAMPLE_TEXT)
+        self.assertEqual(h03["checks"]["encoded"], [0, 1, 2])
+        self.assertEqual(h03["checks"]["decoded"], "我在学")
+
+    def test_registered_checks_are_m1_and_h22(self):
+        self.assertEqual(set(run_part.CHECKS), {"h01", "h02", "h03", "h04", "h05", "h22"})
+
+    def test_h22_writes_prediction_into_artifact(self):
+        run_part.run("h22", choice=0, note="backward 只算梯度", out_dir=self.out)
+        data = self.read("h22")
+        self.assertEqual(data["prediction"], {"choice": 0, "reason": "backward 只算梯度"})
+        self.assertEqual(data["part"], "h22")
 
     def test_h02_rejects_partial_vocab_that_still_looks_contiguous(self):
         # 只留一半真实字符，编号照样连续、特殊符号照样在后——旧实现会误判 ok。

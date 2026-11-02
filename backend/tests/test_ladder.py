@@ -32,6 +32,15 @@ class LadderDataTests(unittest.TestCase):
                 self.assertIn(key, part, f'{part["id"]} 缺少 {key}')
             self.assertLessEqual(part["write_lines"], 20)
 
+    def test_h22_part_is_complete(self):
+        part = next(p for p in self.parts["parts"] if p["id"] == "h22")
+        for key in ("product", "gap", "files", "write_lines", "scaffold",
+                    "predict", "run", "compare", "refs", "done"):
+            self.assertIn(key, part, f'h22 缺少 {key}')
+        detail = ladder.part_detail("h22", {})
+        self.assertEqual(detail["run"]["command"], "python3 mylm/run_part.py h22")
+        self.assertTrue(detail["done"]["checks"])
+
     def test_every_part_has_a_core_ref(self):
         for part in self.parts["parts"]:
             roles = [ref["role"] for ref in part["refs"]]

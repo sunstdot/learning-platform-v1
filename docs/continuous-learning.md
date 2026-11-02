@@ -34,6 +34,8 @@
 
 ## 学习台
 
-`/ladder` 是每天一小时的入口：6 个里程碑、30 个零件。零件完成与否由 `learning_workbench/mylm/artifacts/hNN.json` 决定，卡片由学习者手写进 `learning_workbench/mylm/cards/`，页面不保存卡片。旧页面与 322 个原小节保留为参考资料，不再作为学习主线。
+`/ladder` 是每天一小时的入口：6 个里程碑、30 个零件。零件完成与否由 `learning_workbench/mylm/artifacts/hNN.json` 决定，卡片可在零件页保存到 `learning_workbench/mylm/cards/`。旧页面与 322 个原小节保留为参考资料，不再作为学习主线。
 
-在 `learning_workbench` 目录运行 `python3 mylm/run_part.py h01` 即可跑一件的检查，h01–h03 的检查都可直接运行。h04/h05 通过 `python3 -m unittest mylm.test_tokenizer -v` 验收。M2–M6 的零件还没有 `run` 命令，要跳过时在终端执行 `python3 mylm/run_part.py h06 --skip --note "原因"`，之后 `/ladder` 上显示为已跳过。零件顺序已锁定在 `backend/data/ladder/parts.json`，细目由后续里程碑计划补充。
+h01–h05 与 h22 是目前的完整样板：预测会进入页面给出的本地运行命令，运行后展示本次真实词表、编码结果、测试计数或训练曲线。卡片保存后可让 AI 出回忆题；报错诊断与检查点复述复用同一个教练入口。h22 使用 `mylm/train.py` 中学习者自己的下一 token 小模型，未填写训练循环时如实判为未通过。
+
+在 `learning_workbench` 目录运行 `python3 mylm/run_part.py h01` 即可跑一件的检查，h01–h05 与 h22 都会写入对应产物。其余零件还没有 `run` 命令，要跳过时在终端执行 `python3 mylm/run_part.py h06 --skip --note "原因"`，之后 `/ladder` 上显示为已跳过。零件顺序已锁定在 `backend/data/ladder/parts.json`，其余细目由后续里程碑计划补充。

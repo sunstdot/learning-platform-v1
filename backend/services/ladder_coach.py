@@ -52,7 +52,7 @@ def build_messages(action, part_id, payload=None, state=None):
                    if entry.get("status") == "skipped"]
         lines = [f"当前零件：{part_id} {detail['title']}",
                  f"这一件的产物：{detail.get('product', '')}"]
-        # M2–M6 的零件没有行数预算，这一行直接不出现，不写「约 0 行」。
+        # 未完成的零件没有行数预算，这一行直接不出现，不写「约 0 行」。
         if detail.get("write_lines"):
             lines.append(f"这一件要写的行数：约 {detail['write_lines']} 行")
         lines.append("最近的卡片（从新到旧）：")

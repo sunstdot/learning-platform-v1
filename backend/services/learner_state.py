@@ -1,4 +1,5 @@
-"""读取学习者仓库里的产物与卡片，得到每个零件的四态。"""
+"""读写学习者仓库里的产物与卡片，得到每个零件的四态。"""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,31 @@ def _parse_card(path):
                     meta[key.strip()] = value.strip()
             body = parts[2].strip()
     return meta, body
+
+
+def write_card(part_id, text, milestone, mylm_dir=None):
+    if part_id not in PART_IDS:
+        raise ValueError(f"没有 {part_id} 这一件")
+    body = (text or "").strip()
+    if not body:
+        raise ValueError("卡片不能为空")
+    if len(body) > 4000:
+        raise ValueError("卡片不能超过 4000 字")
+    folder = Path(mylm_dir) if mylm_dir else resolve_mylm_dir()
+    cards = folder / "cards"
+    cards.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "part": part_id,
+        "milestone": milestone,
+        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "skipped": "false",
+    }
+    frontmatter = "\n".join(f"{key}: {value}" for key, value in meta.items())
+    path = cards / f"{part_id}.md"
+    temporary = cards / f".{part_id}.md.tmp"
+    temporary.write_text(f"---\n{frontmatter}\n---\n{body}\n", encoding="utf-8")
+    temporary.replace(path)
+    return {"card": body, "card_meta": meta}
 
 
 def read_part_state(mylm_dir=None):

@@ -8,10 +8,18 @@ import { renderToStaticMarkup } from 'react-dom/server';
 let server;
 let LadderPage;
 let PredictCheck;
+let RunGuide;
+let CardEditor;
+let CoachPanel;
+let PartEvidence;
 before(async () => {
   server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
   LadderPage = (await server.ssrLoadModule('/src/pages/LadderPage.jsx')).default;
   PredictCheck = (await server.ssrLoadModule('/src/components/ladder/PredictCheck.jsx')).default;
+  RunGuide = (await server.ssrLoadModule('/src/components/ladder/RunGuide.jsx')).default;
+  CardEditor = (await server.ssrLoadModule('/src/components/ladder/CardEditor.jsx')).default;
+  CoachPanel = (await server.ssrLoadModule('/src/components/ladder/CoachPanel.jsx')).default;
+  PartEvidence = (await server.ssrLoadModule('/src/components/ladder/PartEvidence.jsx')).default;
 });
 after(async () => { await server?.close(); });
 
@@ -60,6 +68,7 @@ test('done check renders skipped artifacts, the note, and machine checks', () =>
   const skipped = renderToStaticMarkup(createElement(LadderPage, {
     initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [part] },
     initialPart: { ...part, artifact: { part: 'h04', ok: false, skipped: true, note: '这几个用例我手算过', checks: { skipped: true } } },
+    partId: 'h04',
   }));
   assert.match(skipped, /已跳过（留了原因）/);
   assert.match(skipped, /这几个用例我手算过/);
@@ -68,6 +77,7 @@ test('done check renders skipped artifacts, the note, and machine checks', () =>
   const passed = renderToStaticMarkup(createElement(LadderPage, {
     initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [part] },
     initialPart: { ...part, artifact: { part: 'h04', ok: true, skipped: false, note: '', checks: { tests_run: 9, failures: 0, shape: [2, 6, 768] } } },
+    partId: 'h04',
   }));
   assert.match(passed, /已通过/);
   assert.match(passed, /tests_run/);
@@ -89,6 +99,7 @@ test('part detail renders nine sections in order', () => {
   const html = renderToStaticMarkup(createElement(LadderPage, {
     initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [part] },
     initialPart: part,
+    partId: 'h11',
   }));
   const order = ['今天的产物', '为什么现在做它', '只读这一段', '你写这几行', '先预测', '跑什么', '对答案', '一句话卡片', '完成判据'];
   let last = -1;
@@ -150,6 +161,7 @@ test('card editor uses the three-line template', () => {
   const html = renderToStaticMarkup(createElement(LadderPage, {
     initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [] },
     initialPart: { id: 'h01', milestone: 'M1', title: 't', refs: [], done: { checks: [] } },
+    partId: 'h01',
   }));
   assert.match(html, /我以为/);
   assert.match(html, /实际/);
@@ -234,4 +246,158 @@ test('a recall-only prediction shows its note, not a verdict', () => {
   }));
   assert.match(html, /本题无标准答案/);
   assert.doesNotMatch(html, /正确答案/);
+});
+
+const DETAIL_PART = {
+  id: 'h01', milestone: 'M1', title: '字符表', status: 'todo',
+  product: '产物', gap: '缺口', files: ['mylm/tokenizer.py'], write_lines: 8,
+  scaffold: '骨架', run: { command: 'python3 mylm/run_part.py h01', expect: 'x' },
+  compare: 'original_course.py 5', refs: [], done: { checks: ['a'] },
+};
+
+test('a part route shows only that part, not the catalog', () => {
+  // /ladder/h01 是独立路由：只渲染这一件的正文和返回链接，不展示 30 行目录。
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [{ id: 'h02', title: '词表' }] },
+    initialPart: DETAIL_PART,
+    partId: 'h01',
+  }));
+  assert.match(html, /今天的产物/);
+  assert.match(html, /返回阶梯/);
+  assert.doesNotMatch(html, /ladder__parts/, '零件页不应渲染目录');
+  assert.doesNotMatch(html, /h02 · 词表/);
+});
+
+test('the catalog links each part to its own route', () => {
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: {
+      goal: 'g', album_prompt: 'p', milestones: [],
+      parts: [{ id: 'h01', title: '字符表', status: 'todo' }, { id: 'h07', title: '位置', status: 'done' }],
+    },
+  }));
+  assert.match(html, /href="\/ladder\/h01"/);
+  assert.match(html, /href="\/ladder\/h07"/);
+});
+
+test('scrolling is left to the browser, not to an inner scroll container', () => {
+  // 学习台是普通长页面：内部不出滚动条，进入该路由时放开 #root 的 overflow:hidden。
+  const css = readFileSync(new URL('../src/App.css', import.meta.url), 'utf8');
+  const shell = css.slice(css.indexOf('.ladder {'), css.indexOf('.ladder-part'));
+  assert.doesNotMatch(shell, /overflow-y:\s*auto/, '.ladder 不应自己滚动');
+  assert.doesNotMatch(shell, /height:\s*100[vds][hv]/, '.ladder 不应被钉成视口高度');
+  assert.match(css, /body\.ladder-route[\s\S]*?overflow:\s*visible/, '需要临时放开 #root 的 overflow');
+});
+
+test('the html element is released too, or the viewport stays clipped', () => {
+  // 根元素 html 的 overflow 会传播到视口：只放开 body 和 #root 时文档依旧被裁掉，
+  // 滚轮和滚动条都带不动页面。html 必须和 body 一起放开，路由里也要一起加标记。
+  const css = readFileSync(new URL('../src/App.css', import.meta.url), 'utf8');
+  assert.match(css, /html\.ladder-route[\s\S]*?overflow:\s*visible/, 'html 也要临时放开 overflow');
+
+  const page = readFileSync(new URL('../src/pages/LadderPage.jsx', import.meta.url), 'utf8');
+  assert.match(page, /document\.documentElement\.classList\.add\("ladder-route"\)/, '进入路由时给 html 加标记');
+  assert.match(page, /document\.documentElement\.classList\.remove\("ladder-route"\)/, '离开路由时移除 html 标记');
+});
+
+test('h22 renders only real training evidence from its artifact', () => {
+  const part = {
+    id: 'h22', milestone: 'M5', title: '训练循环四步', status: 'done',
+    refs: [{
+      role: 'core', action: '实现主训练循环', concise: '只保留本课精讲', source_refs: [],
+      illustration: { title: '不应重复的旧机制图', nodes: [], edges: [] },
+      visualization: { type: 'training', title: '不应重复的旧交互' },
+    }],
+    product: '真实训练循环', gap: '参数还没有更新', files: ['mylm/train.py'],
+    predict: { question: 'backward 改什么？', options: ['梯度', '参数'], answer: 0 },
+    run: { command: 'python3 mylm/run_part.py h22', expect: '参数变化' },
+    done: { checks: ['parameter_updated'] },
+    artifact: {
+      part: 'h22', ok: true, skipped: false,
+      checks: {
+        input_ids: [0, 1, 2], target_ids: [1, 2, 3],
+        parameter_max_change: 0.125, gradient_norm: 2.5,
+        history: [{ step: 1, loss: 2.2 }, { step: 2, loss: 1.1 }],
+      },
+    },
+  };
+  const html = renderToStaticMarkup(createElement(LadderPage, {
+    initialData: { goal: 'g', album_prompt: 'p', milestones: [], parts: [part] },
+    initialPart: part,
+    partId: 'h22',
+  }));
+  assert.match(html, /真实 loss 曲线/);
+  assert.match(html, /输入 token/);
+  assert.match(html, /目标 token/);
+  assert.match(html, /0\.125/);
+  assert.match(html, /2\.5/);
+  assert.match(html, /zero_grad/);
+  assert.match(html, /只保留本课精讲/);
+  assert.doesNotMatch(html, /不应重复的旧机制图/);
+  assert.doesNotMatch(html, /不应重复的旧交互/);
+  assert.match(html, /刷新运行结果/);
+  assert.doesNotMatch(html, /<dt>history<\/dt>/);
+  assert.doesNotMatch(html, /<dt>input_ids<\/dt>/);
+});
+
+test('run guide adds prediction to the command only when choice and reason exist', () => {
+  const part = { run: { command: 'python3 mylm/run_part.py h22', expect: '参数改变' } };
+  const html = renderToStaticMarkup(createElement(RunGuide, {
+    part,
+    prediction: { choice: 0, reason: 'backward 只算梯度' },
+  }));
+  assert.match(html, /--choice 0/);
+  assert.match(html, /--note/);
+  assert.match(html, /backward 只算梯度/);
+
+  const empty = renderToStaticMarkup(createElement(RunGuide, { part, prediction: null }));
+  assert.doesNotMatch(empty, /--choice/);
+  assert.doesNotMatch(empty, /--note/);
+});
+
+test('card editor offers real saving instead of copy-only instructions', () => {
+  const html = renderToStaticMarkup(createElement(CardEditor, {
+    part: { id: 'h22' }, value: '我以为 A\n实际 B\n所以 C', onChange: () => {}, onSave: async () => {},
+  }));
+  assert.match(html, /保存卡片/);
+  assert.doesNotMatch(html, /请复制到/);
+});
+
+test('coach actions follow saved card and checkpoint availability', () => {
+  const ordinary = renderToStaticMarkup(createElement(CoachPanel, {
+    part: { id: 'h22', checkpoint: false }, hasCard: false,
+  }));
+  assert.match(ordinary, /诊断这次报错/);
+  assert.match(ordinary, /<button[^>]*disabled[^>]*>用我的卡片出回忆题<\/button>/);
+  assert.doesNotMatch(ordinary, /帮我检查里程碑复述/);
+
+  const checkpoint = renderToStaticMarkup(createElement(CoachPanel, {
+    part: { id: 'h05', checkpoint: true }, hasCard: true,
+  }));
+  assert.match(checkpoint, /<button[^>]*>用我的卡片出回忆题<\/button>/);
+  assert.match(checkpoint, /帮我检查里程碑复述/);
+});
+
+test('m1 evidence renders actual vocabulary, special ids, roundtrip, and test counts', () => {
+  const render = (id, checks) => renderToStaticMarkup(createElement(PartEvidence, {
+    part: { id }, artifact: { part: id, ok: true, skipped: false, checks },
+  }));
+  const h01 = render('h01', { vocab_entries: [{ token: '我', id: 0 }, { token: '学', id: 2 }] });
+  assert.match(h01, /字符与编号/);
+  assert.match(h01, /我/);
+  assert.match(h01, /2/);
+
+  const h02 = render('h02', { special_ids: { '<unk>': 6, '<eot>': 7 } });
+  assert.match(h02, /&lt;unk&gt;/);
+  assert.match(h02, /6/);
+
+  const h03 = render('h03', { sample_text: '我在学', encoded: [0, 1, 2], decoded: '我在学' });
+  assert.match(h03, /编码后/);
+  assert.match(h03, /0 → 1 → 2/);
+  assert.match(h03, /解码后/);
+
+  for (const id of ['h04', 'h05']) {
+    const html = render(id, { tests_run: 9, failures: 0, errors: 0 });
+    assert.match(html, /真实测试结果/);
+    assert.match(html, /9/);
+  }
 });

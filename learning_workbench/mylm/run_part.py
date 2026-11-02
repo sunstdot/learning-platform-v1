@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE.parent) not in sys.path:
     sys.path.insert(0, str(HERE.parent))
 
-from mylm import tokenizer  # noqa: E402  （必须在 sys.path 调整之后）
+from mylm import tokenizer, train  # noqa: E402  （必须在 sys.path 调整之后）
 
 PART_ID = re.compile(r"^h(0[1-9]|[12]\d|30)$")  # 合法零件编号 h01–h30
 # 三个零件共用同一段样本文本，各自的检查才对得上；要改就一起改。
@@ -29,8 +29,11 @@ def _check_h01():
     ids = sorted(vocab.values())
     contiguous = ids == list(range(len(ids)))
     size_ok = len(vocab) - len(set(SAMPLE_TEXT)) == 2
+    vocab_entries = [{"token": token, "id": index} for token, index in sorted(
+        vocab.items(), key=lambda item: item[1]) if token not in (tokenizer.UNK, tokenizer.EOT)]
     return {"ok": contiguous and size_ok,
-            "checks": {"contiguous": contiguous, "special_added": size_ok, "vocab_size": len(vocab)}}
+            "checks": {"contiguous": contiguous, "special_added": size_ok,
+                       "vocab_size": len(vocab), "vocab_entries": vocab_entries}}
 
 
 def _check_h02():
@@ -53,15 +56,20 @@ def _check_h02():
     covers_sample = set(SAMPLE_TEXT) <= set(vocab)
     return {"ok": contiguous and special_tokens and covers_sample,
             "checks": {"special_tokens": special_tokens, "contiguous": contiguous,
-                       "covers_sample": covers_sample, "vocab_size": len(vocab)}}
+                       "covers_sample": covers_sample, "vocab_size": len(vocab),
+                       "special_ids": {tokenizer.UNK: vocab.get(tokenizer.UNK),
+                                       tokenizer.EOT: vocab.get(tokenizer.EOT)}}}
 
 
 def _check_h03():
     vocab = tokenizer.build_vocab(SAMPLE_TEXT)
     tok = tokenizer.Tokenizer(vocab)
-    roundtrip_ok = tok.decode(tok.encode(SAMPLE_TEXT)) == SAMPLE_TEXT
+    encoded = tok.encode(SAMPLE_TEXT)
+    decoded = tok.decode(encoded)
+    roundtrip_ok = decoded == SAMPLE_TEXT
     empty_ok = tok.encode("") == [] and tok.decode([]) == ""
-    checks = {"roundtrip_ok": roundtrip_ok, "empty_ok": empty_ok}
+    checks = {"roundtrip_ok": roundtrip_ok, "empty_ok": empty_ok,
+              "sample_text": SAMPLE_TEXT, "encoded": encoded, "decoded": decoded}
     if not vocab:
         checks["reason"] = EMPTY_VOCAB
     return {"ok": roundtrip_ok and empty_ok, "checks": checks}
@@ -103,10 +111,9 @@ def _check_h05():
     return {"ok": ok, "checks": checks}
 
 
-# 可运行的零件就是这五件；h06 起仍走 --skip。零件顺序的真相在
-# backend/data/ladder/parts.json，这里只负责让页面上的命令跑得通。
+# 已完成的零件在这里注册；其余零件仍可显式 --skip。
 CHECKS = {"h01": _check_h01, "h02": _check_h02, "h03": _check_h03,
-          "h04": _check_h04, "h05": _check_h05}
+          "h04": _check_h04, "h05": _check_h05, "h22": train.run_training_demo}
 
 
 def run(part_id, choice=None, note="", skip=False, out_dir=None):

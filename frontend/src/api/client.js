@@ -193,6 +193,20 @@ export async function fetchLadderPart(partId) {
   return response.json();
 }
 
+export async function saveLadderCard(partId, text) {
+  if (OFFLINE) return offlineUnavailable('卡片保存');
+  const response = await fetch(`${API_BASE}/api/ladder/parts/${encodeURIComponent(partId)}/card`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`卡片保存失败（${response.status}）：${message}`);
+  }
+  return response.json();
+}
+
 export async function fetchAlbum() {
   // 相册不是错误态：离线包里没有快照，就如实说「还没有」。
   if (OFFLINE) return { prompt: 'Every effort moves you', shots: [] };

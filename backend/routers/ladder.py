@@ -17,6 +17,10 @@ class CoachRequest(BaseModel):
     code: str | None = None
 
 
+class CardRequest(BaseModel):
+    text: str
+
+
 @router.get("")
 async def ladder_overview():
     return ladder.overview(learner_state.read_part_state())
@@ -28,6 +32,18 @@ async def ladder_part(part_id: str):
         return ladder.part_detail(part_id, learner_state.read_part_state())
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.put("/parts/{part_id}/card")
+async def save_card(part_id: str, req: CardRequest):
+    try:
+        detail = ladder.part_detail(part_id, learner_state.read_part_state())
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    try:
+        return learner_state.write_card(part_id, req.text, detail["milestone"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/album")

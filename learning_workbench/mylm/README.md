@@ -36,13 +36,25 @@ python3 -m unittest mylm.test_tokenizer -v
 
 ## 写卡片
 
-在 `cards/h01.md` 写三行：
+在零件页按三行模板写卡片，再点「保存卡片」：
 
 ```
 我以为……
 实际……
 所以……
 ```
+
+卡片保存在 `cards/hNN.md`，重新打开零件会恢复。保存后可以让 AI 根据卡片出回忆题；贴上报错和当前代码时，诊断只给最小修改与验证方式。
+
+## h22 完整样板
+
+`train.py` 提供一个固定的 token 输入/目标批次和学习者自己的 `TinyNextTokenModel`。只需在 `train_batch` 补全 `zero_grad`、前向与交叉熵、`backward`、`step`，并返回 loss：
+
+```bash
+python3 mylm/run_part.py h22 --choice 0 --note "backward 只计算梯度"
+```
+
+未填写时会生成 `ok: false` 的真实产物。补全后运行 40 次更新，页面展示本次输入与目标、参数最大变化、梯度范数和真实 loss 曲线；固定演示要求最终 loss 低于初始 loss，但不会虚构其他数据上的收敛结果。
 
 ## 对答案
 

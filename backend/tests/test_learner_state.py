@@ -64,6 +64,28 @@ class LearnerStateTests(unittest.TestCase):
         write_card(self.root, "h02")
         self.assertEqual(self.state()["h02"]["card_meta"]["milestone"], "M1")
 
+    def test_write_card_persists_body_and_metadata(self):
+        saved = learner_state.write_card(
+            "h22", "我以为 backward 会改参数。\n实际只写梯度。\n所以还要 step。", "M5", self.root)
+        state = self.state()["h22"]
+        self.assertEqual(state["status"], "card_only")
+        self.assertEqual(state["card"], saved["card"])
+        self.assertIn("所以还要 step", state["card"])
+        self.assertEqual(state["card_meta"]["part"], "h22")
+        self.assertEqual(state["card_meta"]["milestone"], "M5")
+        self.assertEqual(state["card_meta"]["skipped"], "false")
+        self.assertIn("at", state["card_meta"])
+
+    def test_write_card_rejects_blank_or_oversized_text(self):
+        for text in ("  \n", "x" * 4001):
+            with self.subTest(length=len(text)):
+                with self.assertRaises(ValueError):
+                    learner_state.write_card("h22", text, "M5", self.root)
+
+    def test_write_card_rejects_unknown_part(self):
+        with self.assertRaises(ValueError):
+            learner_state.write_card("../h22", "内容", "M5", self.root)
+
     def test_all_thirty_parts_present(self):
         self.assertEqual(len(self.state()), 30)
 

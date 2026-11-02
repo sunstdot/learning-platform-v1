@@ -15,6 +15,7 @@ function App() {
             <Route path="/" element={<LearningPage />} />
             <Route path="/knowledge-map/:bookId" element={<KnowledgeMapPage />} />
             <Route path="/ladder" element={<LadderPage />} />
+            <Route path="/ladder/:partId" element={<LadderPage />} />
           </Routes>
         </BrowserRouter>
       </AntApp>

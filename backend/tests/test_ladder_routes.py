@@ -60,6 +60,19 @@ class LadderRouteTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["shots"], [{"part": "h02", "text": "ok"}])
 
+    def test_card_route_saves_and_restores_card(self):
+        text = "我以为 backward 会改参数。\n实际只写梯度。\n所以还要 step。"
+        response = self.client.put("/api/ladder/parts/h22/card", json={"text": text})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["card"], text)
+        detail = self.client.get("/api/ladder/parts/h22").json()
+        self.assertEqual(detail["card"], text)
+        self.assertTrue((self.mylm / "cards" / "h22.md").is_file())
+
+    def test_card_route_rejects_blank_text_and_unknown_part(self):
+        self.assertEqual(self.client.put("/api/ladder/parts/h22/card", json={"text": " "}).status_code, 400)
+        self.assertEqual(self.client.put("/api/ladder/parts/h99/card", json={"text": "x"}).status_code, 404)
+
     def test_coach_rejects_unknown_action(self):
         resp = self.client.post("/api/ladder/coach", json={"action": "nope", "part_id": "h01"})
         self.assertEqual(resp.status_code, 400)

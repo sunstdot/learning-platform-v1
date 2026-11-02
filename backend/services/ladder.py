@@ -8,6 +8,7 @@ from services.learner_state import read_part_state
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 PARTS_FILE = "ladder/parts.json"
 MILESTONES = ["M1", "M2", "M3", "M4", "M5", "M6"]
+COMPLETE_PART_IDS = {"h01", "h02", "h03", "h04", "h05", "h22"}
 MAX_WRITE_LINES = 20
 
 
@@ -53,7 +54,7 @@ def validate_parts(parts, refinements):
                 raise ValueError(f'{part["id"]} 引用了不存在的 {step_id}')
             if not any(a.get("order") == order for a in actions):
                 raise ValueError(f'{part["id"]} 引用的 {step_id} 没有 action_order={order}')
-        if milestone == "M1":
+        if part["id"] in COMPLETE_PART_IDS:
             for key in ("product", "gap", "files", "write_lines", "scaffold",
                         "predict", "run", "compare", "done"):
                 if key not in part:
@@ -127,4 +128,5 @@ def part_detail(part_id, state=None):
             resolved.append({**ref, "action": action["action"],
                              "url": first.get("url", ""), "title": first.get("title", "")})
     return {**owned, "refs": resolved, "status": _state_for(part_id, state)["status"],
-            "artifact": _state_for(part_id, state)["artifact"]}
+            "artifact": _state_for(part_id, state)["artifact"],
+            "card": _state_for(part_id, state)["card"]}

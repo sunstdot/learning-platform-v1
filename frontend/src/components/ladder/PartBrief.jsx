@@ -19,8 +19,8 @@ export default function PartBrief({ part }) {
     {core.map((ref, index) => <article key={refKey(ref, index)} className="ladder-part__ref">
       <h4>{ref.action}</h4>
       <MarkdownContent content={ref.concise} />
-      {ref.illustration && <SectionDiagram diagram={ref.illustration} />}
-      {ref.visualization && <LearningVisual visualization={ref.visualization} />}
+      {part?.id !== "h22" && ref.illustration && <SectionDiagram diagram={ref.illustration} />}
+      {part?.id !== "h22" && ref.visualization && <LearningVisual visualization={ref.visualization} />}
       {ref.expected && <p className="ladder-part__expected">观察：{ref.expected}</p>}
       {(ref.source_refs || []).map((source, sourceIndex) => <a
         key={source.chunk_id || `${sourceIndex}-${source.url}`}

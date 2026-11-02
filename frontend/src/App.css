@@ -1412,6 +1412,19 @@ html, body, #root {
 /* ============================================
    Learning Ladder (/ladder)
    ============================================ */
+/* 学习台是普通长页面：滚动交给浏览器，不用内部滚动条。
+   全局样式给 html/body/#root 设了 height:100% + overflow:hidden（三栏布局需要），
+   进入 /ladder 时由 LadderPage 给 html 和 body 同时加 .ladder-route 临时放开。
+   html 这一条是必需的：根元素的 overflow 会传播给视口，只放开 body 和 #root
+   的话文档依旧被裁掉，滚轮和滚动条都带不动页面。 */
+html.ladder-route,
+body.ladder-route,
+body.ladder-route #root {
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+}
+
 .ladder {
   max-width: 1080px;
   margin: 0 auto;
@@ -1480,7 +1493,7 @@ html, body, #root {
   gap: 8px;
 }
 
-.ladder__parts button {
+.ladder__parts a {
   width: 100%;
   display: flex;
   justify-content: space-between;
@@ -1499,13 +1512,13 @@ html, body, #root {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.ladder__parts button:hover {
+.ladder__parts a:hover {
   border-color: var(--td-primary-border);
   box-shadow: var(--td-shadow-sm);
 }
 
 /* 四种状态：颜色 + 左侧小标记，不靠颜色单独区分。 */
-.ladder__parts li[data-status] button::before {
+.ladder__parts li[data-status] a::before {
   content: '';
   position: absolute;
   left: 10px;
@@ -1517,17 +1530,32 @@ html, body, #root {
   background: var(--td-border);
 }
 
-.ladder__parts li[data-status="done"] button { border-color: var(--td-success-border); background: var(--td-success-light); }
-.ladder__parts li[data-status="done"] button::before { content: '✓'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-success); font-size: 11px; font-weight: 700; }
+.ladder__parts li[data-status="done"] a { border-color: var(--td-success-border); background: var(--td-success-light); }
+.ladder__parts li[data-status="done"] a::before { content: '✓'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-success); font-size: 11px; font-weight: 700; }
 
-.ladder__parts li[data-status="card_only"] button { border-color: var(--td-accent-border); background: var(--td-accent-light); }
-.ladder__parts li[data-status="card_only"] button::before { content: '✎'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-warn); font-size: 11px; }
+.ladder__parts li[data-status="card_only"] a { border-color: var(--td-accent-border); background: var(--td-accent-light); }
+.ladder__parts li[data-status="card_only"] a::before { content: '✎'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-warn); font-size: 11px; }
 
-.ladder__parts li[data-status="skipped"] button { background: var(--td-surface-alt); color: var(--td-text-muted); }
-.ladder__parts li[data-status="skipped"] button::before { content: '—'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-text-muted); font-size: 11px; }
+.ladder__parts li[data-status="skipped"] a { background: var(--td-surface-alt); color: var(--td-text-muted); }
+.ladder__parts li[data-status="skipped"] a::before { content: '—'; width: auto; height: auto; margin-top: -8px; border-radius: 0; background: none; color: var(--td-text-muted); font-size: 11px; }
 
-.ladder__parts li[data-status="todo"] button { background: var(--td-surface); }
-.ladder__parts li[data-status="todo"] button::before { content: ''; border: 1px solid var(--td-border); background: var(--td-surface); box-sizing: border-box; }
+.ladder__parts li[data-status="todo"] a { background: var(--td-surface); }
+.ladder__parts li[data-status="todo"] a::before { content: ''; border: 1px solid var(--td-border); background: var(--td-surface); box-sizing: border-box; }
+
+/* 零件页：返回链接 + 单篇正文，不渲染目录。 */
+.ladder--part {
+  max-width: 900px;
+}
+
+.ladder__back a {
+  color: var(--td-text-muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.ladder__back a:hover {
+  color: var(--td-primary);
+}
 
 /* --- 今天这一小时 --- */
 .ladder-part {
@@ -1536,8 +1564,12 @@ html, body, #root {
   border-radius: var(--td-radius-lg);
   padding: 20px 24px 24px;
   box-shadow: var(--td-shadow);
+  margin-bottom: 20px;
+  /* 点击零件后滚到详情顶部，留一点呼吸空间 */
+  scroll-margin-top: 16px;
 }
 
+.ladder-part__title,
 .ladder-part > h2 {
   margin: 0 0 12px;
   font-family: var(--font-heading);
@@ -1637,6 +1669,107 @@ html, body, #root {
 
 .ladder-part__checks dt { color: var(--td-text-muted); }
 .ladder-part__checks dd { margin: 0; }
+
+.vocab-evidence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vocab-evidence span {
+  min-width: 64px;
+  padding: 8px 10px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--td-border);
+  border-radius: var(--td-radius-sm);
+  background: var(--td-surface-alt);
+}
+
+.roundtrip-evidence {
+  display: grid;
+  gap: 8px;
+}
+
+.roundtrip-evidence div {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+}
+
+.roundtrip-evidence code { overflow-wrap: anywhere; }
+
+.training-evidence__stages {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.training-evidence__stages li {
+  padding: 10px;
+  border: 1px solid var(--td-primary-border);
+  border-radius: var(--td-radius-sm);
+  background: var(--td-primary-bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.training-evidence__stages small {
+  display: block;
+  margin-top: 5px;
+  color: var(--td-text-muted);
+  font-family: inherit;
+}
+
+.training-evidence__batch {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.training-evidence__batch div {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.training-evidence__batch code {
+  overflow-wrap: anywhere;
+  color: var(--td-text-secondary);
+}
+
+.training-evidence__numbers {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.training-evidence__numbers div {
+  padding: 8px 10px;
+  background: var(--td-surface-alt);
+  border-radius: var(--td-radius-sm);
+}
+
+.training-evidence__numbers dt { color: var(--td-text-muted); font-size: 12px; }
+.training-evidence__numbers dd { margin: 3px 0 0; font-family: var(--font-mono); }
+
+.training-evidence__curve { margin: 0; }
+.training-evidence__curve figcaption { color: var(--td-text-secondary); font-size: 13px; }
+.training-evidence__curve svg { display: block; width: 100%; height: auto; }
+.training-evidence__curve line { stroke: var(--td-border); stroke-width: 1; }
+.training-evidence__curve polyline { fill: none; stroke: var(--td-primary); stroke-width: 3; }
+
+@media (max-width: 640px) {
+  .training-evidence__stages { grid-template-columns: repeat(2, 1fr); }
+  .training-evidence__numbers { grid-template-columns: 1fr; }
+  .training-evidence__batch div { grid-template-columns: 1fr; }
+}
 
 /* --- 成长相册 --- */
 .ladder__album {

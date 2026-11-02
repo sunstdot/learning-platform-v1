@@ -1105,6 +1105,19 @@
     "autopilotIdx": 0,
     "mode": "autopilot",
     "autopilotRevision": "1d28f23a09e0",
-    "refinementExplanations": {}
+    "refinementExplanations": {},
+    "learning": {
+      "actionIndex": 0,
+      "answers": {},
+      "notes": {},
+      "completedActions": [
+        0
+      ],
+      "fieldUpdatedAt": {
+        "notes": {},
+        "answers": {}
+      },
+      "updatedAt": "2026-10-26T03:34:11.376Z"
+    }
   }
 }

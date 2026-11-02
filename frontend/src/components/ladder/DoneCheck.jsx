@@ -9,10 +9,15 @@ function verdict(artifact) {
   return artifact.ok ? "已通过" : "未通过";
 }
 
+const EVIDENCE_KEYS = new Set([
+  "history", "input_ids", "target_ids", "parameter_max_change", "gradient_norm",
+  "vocab_entries", "special_ids", "sample_text", "encoded", "decoded",
+]);
+
 export default function DoneCheck({ part, artifact }) {
   const checks = part?.done?.checks || [];
   const machine = artifact && artifact.checks && typeof artifact.checks === "object"
-    ? Object.entries(artifact.checks)
+    ? Object.entries(artifact.checks).filter(([key]) => !EVIDENCE_KEYS.has(key))
     : [];
   return <section className="ladder-part__done">
     <h3>完成判据</h3>
