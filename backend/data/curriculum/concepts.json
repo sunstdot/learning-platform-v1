@@ -538,11 +538,8 @@
       "name": "masked_fill",
       "aliases": [],
       "first_step": "step_11",
-      "plain": "attn_scores.masked_fill_(mask_bool, -torch.inf)           #H",
-      "book_ref": {
-        "chunk_id": "chunk_048",
-        "heading": "Listing 3.5 An efficient multi-head attention class"
-      }
+      "plain": null,
+      "book_ref": null
     },
     {
       "id": "c_dropout",

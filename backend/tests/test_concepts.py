@@ -83,6 +83,14 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(concept["book_ref"]["chunk_id"], "chunk_002")
         self.assertNotIn("state_dict", concept["plain"])
 
+    def test_line_with_comment_marker_is_not_plain(self):
+        """只在一行带 #H 注释的代码里出现时，plain 必须是 None 而不是那行代码。"""
+        code = "attn_scores.masked_fill_(mask_bool, -torch.inf)           #H"
+        book = {"book_id": "b", "chunks": [{"id": "chunk_001", "heading": "h", "content": code}]}
+        concept = build_ledger(book, {"steps": [{"step_id": "step_1", "key_concepts": ["masked_fill"]}]})["concepts"][0]
+        self.assertIsNone(concept["plain"])
+        self.assertIsNone(concept["book_ref"])
+
 
 class RealLedgerTests(unittest.TestCase):
     def test_every_key_concept_resolves_in_generated_ledger(self):

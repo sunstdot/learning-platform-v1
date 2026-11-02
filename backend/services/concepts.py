@@ -46,6 +46,12 @@ def _looks_like_code(sentence: str) -> bool:
         return True
     if re.match(r"[-+*]\s|>\s?|#", sentence.lstrip()):
         return True
+    # 书中代码块带 #A–#H 行尾注释标记，出现即说明这是代码行
+    if re.search(r"#[A-Z]\b", sentence):
+        return True
+    # 赋值 / 带下划线的属性调用（attn_scores.masked_fill_=）也是代码
+    if re.search(r"[A-Za-z_]\w*\.[\w_]+=", sentence):
+        return True
     compact = re.sub(r"\s+", "", sentence)
     if not compact:
         return True
