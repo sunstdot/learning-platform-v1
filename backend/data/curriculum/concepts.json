@@ -1,0 +1,1253 @@
+{
+  "book_id": "build-a-large-language-model-cn",
+  "step_order": [
+    "step_1",
+    "step_2",
+    "step_3",
+    "step_4",
+    "step_5",
+    "step_6",
+    "step_7",
+    "step_8",
+    "step_9",
+    "step_10",
+    "step_11",
+    "step_12",
+    "step_13",
+    "step_14",
+    "step_15",
+    "step_16",
+    "step_17",
+    "step_18",
+    "step_19",
+    "step_20",
+    "step_21",
+    "step_22",
+    "step_23",
+    "step_24",
+    "step_25",
+    "step_26"
+  ],
+  "concepts": [
+    {
+      "id": "c_pytorch安装",
+      "name": "PyTorch安装",
+      "aliases": [],
+      "first_step": "step_1",
+      "plain": "org) 提供了针对不同操作系统的、带有 CUDA 支持的 PyTorch 安装命令，如图 A.",
+      "book_ref": {
+        "chunk_id": "chunk_163",
+        "heading": "A.1.3 安装 PyTorch"
+      }
+    },
+    {
+      "id": "c_cuda环境",
+      "name": "CUDA环境",
+      "aliases": [],
+      "first_step": "step_1",
+      "plain": "CUDA环境：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_虚拟环境",
+      "name": "虚拟环境",
+      "aliases": [],
+      "first_step": "step_1",
+      "plain": "虚拟环境：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_pip/conda",
+      "name": "pip/conda",
+      "aliases": [],
+      "first_step": "step_1",
+      "plain": "pip/conda：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_张量",
+      "name": "张量",
+      "aliases": [],
+      "first_step": "step_2",
+      "plain": "（对计算中向量和张量不熟悉的读者，可以在附录 A 的 A2.",
+      "book_ref": {
+        "chunk_id": "chunk_013",
+        "heading": "2.1 理解词嵌入"
+      }
+    },
+    {
+      "id": "c_广播",
+      "name": "广播机制",
+      "aliases": [],
+      "first_step": "step_2",
+      "plain": "广播机制：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_requires_grad",
+      "name": "requires_grad",
+      "aliases": [],
+      "first_step": "step_2",
+      "plain": "4096]], requires_grad=True)\n```\n\n可以看到，嵌入层的权重矩阵由比较小的随机值组成。",
+      "book_ref": {
+        "chunk_id": "chunk_024",
+        "heading": "2.7 构建词嵌入层"
+      }
+    },
+    {
+      "id": "c_反向传播",
+      "name": "反向传播",
+      "aliases": [],
+      "first_step": "step_2",
+      "plain": "对于GPT类大语言模型（LLM）来说，连续向量表示（Embedding）非常重要，原因在于这些模型使用深度神经网络结构，并通过反向传播算法（backpropagation）进行训练。",
+      "book_ref": {
+        "chunk_id": "chunk_024",
+        "heading": "2.7 构建词嵌入层"
+      }
+    },
+    {
+      "id": "c_计算图",
+      "name": "计算图",
+      "aliases": [],
+      "first_step": "step_2",
+      "plain": "3 将模型视为计算图](#a3-将模型视为计算图)\n- [A.",
+      "book_ref": {
+        "chunk_id": "chunk_159",
+        "heading": "附录A. PyTorch简介"
+      }
+    },
+    {
+      "id": "c_nn.module",
+      "name": "nn.Module",
+      "aliases": [],
+      "first_step": "step_3",
+      "plain": "nn.Module：书中未给出单句定义，见原书相关章节。",
+      "book_ref": {
+        "chunk_id": "chunk_037",
+        "heading": "Listing 3.1 A compact self-attention class"
+      }
+    },
+    {
+      "id": "c_损失",
+      "name": "损失函数",
+      "aliases": [],
+      "first_step": "step_3",
+      "plain": "get_encoding(\"gpt2\")                       #A\n    dataset = GPTDatasetV1(txt, tokenizer, max_length, stride)      #B\n    dataloader = DataLoader(\n      \tdataset",
+      "book_ref": {
+        "chunk_id": "chunk_023",
+        "heading": "Listing 2.6 A data loader to generate batches with input-with pairs"
+      }
+    },
+    {
+      "id": "c_训练循环",
+      "name": "训练循环",
+      "aliases": [],
+      "first_step": "step_3",
+      "plain": "7 节：**典型的训练循环**。",
+      "book_ref": {
+        "chunk_id": "chunk_060",
+        "heading": "Listing 4.5 A neural network to illustrate shortcut connections"
+      }
+    },
+    {
+      "id": "c_dataloader",
+      "name": "DataLoader",
+      "aliases": [],
+      "first_step": "step_3",
+      "plain": "为了实现高效的数据加载器，我们将使用 PyTorch 内置的 Dataset 和 DataLoader 类。",
+      "book_ref": {
+        "chunk_id": "chunk_021",
+        "heading": "2.6 使用滑动窗口进行数据采样"
+      }
+    },
+    {
+      "id": "c_预训练",
+      "name": "预训练",
+      "aliases": [],
+      "first_step": "step_4",
+      "plain": "同时，这也使我们具备了对现有开源 LLM 架构进行预训练或微调的知识，以便将其应用于我们特定领域的数据集或任务。",
+      "book_ref": {
+        "chunk_id": "chunk_005",
+        "heading": "1.3 构建和使用 LLM 的步骤"
+      }
+    },
+    {
+      "id": "c_微调",
+      "name": "微调",
+      "aliases": [],
+      "first_step": "step_4",
+      "plain": "同时，这也使我们具备了对现有开源 LLM 架构进行预训练或微调的知识，以便将其应用于我们特定领域的数据集或任务。",
+      "book_ref": {
+        "chunk_id": "chunk_005",
+        "heading": "1.3 构建和使用 LLM 的步骤"
+      }
+    },
+    {
+      "id": "c_transformer",
+      "name": "Transformer",
+      "aliases": [],
+      "first_step": "step_4",
+      "plain": "本章涵盖以下内容：\n\n- **大语言模型（LLM）背后基本概念的高级解释**\n- **对大语言模型（如 ChatGPT 平台上使用的模型）所源自的 Transformer 架构的深入了解**\n- **从零开始构建大语言模型的计划**\n\n------\n\n\n\n\n- [1.",
+      "book_ref": {
+        "chunk_id": "chunk_002",
+        "heading": "1.理解大语言模型"
+      }
+    },
+    {
+      "id": "c_自回归生成",
+      "name": "自回归生成",
+      "aliases": [],
+      "first_step": "step_4",
+      "plain": "自回归生成：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_gpt架构",
+      "name": "GPT架构",
+      "aliases": [],
+      "first_step": "step_4",
+      "plain": "6 深入剖析GPT架构](#16-深入剖析gpt架构)\n- [1.",
+      "book_ref": {
+        "chunk_id": "chunk_002",
+        "heading": "1.理解大语言模型"
+      }
+    },
+    {
+      "id": "c_分词",
+      "name": "分词",
+      "aliases": [],
+      "first_step": "step_5",
+      "plain": "本章涵盖以下内容：\n\n+ **为大语言模型的训练准备文本数据集**\n+ **将文本分割成词和子词token**\n+ **字节对编码（Byte Pair Encoding，BPE）：一种更为高级的文本分词技术**\n+ **使用滑动窗口方法采样训练示例**\n+ **将tokens转换为向量，输入到大语言模型中**\n\n---",
+      "book_ref": {
+        "chunk_id": "chunk_012",
+        "heading": "2.处理文本数据"
+      }
+    },
+    {
+      "id": "c_词汇表",
+      "name": "词汇表",
+      "aliases": [],
+      "first_step": "step_5",
+      "plain": "为了将先前生成的token映射到token ID，我们首先需要构建一个词汇表。",
+      "book_ref": {
+        "chunk_id": "chunk_016",
+        "heading": "2.3 将 tokens 转换为token IDs"
+      }
+    },
+    {
+      "id": "c_tokenid",
+      "name": "token ID",
+      "aliases": [],
+      "first_step": "step_5",
+      "plain": "3 将 tokens 转换为token IDs](#23-将-tokens-转换为token-ids)\n- [2.",
+      "book_ref": {
+        "chunk_id": "chunk_012",
+        "heading": "2.处理文本数据"
+      }
+    },
+    {
+      "id": "c_特殊token（<unk>/<endoftext>）",
+      "name": "特殊token（<unk>/<endoftext>）",
+      "aliases": [],
+      "first_step": "step_5",
+      "plain": "特殊token（<unk>/<endoftext>）：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_encode/decode",
+      "name": "encode/decode",
+      "aliases": [],
+      "first_step": "step_5",
+      "plain": "encode/decode：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_bpe",
+      "name": "BPE",
+      "aliases": [],
+      "first_step": "step_6",
+      "plain": "本章涵盖以下内容：\n\n+ **为大语言模型的训练准备文本数据集**\n+ **将文本分割成词和子词token**\n+ **字节对编码（Byte Pair Encoding，BPE）：一种更为高级的文本分词技术**\n+ **使用滑动窗口方法采样训练示例**\n+ **将tokens转换为向量，输入到大语言模型中**\n\n---",
+      "book_ref": {
+        "chunk_id": "chunk_012",
+        "heading": "2.处理文本数据"
+      }
+    },
+    {
+      "id": "c_tiktoken",
+      "name": "tiktoken",
+      "aliases": [],
+      "first_step": "step_6",
+      "plain": "由于从零开始实现BPE可能相对复杂，我们将使用一个名为tiktoken的现有Python开源库（[https://github.",
+      "book_ref": {
+        "chunk_id": "chunk_020",
+        "heading": "2.5 字节对编码（Byte pair encoding）"
+      }
+    },
+    {
+      "id": "c_子词分词",
+      "name": "子词分词",
+      "aliases": [],
+      "first_step": "step_6",
+      "plain": "com/karpathy/minbpe\n\n<br />\n\n**对于那些有兴趣研究其他一些流行的 LLM 使用的替代分词方案的读者，可以在 SentencePiece 和 WordPiece 的论文中找到更多信息：**\n\n+ SentencePiece：一种用于神经文本处理的简单且与语言无关的子词分词器和反分词器 (20",
+      "book_ref": {
+        "chunk_id": "chunk_196",
+        "heading": "第二掌"
+      }
+    },
+    {
+      "id": "c_词汇表大小",
+      "name": "词汇表大小",
+      "aliases": [],
+      "first_step": "step_6",
+      "plain": "items()))\n```\n\n基于上述打印语句的输出，新词汇表的大小为1161（上一节的词汇表大小为1159）。",
+      "book_ref": {
+        "chunk_id": "chunk_018",
+        "heading": "2.4 添加特殊上下文token"
+      }
+    },
+    {
+      "id": "c_未登录词处理",
+      "name": "未登录词处理",
+      "aliases": [],
+      "first_step": "step_6",
+      "plain": "未登录词处理：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_滑动窗口",
+      "name": "滑动窗口",
+      "aliases": [],
+      "first_step": "step_7",
+      "plain": "本章涵盖以下内容：\n\n+ **为大语言模型的训练准备文本数据集**\n+ **将文本分割成词和子词token**\n+ **字节对编码（Byte Pair Encoding，BPE）：一种更为高级的文本分词技术**\n+ **使用滑动窗口方法采样训练示例**\n+ **将tokens转换为向量，输入到大语言模型中**\n\n---",
+      "book_ref": {
+        "chunk_id": "chunk_012",
+        "heading": "2.处理文本数据"
+      }
+    },
+    {
+      "id": "c_context_length",
+      "name": "context_length",
+      "aliases": [],
+      "first_step": "step_7",
+      "plain": "对于 GPT 模型所使用的绝对嵌入方法，我们只需创建另一个嵌入层，其维度与 token_embedding_layer 的维度相同：\n\n```python\ncontext_length = max_length\npos_embedding_layer = torch.",
+      "book_ref": {
+        "chunk_id": "chunk_025",
+        "heading": "2.8 位置编码"
+      }
+    },
+    {
+      "id": "c_stride",
+      "name": "stride",
+      "aliases": [],
+      "first_step": "step_7",
+      "plain": "data import Dataset, DataLoader\n\nclass GPTDatasetV1(Dataset):\n  \tdef __init__(self, txt, tokenizer, max_length, stride):\n      \tself.",
+      "book_ref": {
+        "chunk_id": "chunk_022",
+        "heading": "Listing 2.5 A dataset for batched inputs and targets"
+      }
+    },
+    {
+      "id": "c_输入-目标对",
+      "name": "输入-目标对",
+      "aliases": [],
+      "first_step": "step_7",
+      "plain": "在我们最终为 LLM 创建嵌入之前，还要提前做的一件事是生成训练 LLM 所需的输入-目标对。",
+      "book_ref": {
+        "chunk_id": "chunk_021",
+        "heading": "2.6 使用滑动窗口进行数据采样"
+      }
+    },
+    {
+      "id": "c_dataloader批次",
+      "name": "DataLoader批次",
+      "aliases": [],
+      "first_step": "step_7",
+      "plain": "DataLoader批次：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_nn.embedding",
+      "name": "nn.Embedding",
+      "aliases": [],
+      "first_step": "step_8",
+      "plain": "nn.Embedding：书中未给出单句定义，见原书相关章节。",
+      "book_ref": {
+        "chunk_id": "chunk_024",
+        "heading": "2.7 构建词嵌入层"
+      }
+    },
+    {
+      "id": "c_词嵌入",
+      "name": "词嵌入",
+      "aliases": [],
+      "first_step": "step_8",
+      "plain": "1 理解词嵌入](#21-理解词嵌入)\n- [2.",
+      "book_ref": {
+        "chunk_id": "chunk_012",
+        "heading": "2.处理文本数据"
+      }
+    },
+    {
+      "id": "c_位置编码",
+      "name": "位置编码",
+      "aliases": [],
+      "first_step": "step_8",
+      "plain": "8 位置编码](#28-位置编码)\n- [2.",
+      "book_ref": {
+        "chunk_id": "chunk_012",
+        "heading": "2.处理文本数据"
+      }
+    },
+    {
+      "id": "c_可学习位置嵌入",
+      "name": "可学习位置嵌入",
+      "aliases": [],
+      "first_step": "step_8",
+      "plain": "可学习位置嵌入：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_embedding维度",
+      "name": "embedding维度",
+      "aliases": [],
+      "first_step": "step_8",
+      "plain": "embedding维度：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_注意力分数",
+      "name": "注意力分数",
+      "aliases": [],
+      "first_step": "step_9",
+      "plain": ">\n> 具体生成Q、K、V向量的方式主要通过线性变换：\n>\n> ```python\n> Q1 = W_Q * (E1 + Pos1)\n> K1 = W_K * (E1 + Pos1)\n> V1 = W_V * (E1 + Pos1)\n> ```\n>\n> 依次类推，为所有token生成`Q`，`K`，`V`向量，其中`W",
+      "book_ref": {
+        "chunk_id": "chunk_032",
+        "heading": "3.3.1 一种不含可训练权重的简化自注意力机制。"
+      }
+    },
+    {
+      "id": "c_softmax归一化",
+      "name": "softmax归一化",
+      "aliases": [],
+      "first_step": "step_9",
+      "plain": "item()\nprint(inverse_vocab[next_token_id])\n```\n\n由于第四个位置的 logit 值最大，相应地，Softmax 归一化后的概率分数也在该位置上最大，因此生成的下一个词就是这个位置对应的词。",
+      "book_ref": {
+        "chunk_id": "chunk_081",
+        "heading": "5.3.1 Temperature scaling"
+      }
+    },
+    {
+      "id": "c_上下文向量",
+      "name": "上下文向量",
+      "aliases": [],
+      "first_step": "step_9",
+      "plain": "在自注意力机制中，我们的目标是为输入序列中的每个元素 x<sup>(i)</sup> 计算其对应的上下文向量 z<sup>(i)</sup> 。",
+      "book_ref": {
+        "chunk_id": "chunk_032",
+        "heading": "3.3.1 一种不含可训练权重的简化自注意力机制。"
+      }
+    },
+    {
+      "id": "c_点积相似度",
+      "name": "点积相似度",
+      "aliases": [],
+      "first_step": "step_9",
+      "plain": "点积相似度：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_注意力权重矩阵",
+      "name": "注意力权重矩阵",
+      "aliases": [],
+      "first_step": "step_9",
+      "plain": "sum(dim=1, keepdim=True)\nmasked_simple_norm = masked_simple / row_sums\nprint(masked_simple_norm)\n```\n\n最终得到的注意力权重矩阵具有以下特性：主对角线以上的注意力权重被置零，每一行的权重和为 1：\n\n```python\n",
+      "book_ref": {
+        "chunk_id": "chunk_040",
+        "heading": "3.5.1 应用因果注意力掩码"
+      }
+    },
+    {
+      "id": "c_query/key/value",
+      "name": "Query/Key/Value",
+      "aliases": [],
+      "first_step": "step_10",
+      "plain": "Query/Key/Value：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_scaleddot-productattention",
+      "name": "Scaled Dot-Product Attention",
+      "aliases": [],
+      "first_step": "step_10",
+      "plain": "Scaled Dot-Product Attention：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_权重矩阵wq/wk/wv",
+      "name": "权重矩阵Wq/Wk/Wv",
+      "aliases": [],
+      "first_step": "step_10",
+      "plain": "权重矩阵Wq/Wk/Wv：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_注意力缩放",
+      "name": "注意力缩放",
+      "aliases": [],
+      "first_step": "step_10",
+      "plain": "注意力缩放：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_nn.linear",
+      "name": "nn.Linear",
+      "aliases": [],
+      "first_step": "step_10",
+      "plain": "nn.Linear：书中未给出单句定义，见原书相关章节。",
+      "book_ref": {
+        "chunk_id": "chunk_037",
+        "heading": "Listing 3.1 A compact self-attention class"
+      }
+    },
+    {
+      "id": "c_因果掩码",
+      "name": "因果掩码",
+      "aliases": [],
+      "first_step": "step_11",
+      "plain": "Size([2, 6, 3])\n```\n\n以下的 CausalAttention 类与我们之前实现的 SelfAttention 类类似，不同之处在于我们现在添加了dropout和因果掩码组件，如以下代码所示：\n\n```python",
+      "book_ref": {
+        "chunk_id": "chunk_042",
+        "heading": "3.5.3 实现一个简洁的因果注意力类"
+      }
+    },
+    {
+      "id": "c_上三角矩阵",
+      "name": "上三角矩阵",
+      "aliases": [],
+      "first_step": "step_11",
+      "plain": "上三角矩阵：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_masked_fill",
+      "name": "masked_fill",
+      "aliases": [],
+      "first_step": "step_11",
+      "plain": "masked_fill(mask.",
+      "book_ref": {
+        "chunk_id": "chunk_040",
+        "heading": "3.5.1 应用因果注意力掩码"
+      }
+    },
+    {
+      "id": "c_dropout",
+      "name": "dropout",
+      "aliases": [],
+      "first_step": "step_11",
+      "plain": "本章涵盖以下内容：\n\n+ **探讨在神经网络中使用注意力机制的原因**\n+ **介绍一个基本的自注意力框架，并逐步深入到改进的自注意力机制**\n+ **实现一个因果注意力模块，使 LLM 能够一次生成一个token**\n+ **使用 dropout 随机掩盖部分注意力权重，以减少过拟合**\n\n-----\n\n- [3.",
+      "book_ref": {
+        "chunk_id": "chunk_028",
+        "heading": "3.实现注意力机制"
+      }
+    },
+    {
+      "id": "c_自回归性质",
+      "name": "自回归性质",
+      "aliases": [],
+      "first_step": "step_11",
+      "plain": "自回归性质：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_多头注意力",
+      "name": "多头注意力",
+      "aliases": [],
+      "first_step": "step_12",
+      "plain": "6 从单头注意力扩展到多头注意力](#36-从单头注意力扩展到多头注意力)\n  - [3.",
+      "book_ref": {
+        "chunk_id": "chunk_028",
+        "heading": "3.实现注意力机制"
+      }
+    },
+    {
+      "id": "c_头数num_heads",
+      "name": "头数num_heads",
+      "aliases": [],
+      "first_step": "step_12",
+      "plain": "头数num_heads：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_权重分割",
+      "name": "权重分割",
+      "aliases": [],
+      "first_step": "step_12",
+      "plain": "2 通过权重分割实现多头注意力机制](#362-通过权重分割实现多头注意力机制)\n- [3.",
+      "book_ref": {
+        "chunk_id": "chunk_028",
+        "heading": "3.实现注意力机制"
+      }
+    },
+    {
+      "id": "c_concat+projection",
+      "name": "concat+projection",
+      "aliases": [],
+      "first_step": "step_12",
+      "plain": "concat+projection：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_并行计算",
+      "name": "并行计算",
+      "aliases": [],
+      "first_step": "step_12",
+      "plain": "5683])\n```\n\n在接下来的章节，我们将把串行计算上下文向量的过程优化为并行计算所有输入token的上下文向量。",
+      "book_ref": {
+        "chunk_id": "chunk_032",
+        "heading": "3.3.1 一种不含可训练权重的简化自注意力机制。"
+      }
+    },
+    {
+      "id": "c_layernorm",
+      "name": "LayerNorm",
+      "aliases": [],
+      "first_step": "step_13",
+      "plain": "final_norm = DummyLayerNorm(cfg[\"emb_dim\"])                       #B\n        self.",
+      "book_ref": {
+        "chunk_id": "chunk_053",
+        "heading": "Listing 4.1 A placeholder GPT model architecture class"
+      }
+    },
+    {
+      "id": "c_gelu激活",
+      "name": "GELU激活",
+      "aliases": [],
+      "first_step": "step_13",
+      "plain": "3 实现带有 GELU 激活函数的前馈神经网络](#43-实现带有-gelu-激活函数的前馈神经网络)\n- [4.",
+      "book_ref": {
+        "chunk_id": "chunk_051",
+        "heading": "4.从零开始实现一个用于文本生成的 GPT 模型"
+      }
+    },
+    {
+      "id": "c_前馈神经网络ffn",
+      "name": "前馈神经网络FFN",
+      "aliases": [],
+      "first_step": "step_13",
+      "plain": "前馈神经网络FFN：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_归一化稳定性",
+      "name": "归一化稳定性",
+      "aliases": [],
+      "first_step": "step_13",
+      "plain": "归一化稳定性：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_pre-layernorm",
+      "name": "Pre-LayerNorm",
+      "aliases": [],
+      "first_step": "step_13",
+      "plain": "这种方式也称为前置层归一化（Pre-LayerNorm）。",
+      "book_ref": {
+        "chunk_id": "chunk_062",
+        "heading": "Listing 4.6 The transformer block component of GPT"
+      }
+    },
+    {
+      "id": "c_残差连接",
+      "name": "残差连接",
+      "aliases": [],
+      "first_step": "step_14",
+      "plain": "接下来，我们来讨论快捷连接（也称跳跃连接或残差连接）的概念。",
+      "book_ref": {
+        "chunk_id": "chunk_059",
+        "heading": "4.4 添加快捷连接"
+      }
+    },
+    {
+      "id": "c_shortcutconnection",
+      "name": "shortcut connection",
+      "aliases": [],
+      "first_step": "step_14",
+      "plain": ">\n> 这两个部分都在层归一化（Layer Normalization）和快捷连接（Shortcut Connections）的配合下工作。",
+      "book_ref": {
+        "chunk_id": "chunk_060",
+        "heading": "Listing 4.5 A neural network to illustrate shortcut connections"
+      }
+    },
+    {
+      "id": "c_transformerblock",
+      "name": "TransformerBlock",
+      "aliases": [],
+      "first_step": "step_14",
+      "plain": "Sequential(\n            *[DummyTransformerBlock(cfg) for _ in range(cfg[\"n_layers\"])])      #A\n        self.",
+      "book_ref": {
+        "chunk_id": "chunk_053",
+        "heading": "Listing 4.1 A placeholder GPT model architecture class"
+      }
+    },
+    {
+      "id": "c_pre-ln结构",
+      "name": "Pre-LN结构",
+      "aliases": [],
+      "first_step": "step_14",
+      "plain": "Pre-LN结构：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_梯度流",
+      "name": "梯度流",
+      "aliases": [],
+      "first_step": "step_14",
+      "plain": "在反向传播中，快捷连接对保持梯度流动至关重要。",
+      "book_ref": {
+        "chunk_id": "chunk_059",
+        "heading": "4.4 添加快捷连接"
+      }
+    },
+    {
+      "id": "c_gpt_config_124m",
+      "name": "GPT_CONFIG_124M",
+      "aliases": [],
+      "first_step": "step_15",
+      "plain": "我们通过以下 Python 字典来定义小型 GPT-2 模型的配置，稍后将在代码示例中使用该配置：\n\n```python\nGPT_CONFIG_124M = {\n    \"vocab_size\": 50257,    # Vocabulary size\n    \"context_length\": 1024, # Con",
+      "book_ref": {
+        "chunk_id": "chunk_052",
+        "heading": "4.1 实现 LLM 的架构"
+      }
+    },
+    {
+      "id": "c_gptmodel",
+      "name": "GPTModel",
+      "aliases": [],
+      "first_step": "step_15",
+      "plain": "使用上述配置，我们将从本章开始实现一个GPT占位架构（DummyGPTModel），如图4.",
+      "book_ref": {
+        "chunk_id": "chunk_052",
+        "heading": "4.1 实现 LLM 的架构"
+      }
+    },
+    {
+      "id": "c_logits",
+      "name": "logits",
+      "aliases": [],
+      "first_step": "step_15",
+      "plain": "final_norm(x)\n        logits = self.",
+      "book_ref": {
+        "chunk_id": "chunk_053",
+        "heading": "Listing 4.1 A placeholder GPT model architecture class"
+      }
+    },
+    {
+      "id": "c_贪心解码",
+      "name": "贪心解码",
+      "aliases": [],
+      "first_step": "step_15",
+      "plain": "argmax` 选择概率最高的 token 作为下一个词，这也叫做贪心解码。",
+      "book_ref": {
+        "chunk_id": "chunk_081",
+        "heading": "5.3.1 Temperature scaling"
+      }
+    },
+    {
+      "id": "c_generate",
+      "name": "generate函数",
+      "aliases": [],
+      "first_step": "step_15",
+      "plain": "def generate_text_simple(model, idx, max_new_tokens, context_size): #A\n    for _ in range(max_new_tokens):\n        idx_cond = idx[:, -context_size:]            ",
+      "book_ref": {
+        "chunk_id": "chunk_066",
+        "heading": "Listing 4.8 A function for the GPT model to generate text"
+      }
+    },
+    {
+      "id": "c_交叉熵损失",
+      "name": "交叉熵损失",
+      "aliases": [],
+      "first_step": "step_16",
+      "plain": "原因包括：\n>\n>    + **便于优化**：在分类任务中，Softmax 输出的概率分布可与真实的标签概率进行比较，从而计算交叉熵损失。",
+      "book_ref": {
+        "chunk_id": "chunk_032",
+        "heading": "3.3.1 一种不含可训练权重的简化自注意力机制。"
+      }
+    },
+    {
+      "id": "c_困惑度perplexity",
+      "name": "困惑度perplexity",
+      "aliases": [],
+      "first_step": "step_16",
+      "plain": "困惑度perplexity：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_logits→概率",
+      "name": "logits→概率",
+      "aliases": [],
+      "first_step": "step_16",
+      "plain": "logits→概率：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_验证集损失",
+      "name": "验证集损失",
+      "aliases": [],
+      "first_step": "step_16",
+      "plain": "与训练集损失类似，我们可以看到验证集损失在开始时较高（9.",
+      "book_ref": {
+        "chunk_id": "chunk_079",
+        "heading": "Listing 5.3 The main function for pretraining LLMs"
+      }
+    },
+    {
+      "id": "c_过拟合检测",
+      "name": "过拟合检测",
+      "aliases": [],
+      "first_step": "step_16",
+      "plain": "过拟合检测：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_预训练循环",
+      "name": "预训练循环",
+      "aliases": [],
+      "first_step": "step_17",
+      "plain": "预训练循环：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_adamw",
+      "name": "AdamW优化器",
+      "aliases": [],
+      "first_step": "step_17",
+      "plain": "NOTE]\n>\n> **ADAMW**\n>\n> Adam 优化器在深度神经网络训练中非常流行。",
+      "book_ref": {
+        "chunk_id": "chunk_079",
+        "heading": "Listing 5.3 The main function for pretraining LLMs"
+      }
+    },
+    {
+      "id": "c_梯度清零",
+      "name": "梯度清零",
+      "aliases": [],
+      "first_step": "step_17",
+      "plain": "梯度清零：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_train/eval模式",
+      "name": "train/eval模式",
+      "aliases": [],
+      "first_step": "step_17",
+      "plain": "train/eval模式：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_周期性评估",
+      "name": "周期性评估",
+      "aliases": [],
+      "first_step": "step_17",
+      "plain": "周期性评估：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_temperature",
+      "name": "temperature",
+      "aliases": [],
+      "first_step": "step_18",
+      "plain": "1 Temperature scaling](#531-temperature-scaling)\n  - [5.",
+      "book_ref": {
+        "chunk_id": "chunk_069",
+        "heading": "5.在无标记数据集上进行预训练"
+      }
+    },
+    {
+      "id": "c_top-k采样",
+      "name": "top-k采样",
+      "aliases": [],
+      "first_step": "step_18",
+      "plain": "2 Top-k 采样](#532-top-k-采样)\n  - [5.",
+      "book_ref": {
+        "chunk_id": "chunk_069",
+        "heading": "5.在无标记数据集上进行预训练"
+      }
+    },
+    {
+      "id": "c_核采样",
+      "name": "核采样",
+      "aliases": [],
+      "first_step": "step_18",
+      "plain": "核采样：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_logits缩放",
+      "name": "logits缩放",
+      "aliases": [],
+      "first_step": "step_18",
+      "plain": "logits缩放：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_生成多样性",
+      "name": "生成多样性",
+      "aliases": [],
+      "first_step": "step_18",
+      "plain": "生成多样性：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_state_dict",
+      "name": "state_dict",
+      "aliases": [],
+      "first_step": "step_19",
+      "plain": "推荐的做法是保存模型的 `state_dict`（状态字典），这是一个字典，用于将模型的每一层映射到其对应的参数上，可以通过 `torch.",
+      "book_ref": {
+        "chunk_id": "chunk_085",
+        "heading": "5.4 在 PyTorch 中加载和保存模型权重"
+      }
+    },
+    {
+      "id": "c_torch.save/load",
+      "name": "torch.save/load",
+      "aliases": [],
+      "first_step": "step_19",
+      "plain": "torch.save/load：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_权重映射",
+      "name": "权重映射",
+      "aliases": [],
+      "first_step": "step_19",
+      "plain": "权重映射：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_预训练权重迁移",
+      "name": "预训练权重迁移",
+      "aliases": [],
+      "first_step": "step_19",
+      "plain": "预训练权重迁移：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_模型配置",
+      "name": "模型配置",
+      "aliases": [],
+      "first_step": "step_19",
+      "plain": "模型配置通过 Python 字典传入，稍后将传入我们之前创建的 GPT_CONFIG_124M 字典。",
+      "book_ref": {
+        "chunk_id": "chunk_053",
+        "heading": "Listing 4.1 A placeholder GPT model architecture class"
+      }
+    },
+    {
+      "id": "c_梯度裁剪",
+      "name": "梯度裁剪",
+      "aliases": [],
+      "first_step": "step_20",
+      "plain": "不过，有兴趣的读者可以在附录 D 中了解更多高级技术，包括学习率预热、余弦退火和梯度裁剪等，以进一步完善训练循环。",
+      "book_ref": {
+        "chunk_id": "chunk_078",
+        "heading": "5.2 训练 LLM"
+      }
+    },
+    {
+      "id": "c_梯度范数监控",
+      "name": "梯度范数监控",
+      "aliases": [],
+      "first_step": "step_20",
+      "plain": "梯度范数监控：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_shape调试",
+      "name": "shape调试",
+      "aliases": [],
+      "first_step": "step_20",
+      "plain": "shape调试：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_nan检测",
+      "name": "nan检测",
+      "aliases": [],
+      "first_step": "step_20",
+      "plain": "nan检测：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_学习率敏感性",
+      "name": "学习率敏感性",
+      "aliases": [],
+      "first_step": "step_20",
+      "plain": "学习率敏感性：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_分类微调",
+      "name": "分类微调",
+      "aliases": [],
+      "first_step": "step_21",
+      "plain": "在分类微调中，标注数据集由文本及其对应的类别标签组成，比如与垃圾邮件和非垃圾邮件标签相关的电子邮件。",
+      "book_ref": {
+        "chunk_id": "chunk_005",
+        "heading": "1.3 构建和使用 LLM 的步骤"
+      }
+    },
+    {
+      "id": "c_最后一层token",
+      "name": "最后一层token",
+      "aliases": [],
+      "first_step": "step_21",
+      "plain": "最后一层token：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_分类头",
+      "name": "分类头",
+      "aliases": [],
+      "first_step": "step_21",
+      "plain": "5 添加分类头](#65-添加分类头)\n- [6.",
+      "book_ref": {
+        "chunk_id": "chunk_093",
+        "heading": "6.用于分类任务的微调"
+      }
+    },
+    {
+      "id": "c_冻结层",
+      "name": "冻结层",
+      "aliases": [],
+      "first_step": "step_21",
+      "plain": "冻结层：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_二分类",
+      "name": "二分类",
+      "aliases": [],
+      "first_step": "step_21",
+      "plain": "常见的激活函数包括：\n>\n>    + **Sigmoid**：将输入信号转换为0到1之间的概率值，常用于二分类问题。",
+      "book_ref": {
+        "chunk_id": "chunk_032",
+        "heading": "3.3.1 一种不含可训练权重的简化自注意力机制。"
+      }
+    },
+    {
+      "id": "c_alpaca格式",
+      "name": "Alpaca格式",
+      "aliases": [],
+      "first_step": "step_22",
+      "plain": "Alpaca格式：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_prompt模板",
+      "name": "prompt模板",
+      "aliases": [],
+      "first_step": "step_22",
+      "plain": "prompt模板：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_paddingtoken",
+      "name": "padding token",
+      "aliases": [],
+      "first_step": "step_22",
+      "plain": "padding token：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_lossmask",
+      "name": "loss mask",
+      "aliases": [],
+      "first_step": "step_22",
+      "plain": "loss mask：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_collate_fn",
+      "name": "collate_fn",
+      "aliases": [],
+      "first_step": "step_22",
+      "plain": "def custom_collate_fn(\n    batch,\n    pad_token_id=50256,\n    ignore_index=-100,\n    allowed_max_length=None,\n    device=\"cpu\"\n):\n    batch_max_length = max(len",
+      "book_ref": {
+        "chunk_id": "chunk_131",
+        "heading": "Listing 7.5 Implementing a custom batch collate function"
+      }
+    },
+    {
+      "id": "c_指令微调",
+      "name": "指令微调",
+      "aliases": [],
+      "first_step": "step_23",
+      "plain": "微调 LLM 的两个最流行的类别是指令微调和分类任务微调。",
+      "book_ref": {
+        "chunk_id": "chunk_005",
+        "heading": "1.3 构建和使用 LLM 的步骤"
+      }
+    },
+    {
+      "id": "c_sft监督微调",
+      "name": "SFT监督微调",
+      "aliases": [],
+      "first_step": "step_23",
+      "plain": "SFT监督微调：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_响应提取",
+      "name": "响应提取",
+      "aliases": [],
+      "first_step": "step_23",
+      "plain": "响应提取：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_llm自动评分",
+      "name": "LLM自动评分",
+      "aliases": [],
+      "first_step": "step_23",
+      "plain": "LLM自动评分：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_ollama",
+      "name": "Ollama",
+      "aliases": [],
+      "first_step": "step_23",
+      "plain": "19 中第 9 步（以自动化方式评估测试集响应），我们使用了 Meta AI 开发的一个经过指令微调的 Llama 3 模型，该模型拥有 80 亿参数，可以通过开源应用程序 Ollama 在本地运行（官网：[https://ollama.",
+      "book_ref": {
+        "chunk_id": "chunk_150",
+        "heading": "7.8 评估指令微调后的 LLM"
+      }
+    },
+    {
+      "id": "c_学习率预热",
+      "name": "学习率预热",
+      "aliases": [],
+      "first_step": "step_24",
+      "plain": "不过，有兴趣的读者可以在附录 D 中了解更多高级技术，包括学习率预热、余弦退火和梯度裁剪等，以进一步完善训练循环。",
+      "book_ref": {
+        "chunk_id": "chunk_078",
+        "heading": "5.2 训练 LLM"
+      }
+    },
+    {
+      "id": "c_余弦衰减",
+      "name": "余弦衰减",
+      "aliases": [],
+      "first_step": "step_24",
+      "plain": "2 余弦衰减](#d2-余弦衰减)\n- [D.",
+      "book_ref": {
+        "chunk_id": "chunk_233",
+        "heading": "附录D. 给训练循环添加高级技巧"
+      }
+    },
+    {
+      "id": "c_warmup_steps",
+      "name": "warmup_steps",
+      "aliases": [],
+      "first_step": "step_24",
+      "plain": "01\nwarmup_steps = 20\n```\n\n接下来，我们实现一个简单的训练循环模板来演示这个预热过程：\n\n```python\noptimizer = torch.",
+      "book_ref": {
+        "chunk_id": "chunk_235",
+        "heading": "D.1 学习率预热"
+      }
+    },
+    {
+      "id": "c_学习率调度器",
+      "name": "学习率调度器",
+      "aliases": [],
+      "first_step": "step_24",
+      "plain": "学习率调度器：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_lora",
+      "name": "LoRA",
+      "aliases": [],
+      "first_step": "step_25",
+      "plain": "4：使用 LoRA 实现参数高效微调**\n>\n> 为了更高效地对 LLM 进行指令微调，请修改本章的代码，采用附录 E 中的 LoRA 方法。",
+      "book_ref": {
+        "chunk_id": "chunk_153",
+        "heading": "Let's now apply the generate_model_scores function to the entire test_data set, which takes about 1 minute on a M3 Macbook Air:"
+      }
+    },
+    {
+      "id": "c_低秩分解",
+      "name": "低秩分解",
+      "aliases": [],
+      "first_step": "step_25",
+      "plain": "低秩分解：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_rankr",
+      "name": "rank r",
+      "aliases": [],
+      "first_step": "step_25",
+      "plain": "rank r：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_可训练参数量",
+      "name": "可训练参数量",
+      "aliases": [],
+      "first_step": "step_25",
+      "plain": "可训练参数量：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_参数高效微调peft",
+      "name": "参数高效微调PEFT",
+      "aliases": [],
+      "first_step": "step_25",
+      "plain": "参数高效微调PEFT：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_端到端流水线",
+      "name": "端到端流水线",
+      "aliases": [],
+      "first_step": "step_26",
+      "plain": "端到端流水线：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_模型版本管理",
+      "name": "模型版本管理",
+      "aliases": [],
+      "first_step": "step_26",
+      "plain": "模型版本管理：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_实验追踪",
+      "name": "实验追踪",
+      "aliases": [],
+      "first_step": "step_26",
+      "plain": "实验追踪：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_消融实验",
+      "name": "消融实验",
+      "aliases": [],
+      "first_step": "step_26",
+      "plain": "消融实验：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    },
+    {
+      "id": "c_扩展方向",
+      "name": "扩展方向",
+      "aliases": [],
+      "first_step": "step_26",
+      "plain": "扩展方向：书中未给出单句定义，见原书相关章节。",
+      "book_ref": null
+    }
+  ]
+}
