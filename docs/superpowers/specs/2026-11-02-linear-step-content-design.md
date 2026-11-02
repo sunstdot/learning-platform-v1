@@ -21,9 +21,9 @@
 
 - 一个 Step 内部是**一条从上读到下的单线**，没有折叠、没有切换档位、没有「点开再看」。
 - 每个小节只承载**一处新信息**；同一段原书内容在一个 Step 内最多出现一次。
-- 每个首次出现的概念都有一句人能看懂的解释，以及一个可操作的演示或图解。
+- 每个首次出现的概念都有一句人能看懂的解释。
 - 概念挂在实际用到它的那个小节上，不再有独立的「知识图谱」阅读任务。
-- 缺可视化的位置留下显式 TODO，供后续补齐。
+- 需要可视化的位置全部先留 TODO，写清形态与原因，后续逐个补齐。
 
 ## 非目标
 
@@ -38,7 +38,7 @@
 2. **篇幅跟内容复杂度走。** 不设字数预算：简单小节几句话讲完，复杂机制该展开就展开。篇幅只受一条约束——不重复已讲过的内容，多出来的字必须是新信息。
 3. **线性展示优先。** 长内容靠「移动到原书页面」解决，不靠折叠隐藏。界面上不出现手风琴、展开箭头、档位切换、「显示答案」。
 4. **一切都可见。** 检查题答案与解析常驻显示；原书定位常驻显示；TODO 卡片常驻显示。
-5. **可视化宁缺毋滥。** 拿不准能否准确表达机制时，不生成演示，只留一条带原因的 TODO。
+5. **可视化一律先留 TODO。** 本阶段不自动生成 `visual`，每个需要演示的位置都写一条带「形态 + 原因 + 建议」的 TODO，由人工逐个补齐。
 
 ---
 
@@ -120,13 +120,23 @@
 - `body` — 必填。只讲本小节新增的机制，长度按内容复杂度决定，不设上下限；不得复述 `recall` 或前序小节已经讲过的内容。
 - `new_concepts` — 通常 0–2 个，内容量大的小节可以更多。`plain` 必须是「说人话」的定义，不复述术语本身。`id` 必须存在于概念台账。
 - `recall` — 0–2 条，一句话提醒，不重新解释。
-- `visual` — 声明式；`kind` 必须是 `VISUAL_KINDS` 枚举之一，`params` 必须满足该 kind 的参数 schema。只在能准确表达本小节机制时才生成。
 - `quote` — 最多 2 处引用，`line_range` 指向原书文件中的行号，`text` 不超过 12 行（行数上限是为了防止整段重复，不是篇幅预算）。这是**唯一**允许重复出现原书文字的位置。
-- `todo` — 与 `visual` 二选一。**只要有不确定，就填 `todo` 而不是勉强生成 `visual`**，形如 `{"reason": "训练损失与验证损失随 step 的走势需要真实运行数据才能画出可信曲线", "suggestion": "双曲线交互，横轴为真实 global_step"}`；前端渲染为常驻 TODO 卡片，展示 `reason` 与 `suggestion`。
+- `visual` — 本阶段**恒为 `null`**。字段保留，供后续人工补齐后填回；一旦填写，`kind` 必须是 `VISUAL_KINDS` 枚举之一且 `params` 满足该 kind 的 schema。
+- `todo` — 本阶段**每个小节必填**，与 `visual` 互斥。形态：
 
-### 3. 可视化声明与覆盖率
+```json
+{
+  "form": "interactive | video | diagram | animation",
+  "reason": "为什么这里需要演示，以及为什么现在没做",
+  "suggestion": "建议的做法，一两句话"
+}
+```
 
-新增 `backend/services/visual_specs.py`，定义枚举：
+`form` 取值含义：`interactive` 手动点击/拖拽操作，`video` 视频，`diagram` 静态图解，`animation` 自动播放的动画。前端渲染为常驻 TODO 卡片，展示形态、原因与建议。
+
+### 3. 可视化：保留能力，暂缓生成
+
+`backend/services/visual_specs.py` 保留 `VISUAL_KINDS` 枚举，用于将来人工补齐时校验：
 
 ```python
 VISUAL_KINDS = {
@@ -141,24 +151,24 @@ VISUAL_KINDS = {
 }
 ```
 
-前端按 `kind` 查表选组件，**废弃标题正则匹配**（`LearningVisual.jsx:362-387` 的 `chooseViewKey` 整体删除）。组件的 `params` 直接来自生成结果，不再从标题里猜。`kind` 查不到对应组件或 `params` 校验失败时，不猜、不降级到别的组件，直接渲染 TODO 卡片并写明原因。
+前端在 `visual` 非空时按 `kind` 查表选组件，**废弃标题正则匹配**（`LearningVisual.jsx:362-387` 的 `chooseViewKey` 整体删除）；`kind` 查不到或 `params` 不合法时，不猜、不降级，直接渲染 TODO 卡片并写明原因。
 
-覆盖率规则——**每个小节必须给出 `visual` 或 `todo` 之一**，但不强制必须有演示：
+覆盖率规则——**每个小节必须给出 `todo`**（`visual` 可为空）：
 
 | 步骤类型 | 要求 |
 |---|---|
-| `coding` / `debugging` | `visual` 或 `todo` 之一 |
-| `concept` | `visual` 或 `todo` 之一 |
-| `setup` / `optimization` | `visual` 或 `todo` 之一（内容极简时可省略） |
+| `coding` / `debugging` | `todo` 必填，`form` 与 `reason` 非空 |
+| `concept` | `todo` 必填，`form` 与 `reason` 非空 |
+| `setup` / `optimization` | `todo` 必填；内容极简时 `form` 可取 `diagram` |
 
-生成 prompt 里的判断原则（写进 `content_orchestration.py`）：
+生成端（`prompts/step_content.py`）的要求：
 
-- 只有当「拖动一个参数、看一个值随之变化」能**如实**表达本小节机制时才生成 `visual`。
-- 涉及真实运行数据的（loss 曲线、生成文本质量、训练耗时）一律留给 `todo`，不在前端编造数值。
-- 拿不准组件能否表达、或 `params` 说不清对应关系时，留 `todo` 并写清原因。
-- 宁可一个小节只有 `todo`，也不要一个与机制不符的演示。
+- `visual` 一律输出 `null`，不要尝试挑选组件。
+- 每个小节必须写出 `todo`，`form` 按内容性质选：操作/拖拽类选 `interactive`，分步过程选 `animation`，结构与关系选 `diagram`，真实运行数据（loss 曲线、生成文本质量、训练耗时）选 `video` 或 `interactive` 并在 `reason` 里写明需要真实数据。
+- `reason` 写清「这里为什么需要演示」，`suggestion` 写清建议的做法，供人工补齐时直接参考。
+- 不在前端编造任何数值。
 
-`validate_step_content()` 只校验结构（二选一非空、`kind` 合法、`params` 符合 schema），不校验「演示是否好看」；质量由人工走查兜底。
+`validate_step_content()` 只校验结构（`todo.form` 合法、`reason` 非空、`visual` 若非空则 `kind` 与 `params` 合法），不校验演示质量；质量由人工补齐时把关。
 
 ### 4. 前置知识内联
 
@@ -169,7 +179,6 @@ VISUAL_KINDS = {
 Step 级的 `knowledge_map` 数据保留在 `stepDetail` 中供生成链路使用，但**不再渲染**：既不渲染交互列表，也不渲染顶部的概念一览条——它和逐小节的 `new_concepts` 是同一批信息的两次呈现，只会增加重复感。
 
 `/knowledge-map` 全局知识图谱页面保留，定位改为**学完全书后的复盘视角**，从学习动线中移除入口（不再出现在步骤页）。
-
 ### 5. 单线动线
 
 单个 Step 页自上而下固定顺序，全部常驻可见：
@@ -188,7 +197,7 @@ Step 17 实现 GPT 预训练主循环
 本步要做：把前 9 个小节的组件串成一次参数更新
 前置提醒：AdamW 已在第 17 节讲过……
 正文（篇幅随复杂度）
-[交互演示] 或 [TODO：需要什么演示 · 原因]
+TODO：需要什么形态的演示 · 原因 · 建议做法
 原书 5.2 · 第 12–18 行：<代码引用>
 新概念：梯度清零 —— 反向传播默认把梯度累加到上一批……
 应观察到：每步更新后至少一个参与优化的参数发生变化
@@ -213,7 +222,7 @@ Step 17 实现 GPT 预训练主循环
 ```
 ① build_concepts.py       整本书 → concepts.json（一次性，可重跑）
 ② generate_step_content   concepts.json 中 first_step < 当前 step 的条目 → 作为「已学」注入 prompt
-③ validate_step_content   schema + 重复度 + 概念归属 + visual/todo 二选一
+③ validate_step_content   schema + 重复度 + 概念归属 + todo 必填 + visual 可选校验
 ④ migrate                 旧 cache 增量补字段，不覆盖用户笔记与答案
 ```
 
@@ -236,15 +245,15 @@ Step 17 实现 GPT 预训练主循环
 **自动化（后端）**
 
 1. `validate_step_content()` 对 Step 17 的真实数据：断言 14 个小节中 `quote.chunk_id` 唯一，且两两相似度 < 0.5。
-2. 断言每个编码类小节的 `visual` 或 `todo` 非空。
+2. 断言每个小节的 `todo.form` 在 `interactive|video|diagram|animation` 内，`todo.reason` 非空。
 3. 断言 `new_concepts[].id` 全部存在于 `concepts.json`，且 `first_step <= 当前 step`；同一 step 内概念 id 不重复。`first_step < 当前 step` 的条目若出现在 `new_concepts` 而非 `recall`，判为失败。
-4. 断言每个小节的 `visual` 与 `todo` 恰好有一个非空；`visual.kind` 在 `VISUAL_KINDS` 内且 `params` 通过 schema 校验；`todo.reason` 非空。
+4. 断言 `visual` 全部为空（本阶段），若人工填了 `visual`，则 `kind` 在 `VISUAL_KINDS` 内且 `params` 通过 schema 校验。
 
 **人工走查（前端）**
 
 1. 逐个小节浏览 Step 17，确认同一段原书文字不再出现两次。
 2. 确认页面中不存在任何折叠控件（用 grep 校验：`Collapse`、`expanded`、`depth-toggle`、`显示答案` 在步骤页组件中为 0 命中）。
-3. 确认每个小节都有演示或 TODO 卡片可见。
+3. 确认每个小节都有 TODO 卡片，且卡片上能看到形态、原因、建议。
 
 **回归**
 
@@ -256,7 +265,7 @@ Step 17 实现 GPT 预训练主循环
 
 - **概念台账的归并质量**决定去重效果；同义概念（如「梯度下降」与「SGD」）若未归并，仍会出现重复讲解。缓解：`build_concepts.py` 保留人工复核入口，输出未归并候选供检查。
 - **不设篇幅上限会让模型用冗长的话占满空间**。缓解：靠去重规则和「多出来的字必须是新信息」的 prompt 约束，而不是靠字数截断；走查时把「读起来啰嗦但没新信息」当作缺陷记录。
-- **可视化会退化成大量 TODO**。这是可接受的：TODO 卡本身就是后续补齐的工作清单，比一个错的演示更有用。缓解：按 Step 统计 `todo` 比例，集中补齐高频缺失的 `kind`。
+- **全部留 TODO 会让学习体验暂时缺演示**。这是本阶段的取舍：宁可没有演示，也不要一个错的演示；TODO 卡带上形态与建议，本身就是补齐清单。
 - **删除 `related_reading` / 独立图谱**可能让用户少了「通读全书」的入口。应对：保留 `/knowledge-map` 页面，定位为复盘。
 
 ## 已决策的边界问题

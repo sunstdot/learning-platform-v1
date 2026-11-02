@@ -15,7 +15,7 @@
 - **不设篇幅预算**：`body` 没有字数上下限，只要求不复述已讲过的内容。
 - **不折叠**：步骤内容区不得出现手风琴、展开箭头、档位切换、「显示答案」控件。
 - **学习雷达不动**：`KnowledgePanel.jsx` 与 `learning_radar` 生成链路本次完全不改。
-- **可视化宁缺毋滥**：拿不准就写 `todo`（含 `reason`），不勉强生成 `visual`；涉及真实运行数据（loss 曲线、生成质量、耗时）一律留 `todo`。
+- **可视化一律先留 TODO**：生成端 `visual` 恒为 `null`，每个小节必须写 `todo`，含 `form`（`interactive` / `video` / `diagram` / `animation`）、`reason`、`suggestion`；不做自动演示生成。
 - **原书文字只出现一次**：同一个 Step 内任意两个小节不得引用同一个 `chunk_id`。
 - **不覆盖用户数据**：迁移时保留 `aiCache` 中的笔记、答案、已完成的讲解。
 - 后端测试用 `cd backend && python3 -m pytest tests/ -q` 运行，全部用例必须通过后才能提交。
@@ -30,12 +30,12 @@
 | `backend/scripts/backfill_line_numbers.py`（新） | 给已解析的 `books/*.json` 回填行号 |
 | `backend/services/concepts.py`（新） | 概念台账的读取、按步骤过滤「已学概念」、按名称查概念 |
 | `backend/scripts/build_concepts.py`（新） | 从 `books/*.json` + `llm-course-original.json` 生成 `concepts.json` |
-| `backend/services/visual_specs.py`（新） | `VISUAL_KINDS` 枚举与每个 kind 的 `params` schema 校验 |
+| `backend/services/visual_specs.py`（新） | `VISUAL_KINDS` 枚举、`TODO_FORMS` 枚举与各自的校验 |
 | `backend/services/step_content.py`（新） | `step_v4` 小节结构、`validate_step_content()`、去重规则 |
-| `backend/prompts/step_content.py`（新） | 逐小节生成 `step_v4` 的 prompt |
+| `backend/prompts/step_content.py`（新） | 逐小节生成 `step_v4` 的 prompt（可视化一律留 todo） |
 | `backend/scripts/generate_step_v4.py`（新） | 生成指定 step 的 `step_v4` 并写入缓存 |
-| `frontend/src/components/StepVisual.jsx`（新） | 按 `visual.kind` 查表渲染，未知 kind 降级为 TODO 卡 |
-| `frontend/src/components/TodoCard.jsx`（新） | 展示 `todo.reason` / `todo.suggestion` |
+| `frontend/src/components/StepVisual.jsx`（新） | `visual` 非空时按 `kind` 查表渲染；为空时渲染 TODO 卡 |
+| `frontend/src/components/TodoCard.jsx`（新） | 展示 `todo.form` / `reason` / `suggestion` |
 | `frontend/src/components/BookLocator.jsx`（新） | 原书定位 + ≤12 行引用 |
 | `frontend/src/components/ActionContent.jsx`（改） | 新结构渲染；删除 `SourceExcerpt` 与折叠入口 |
 | `frontend/src/components/StepActionPanel.jsx`（改） | 删除 `KnowledgeMapSection` 与 `RelatedReading` 的调用 |
@@ -446,7 +446,7 @@ git commit -m "feat: 新增全书概念台账"
 
 ---
 
-### Task 3: 可视化枚举与参数校验
+### Task 3: 可视化枚举与 TODO 形态校验
 
 **Files:**
 - Create: `backend/services/visual_specs.py`
@@ -455,9 +455,10 @@ git commit -m "feat: 新增全书概念台账"
 **Interfaces:**
 - Consumes: 无
 - Produces:
-  - `VISUAL_KINDS: dict[str, set[str]]` — kind 到必填参数名的映射
+  - `VISUAL_KINDS: dict[str, set[str]]` — kind 到必填参数名的映射（本阶段不生成，供将来人工补齐时校验）
+  - `TODO_FORMS: set[str] = {"interactive", "video", "diagram", "animation"}`
   - `validate_visual(visual: dict) -> list[str]` — 返回错误列表，空列表表示合法
-  - `is_runtime_data_kind(topic: str) -> bool` — 判断主题是否涉及真实运行数据（loss 曲线、生成质量、耗时），命中则强制走 `todo`
+  - `validate_todo(todo: dict) -> list[str]` — 校验 `form` 合法、`reason` 非空
 
 - [ ] **Step 1: 写失败的测试**
 
@@ -465,7 +466,7 @@ git commit -m "feat: 新增全书概念台账"
 # backend/tests/test_visual_specs.py
 import unittest
 
-from services.visual_specs import VISUAL_KINDS, is_runtime_data_kind, validate_visual
+from services.visual_specs import TODO_FORMS, VISUAL_KINDS, validate_todo, validate_visual
 
 
 class VisualSpecTests(unittest.TestCase):
@@ -478,10 +479,15 @@ class VisualSpecTests(unittest.TestCase):
     def test_missing_required_param_is_rejected(self):
         self.assertTrue(validate_visual({"kind": "state_compare", "params": {}}))
 
-    def test_runtime_data_topics_must_use_todo(self):
-        self.assertTrue(is_runtime_data_kind("训练损失与验证损失随 step 的走势"))
-        self.assertTrue(is_runtime_data_kind("生成文本的质量变化"))
-        self.assertFalse(is_runtime_data_kind("zero_grad 与 step 的先后顺序"))
+    def test_todo_accepts_all_four_forms(self):
+        for form in TODO_FORMS:
+            self.assertEqual(validate_todo({"form": form, "reason": "需要演示", "suggestion": ""}), [])
+
+    def test_todo_rejects_unknown_form(self):
+        self.assertTrue(validate_todo({"form": "audio", "reason": "x", "suggestion": ""}))
+
+    def test_todo_requires_reason(self):
+        self.assertTrue(validate_todo({"form": "interactive", "suggestion": "x"}))
 
     def test_all_kinds_have_at_least_one_param(self):
         self.assertTrue(all(params for params in VISUAL_KINDS.values()))
@@ -499,13 +505,10 @@ Expected: FAIL，`ModuleNotFoundError`
 - [ ] **Step 3: 实现 `visual_specs.py`**
 
 ```python
-"""声明式可视化：kind 枚举与参数校验。
+"""可视化与 TODO 的枚举和校验。
 
-生成端只产出 {"kind", "title", "question", "params"}；前端按 kind 查组件表。
-kind 与 LearningVisual 中已有组件对应关系见 comments。
+本阶段生成端不产出 visual，全部写 todo；VISUAL_KINDS 保留给人工补齐时校验。
 """
-import re
-
 VISUAL_KINDS: dict[str, set[str]] = {
     "shape_transform": {"shapes"},      # tensor / model / heads
     "data_flow": {"stages"},            # pipeline / window
@@ -517,11 +520,11 @@ VISUAL_KINDS: dict[str, set[str]] = {
     "tokens": {"text"},                 # Tokenization
 }
 
-_RUNTIME_PATTERNS = re.compile(r"损失曲线|loss ?曲线|生成质量|训练耗时|真实运行|收敛速度|准确率变化")
+# interactive: 手动点击/拖拽；video: 视频；diagram: 静态图解；animation: 自动播放动画
+TODO_FORMS = {"interactive", "video", "diagram", "animation"}
 
 
 def validate_visual(visual: dict) -> list[str]:
-    errors: list[str] = []
     kind = (visual or {}).get("kind")
     if kind not in VISUAL_KINDS:
         return [f"未知的 visual.kind: {kind!r}"]
@@ -530,19 +533,24 @@ def validate_visual(visual: dict) -> list[str]:
         return ["visual.params 必须是对象"]
     missing = VISUAL_KINDS[kind] - set(params)
     if missing:
-        errors.append(f"{kind} 缺少参数: {', '.join(sorted(missing))}")
+        return [f"{kind} 缺少参数: {', '.join(sorted(missing))}"]
+    return []
+
+
+def validate_todo(todo: dict) -> list[str]:
+    form = (todo or {}).get("form")
+    errors: list[str] = []
+    if form not in TODO_FORMS:
+        errors.append(f"todo.form 必须是 {sorted(TODO_FORMS)} 之一，实际是 {form!r}")
+    if not (todo or {}).get("reason", "").strip():
+        errors.append("todo.reason 不能为空")
     return errors
-
-
-def is_runtime_data_kind(topic: str) -> bool:
-    """命中真实运行数据主题时，生成端必须写 todo 而不是 visual。"""
-    return bool(_RUNTIME_PATTERNS.search(topic or ""))
 ```
 
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `cd backend && python3 -m pytest tests/test_visual_specs.py -q`
-Expected: PASS（5 passed）
+Expected: PASS（7 passed）
 
 - [ ] **Step 5: 提交**
 
@@ -560,11 +568,11 @@ git commit -m "feat: 声明式可视化枚举与参数校验"
 - Test: `backend/tests/test_step_content.py`
 
 **Interfaces:**
-- Consumes: `services.visual_specs.validate_visual`、`services.concepts.find_concept`
+- Consumes: `services.visual_specs.validate_visual` / `validate_todo`、`services.concepts.find_concept`
 - Produces:
-  - `REQUIRED_KEYS = {"order", "action", "body", "new_concepts", "recall", "observable", "verify"}`
-  - `validate_section(section: dict, ledger: dict) -> list[str]`
-  - `validate_step_content(sections: list[dict], ledger: dict) -> list[str]` — 校验单节 + 跨节去重（`quote.chunk_id` 唯一、`quote.text` 两两相似度 < 0.5、`visual` 与 `todo` 二选一）
+  - `REQUIRED_KEYS = ("order", "action", "body", "new_concepts", "recall", "observable", "verify", "todo")`
+  - `validate_section(section: dict, ledger: dict, current_step: str | None = None) -> list[str]`
+  - `validate_step_content(sections: list[dict], ledger: dict, current_step: str | None = None) -> list[str]` — 校验单节 + 跨节去重（`quote.chunk_id` 唯一、`quote.text` 两两相似度 < 0.5）
   - 错误字符串统一以 `小节 {order}` 开头，便于定位
 
 - [ ] **Step 1: 写失败的测试**
@@ -591,8 +599,8 @@ def section(order=1, **overrides):
         "body": "本小节把前面准备好的组件串成一次参数更新。",
         "new_concepts": [{"id": "c_梯度清零", "name": "梯度清零", "plain": "每批开始前把梯度归零。"}],
         "recall": [{"id": "c_adamw", "line": "AdamW 已在前面讲过。"}],
-        "visual": {"kind": "state_compare", "title": "t", "question": "q", "params": {"steps": ["a", "b"]}},
-        "todo": None,
+        "visual": None,
+        "todo": {"form": "interactive", "reason": "需要看到梯度在 zero_grad 前后变化", "suggestion": "四个按钮模拟一次更新"},
         "quote": {"chunk_id": "chunk_001", "line_range": [12, 18], "text": "optimizer.zero_grad()"},
         "observable": "参数发生变化。",
         "verify": {"question": "q", "options": ["a", "b"], "answer": 0, "explanation": "e"},
@@ -613,14 +621,23 @@ class SectionTests(unittest.TestCase):
         errors = validate_section(section(new_concepts=[{"id": "c_adamw", "name": "AdamW", "plain": "x"}]), LEDGER, current_step="step_2")
         self.assertTrue(errors)
 
-    def test_visual_and_todo_are_mutually_exclusive(self):
-        errors = validate_section(section(todo={"reason": "需要真实曲线", "suggestion": "双曲线"}), LEDGER)
-        self.assertTrue(any("二选一" in e for e in errors))
+    def test_todo_is_required(self):
+        errors = validate_section(section(todo=None), LEDGER)
+        self.assertTrue(any("todo" in e for e in errors))
+
+    def test_todo_form_is_validated(self):
+        errors = validate_section(section(todo={"form": "audio", "reason": "x"}), LEDGER)
+        self.assertTrue(any("todo" in e for e in errors))
 
     def test_todo_reason_is_required(self):
-        errors = validate_section(section(visual=None, todo={"suggestion": "双曲线"}), LEDGER)
+        errors = validate_section(section(todo={"form": "video", "suggestion": "双曲线"}), LEDGER)
         self.assertTrue(any("reason" in e for e in errors))
 
+    def test_manually_filled_visual_is_still_validated(self):
+        bad = {"kind": "state_compare", "title": "t", "question": "q", "params": {}}
+        errors = validate_section(section(visual=bad, todo=None), LEDGER)
+        self.assertTrue(any("缺少参数" in e for e in errors))
+        self.assertFalse(any("必须写 todo" in e for e in errors))
     def test_same_chunk_twice_in_one_step_is_rejected(self):
         sections = [section(1), section(2)]
         errors = validate_step_content(sections, LEDGER)
@@ -644,12 +661,15 @@ Expected: FAIL，`ModuleNotFoundError`
 - [ ] **Step 3: 实现 `step_content.py`**
 
 ```python
-"""step_v4 小节结构校验：字段完整性、概念归属、可视化二选一、跨小节去重。"""
+"""step_v4 小节结构校验：字段完整性、概念归属、跨小节去重。
+
+本阶段 visual 恒为空、todo 必填；人工补齐 visual 后按同一套规则校验。
+"""
 import difflib
 from itertools import combinations
 
-from services.concepts import find_concept, normalize
-from services.visual_specs import is_runtime_data_kind, validate_visual
+from services.concepts import find_concept
+from services.visual_specs import validate_todo, validate_visual
 
 REQUIRED_KEYS = ("order", "action", "body", "new_concepts", "recall", "observable", "verify")
 QUOTE_MAX_LINES = 12
@@ -678,15 +698,22 @@ def validate_section(section: dict, ledger: dict, current_step: str | None = Non
         elif not recall.get("line"):
             errors.append(f"小节 {order} recall 缺少一句话提醒")
 
+    # 人工补齐后：visual 与 todo 二选一
     visual, todo = section.get("visual"), section.get("todo")
-    if bool(visual) == bool(todo):
-        errors.append(f"小节 {order} visual 与 todo 必须二选一")
     if visual:
         errors.extend(f"小节 {order} {e}" for e in validate_visual(visual))
-        if is_runtime_data_kind((visual.get("title", "") + visual.get("question", ""))):
-            errors.append(f"小节 {order} 涉及真实运行数据，应改为 todo")
-    if todo and not (todo.get("reason") or "").strip():
-        errors.append(f"小节 {order} todo 必须写 reason")
+        if todo:
+            errors.append(f"小节 {order} 已填 visual 时应清空 todo")
+    elif not todo:
+        errors.append(f"小节 {order} 必须写 todo")
+    else:
+        errors.extend(f"小节 {order} {e}" for e in validate_todo(todo))
+
+    visual = section.get("visual")
+    if visual:
+        errors.extend(f"小节 {order} {e}" for e in validate_visual(visual))
+        if todo:
+            errors.append(f"小节 {order} 已填 visual 时应清空 todo")
 
     quote = section.get("quote")
     if quote:
@@ -722,7 +749,7 @@ def validate_step_content(sections: list[dict], ledger: dict, current_step: str 
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `cd backend && python3 -m pytest tests/test_step_content.py -q`
-Expected: PASS（8 passed）
+Expected: PASS（10 passed）
 
 - [ ] **Step 5: 提交**
 
@@ -757,16 +784,21 @@ class PromptTests(unittest.TestCase):
         system, user = get_section_prompt(
             {"step_id": "step_17", "title": "训练循环", "type": "coding", "objective": "跑通"},
             {"order": 10, "action": "实现主循环", "detail": "原书代码"},
-            [{"name": "AdamW", "plain": "一种优化器"}],
+            [{"id": "c_adamw", "name": "AdamW", "plain": "一种优化器"}],
             "[1] 5.2 训练 LLM\n内容",
         )
         self.assertIn("已经教过", system)
         self.assertIn("AdamW", user)
 
-    def test_prompt_requires_visual_or_todo(self):
+    def test_prompt_requires_todo_with_form(self):
         system, _ = get_section_prompt({"step_id": "s", "title": "t", "type": "coding", "objective": "o"}, {"order": 1, "action": "a"}, [], "")
-        self.assertIn("todo", system)
+        self.assertIn("form", system)
+        self.assertIn("interactive", system)
         self.assertIn("reason", system)
+
+    def test_prompt_forbids_generating_visual(self):
+        system, _ = get_section_prompt({"step_id": "s", "title": "t", "type": "coding", "objective": "o"}, {"order": 1, "action": "a"}, [], "")
+        self.assertIn("visual 一律填 null", system)
 
     def test_prompt_forbids_repeating_recall_definitions(self):
         system, _ = get_section_prompt({"step_id": "s", "title": "t", "type": "coding", "objective": "o"}, {"order": 1, "action": "a"}, [], "")
@@ -788,12 +820,11 @@ Expected: FAIL，`ModuleNotFoundError`
 """逐小节生成 step_v4 内容的 prompt。
 
 一次只生成一个小节，保证每个小节的 body 只讲这一步的新机制；
-「已经教过什么」由概念台账提供。
+「已经教过什么」由概念台账提供。本阶段可视化一律留 todo。
 """
-from services.visual_specs import VISUAL_KINDS
+
 
 def get_section_prompt(step: dict, section: dict, learned: list[dict], chunks_text: str) -> tuple[str, str]:
-    kinds = "\n".join(f"- {kind}: 必填参数 {sorted(params)}" for kind, params in VISUAL_KINDS.items())
     learned_list = "\n".join(f"- {c['id']}: {c['name']}" for c in learned)
     system = f"""你是一位教学编排师，为「{step.get('title', '')}」这个步骤中的一个小节写内容。
 
@@ -808,18 +839,23 @@ def get_section_prompt(step: dict, section: dict, learned: list[dict], chunks_te
 - body: 本小节新增机制的解释。篇幅按内容复杂度决定，没有字数限制；凡是已经讲过的内容不要重复。
 - new_concepts: 本小节首次引入的概念数组（通常 0-2 个，内容多可更多）。每项 {{"id", "name", "plain"}}；plain 必须说人话，不复述术语本身。id 一律写成 `c_` + 概念名去掉空格和常见后缀（优化器/模型/函数/机制）的小写形式，例如「梯度清零」写成 `c_梯度清零`、「AdamW 优化器」写成 `c_adamw`。
 - recall: 与上文相关的已有概念数组，每项 {{"id", "name", "line"}}；line 一句话。
-- visual: 声明式交互演示，{{"kind", "title", "question", "params"}}。可用 kind 与必填参数：
-{kinds}
-- todo: 与 visual 二选一。**拿不准就填 todo**，{{"reason", "suggestion"}}，reason 说明为什么这里不做可视化。
+- visual: 本阶段**一律填 null**，不做可视化生成。
+- todo: 每个小节必填，{{"form", "reason", "suggestion"}}。form 取值与含义：
+  - interactive：手动点击/拖拽的交互演示
+  - video：视频
+  - diagram：静态图解
+  - animation：自动播放的动画
+  reason 写清「这里为什么需要演示」，suggestion 写清建议的做法，供人工补齐时参考。
 - quote: 原书引用，{{"chunk_id", "line_range", "text"}}，text 最多 12 行，只贴与本小节直接相关的片段。
 - observable: 本小节做完后应观察到什么（一句话）。
 - verify: 检查题，{{"question", "options", "answer", "explanation"}}。
 
-## 可视化判断原则（重要）
-- 只有当「拖动一个参数、看一个值如实随之变化」能准确表达机制时才写 visual。
-- 涉及真实运行数据的（loss 曲线、生成文本质量、训练耗时、收敛速度）一律写 todo，不要在前端编造数值。
-- 拿不准组件能否表达、或 params 说不清对应关系时，写 todo 并写清原因。
-- 宁可这一节只有 todo，也不要一个与机制不符的演示。
+## todo 的写法
+- 操作顺序、状态变化、矩阵形状这类能动手试的，form 选 interactive。
+- 分步骤推进的机制（前向、反向、逐 token 生成），form 选 animation。
+- 结构与关系（数据从哪来、几个组件怎么接），form 选 diagram。
+- 涉及真实运行数据的（loss 曲线、生成文本质量、训练耗时、收敛速度），form 选 video 或 interactive，并在 reason 里说明需要真实运行数据。
+- 不要在前端编造任何数值。
 
 ## 其他约束
 - 不要重复 recall 中概念的定义。
@@ -842,7 +878,7 @@ def get_section_prompt(step: dict, section: dict, learned: list[dict], chunks_te
 - [ ] **Step 4: 运行测试确认通过**
 
 Run: `cd backend && python3 -m pytest tests/test_step_content_prompt.py -q`
-Expected: PASS（3 passed）
+Expected: PASS（4 passed）
 
 - [ ] **Step 5: 提交**
 
@@ -886,7 +922,7 @@ class StepV4StorageTests(unittest.TestCase):
         self.data = Path(self.temp.name)
         (self.data / "cache" / "steps").mkdir(parents=True)
         self.sections = [{"order": 1, "action": "a", "body": "b", "new_concepts": [], "recall": [],
-                          "visual": None, "todo": {"reason": "r", "suggestion": "s"},
+                          "visual": None, "todo": {"form": "interactive", "reason": "r", "suggestion": "s"},
                           "quote": None, "observable": "o",
                           "verify": {"question": "q", "options": ["x"], "answer": 0, "explanation": "e"}}]
 
@@ -1035,10 +1071,10 @@ git commit -m "feat: step_v4 生成脚本与缓存写入"
 - Test: 手工验证（前端无测试框架），验收步骤见 Step 5
 
 **Interfaces:**
-- Consumes: `visual = {kind, title, question, params}`、`todo = {reason, suggestion}`
+- Consumes: `visual = {kind, title, question, params} | null`、`todo = {form, reason, suggestion}`
 - Produces:
-  - `<StepVisual visual={visual} todo={todo} />`：有 `visual` 且 kind 可映射时渲染演示；kind 不可映射或 `params` 缺失时渲染 `TodoCard` 并说明降级原因；只有 `todo` 时渲染 `TodoCard`
-  - `<TodoCard reason={string} suggestion={string} />`
+  - `<StepVisual visual={visual} todo={todo} />`：`visual` 为空时渲染 `TodoCard`；`visual` 非空但 kind 不可映射或 `params` 缺失时，渲染 `TodoCard` 并说明降级原因；否则渲染演示
+  - `<TodoCard form={string} reason={string} suggestion={string} />`，`form` 显示为中文标签
 
 - [ ] **Step 1: 建 kind 映射表**
 
@@ -1060,7 +1096,8 @@ const KIND_TO_TYPE = {
 };
 
 const REQUIRED_PARAMS = {
-  shape_transform: ["shapes"],  data_flow: ["stages"],
+  shape_transform: ["shapes"],
+  data_flow: ["stages"],
   state_compare: ["steps"],
   param_sweep: ["param", "range"],
   sequence_step: ["sequence"],
@@ -1075,13 +1112,14 @@ function missingParams(kind, params) {
 
 export default function StepVisual({ visual, todo }) {
   if (!visual) {
-    return <TodoCard reason={todo?.reason} suggestion={todo?.suggestion} />;
+    return <TodoCard form={todo?.form} reason={todo?.reason} suggestion={todo?.suggestion} />;
   }
   const type = KIND_TO_TYPE[visual.kind];
   const missing = missingParams(visual.kind, visual.params);
   if (!type || missing.length) {
     return (
       <TodoCard
+        form={todo?.form}
         reason={`可视化未生成：${!type ? `未知的演示类型 ${visual.kind}` : `缺少参数 ${missing.join("、")}`}`}
         suggestion={todo?.suggestion || visual.title}
       />
@@ -1095,10 +1133,18 @@ export default function StepVisual({ visual, todo }) {
 
 ```jsx
 // frontend/src/components/TodoCard.jsx
-export default function TodoCard({ reason, suggestion }) {
+const FORM_LABELS = {
+  interactive: "交互操作",
+  video: "视频",
+  diagram: "图解",
+  animation: "动画",
+};
+
+export default function TodoCard({ form, reason, suggestion }) {
   return (
     <section className="todo-card" aria-label="待补充的可视化">
       <strong>TODO：这里需要加一个可视化内容</strong>
+      <p className="todo-card__form">形态：{FORM_LABELS[form] || form || "待定"}</p>
       <p>{reason || "暂未确定合适的演示方式。"}</p>
       {suggestion && <p className="todo-card__suggestion">建议：{suggestion}</p>}
     </section>
@@ -1122,6 +1168,7 @@ export default function TodoCard({ reason, suggestion }) {
 }
 .todo-card strong { color: var(--td-text-secondary, #666); }
 .todo-card p { margin: 6px 0 0; }
+.todo-card__form { color: var(--td-primary, #1677ff); font-weight: 500; }
 .todo-card__suggestion { color: var(--td-text-muted, #999); }
 ```
 
@@ -1153,9 +1200,9 @@ export default function LearningVisual({ visualization }) {
 - [ ] **Step 5: 手工验证三种分支**
 
 在浏览器里打开任一步骤页，临时把 `ActionContent` 里渲染的 `visual` / `todo` 造出来验证：
-1. 合法 `visual` → 出现交互演示。
-2. `visual.kind` 改成 `"unknown"` → 出现 TODO 卡，文案含「未知的演示类型」。
-3. 只给 `todo` → 出现 TODO 卡，文案含 `reason`。
+1. `visual: null` + `todo: {form: "interactive", reason, suggestion}` → 出现 TODO 卡，能看到「形态：交互操作」、原因与建议。
+2. `visual.kind` 改成 `"unknown"` 且给了 `todo` → 出现 TODO 卡，文案含「未知的演示类型」。
+3. 合法 `visual` 且 `todo: null` → 出现交互演示（人工补齐后的路径）。
 
 - [ ] **Step 6: 提交**
 
@@ -1385,10 +1432,11 @@ class Step17DedupTests(unittest.TestCase):
         ledger = load_ledger("build-a-large-language-model-cn", DATA_DIR)
         self.assertEqual(validate_step_content(payload["sections"], ledger, current_step="step_17"), [])
 
-    def test_every_section_has_visual_or_todo(self):
+    def test_every_section_has_a_todo_with_form(self):
         payload = load_step_v4("step_17", DATA_DIR)
         for section in payload["sections"]:
-            self.assertTrue(bool(section.get("visual")) != bool(section.get("todo")), section["order"])
+            self.assertIsNone(section.get("visual"), section["order"])
+            self.assertIn(section["todo"]["form"], {"interactive", "video", "diagram", "animation"})
 
 
 if __name__ == "__main__":
@@ -1410,10 +1458,10 @@ Expected: 打印 14 行「小节 N ok」与「已写入 step_17，14 个小节�
 Run: `cd backend && python3 -m pytest tests/test_step17_dedup.py -q`
 Expected: PASS（2 passed）
 
-- [ ] **Step 5: 统计 TODO 与演示比例**
+- [ ] **Step 5: 统计 TODO 形态分布**
 
-Run: `cd backend && python3 -c "import json;p=json.load(open('data/cache/steps/build-a-large-language-model-cn__从零构建一个大语言模型-d0f7b127/step_17.json'));s=p['stepDetail']['step_v4']['sections'];print('visual',sum(1 for x in s if x.get('visual')),'todo',sum(1 for x in s if x.get('todo')))"`
-Expected: 两者之和等于 14；TODO 比例高低都可以接受，但每条都要有 `reason`
+Run: `cd backend && python3 -c "import json,collections;p=json.load(open('data/cache/steps/build-a-large-language-model-cn__从零构建一个大语言模型-d0f7b127/step_17.json'));s=p['stepDetail']['step_v4']['sections'];print(collections.Counter(x['todo']['form'] for x in s));print('visual',sum(1 for x in s if x.get('visual')))"`
+Expected: 14 个小节全部有 todo，`visual` 为 0；形态分布供后续补齐时排优先级
 
 - [ ] **Step 6: 提交**
 
@@ -1434,10 +1482,10 @@ git commit -m "feat: 生成 step_17 线性小节内容并固化去重回归测�
 | 小节扁平结构（`body`/`new_concepts`/`recall`/`visual`/`quote`/`observable`/`verify`/`todo`） | Task 4、Task 5 |
 | 篇幅不限，只约束不重复 | Task 4（只校验概念归属与去重，无长度校验）、Task 5（prompt 明确） |
 | `quote` ≤12 行、每个 Step 内 chunk 唯一 | Task 4 |
-| 声明式 `visual.kind` + 参数校验 | Task 3、Task 7 |
-| 拿不准留 `todo`，涉及真实运行数据必须 `todo` | Task 3（`is_runtime_data_kind`）、Task 4（校验）、Task 5（prompt） |
+| 可视化一律留 TODO（`form` 四种形态） | Task 3（`TODO_FORMS`）、Task 4（校验）、Task 5（prompt 规定 visual 恒为 null） |
+| `visual` 字段保留，人工补齐时按 kind 与 params 校验 | Task 3、Task 4、Task 7 |
 | 前端按 kind 查表，废弃标题正则 | Task 7、Task 8 |
-| 未知 kind 降级为 TODO 卡 | Task 7 |
+| 未填 `visual` 时渲染 TODO 卡（含形态、原因、建议） | Task 7 |
 | 原书定位 + 短引用替代整段 | Task 1、Task 8 |
 | 前置知识内联，删除 `knowledge_map` 列表与 `related_reading` | Task 9 |
 | 检查题答案常驻显示 | Task 8 |
