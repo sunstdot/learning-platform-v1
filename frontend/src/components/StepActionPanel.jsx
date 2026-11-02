@@ -418,8 +418,16 @@ export default function StepActionPanel({
     onAiCacheUpdate("learning", next);
     onAiCacheUpdate("autopilotIdx", next.actionIndex);
   };
+  // step_v4 是逐小节生成的新内容（扁平小节结构）；没有生成结果的步骤继续用 v3 的 refinement。
+  const sectionV4 = (position, action) => {
+    const sections = stepDetail?.step_v4?.sections;
+    if (!Array.isArray(sections)) return null;
+    return sections.find((item) => item.order === position + 1 && (!item.action || item.action === action?.action))
+      || sections.find((item) => item.order === position + 1)
+      || null;
+  };
   const contentProps = (index, action) => ({
-    action, index, refinement: actionRefinement(refinement, index, action),
+    action, index, refinement: sectionV4(index, action) || actionRefinement(refinement, index, action),
     bookId, stepTitle: currentStep.title, stepObjective: currentStep.objective || "",
     learning, onLearningUpdate: updateLearning,
     savedExplanation: aiCache?.autopilot?.[index],

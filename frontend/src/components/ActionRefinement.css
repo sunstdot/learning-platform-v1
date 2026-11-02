@@ -33,11 +33,58 @@
   border-radius: 8px;
   padding: 12px 14px;
   margin: 12px 0;
-  background: var(--td-surface-muted, #fafafa);
+  background: var(--td-surface-alt, #f5f4f1);
   font-size: 13px;
   line-height: 1.7;
 }
-.todo-card strong { color: var(--td-text-secondary, #666); }
+.todo-card__title { margin: 0; font-size: 13px; font-weight: 600; color: var(--td-text-secondary, #292524); }
 .todo-card p { margin: 6px 0 0; }
-.todo-card__form { color: var(--td-primary, #1677ff); font-weight: 500; }
-.todo-card__suggestion { color: var(--td-text-muted, #999); }
+.todo-card__form { color: var(--td-primary, #0d9488); font-weight: 500; }
+.todo-card__suggestion { color: var(--td-text-muted, #3b3835); }
+
+.book-locator {
+  margin: 16px 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--td-border, #e8e6e1);
+}
+.book-locator__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.book-locator__title { margin: 0; font-size: 14px; font-weight: 600; color: var(--td-text-secondary, #292524); }
+.book-locator__link {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--td-primary, #0d9488);
+  cursor: pointer;
+}
+.book-locator__link:disabled { color: var(--td-text-muted, #3b3835); cursor: default; }
+.book-locator__error { margin: 0 0 8px; font-size: 12.5px; color: var(--td-danger, #ef4444); }
+.book-locator__code {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--td-surface-alt, #f5f4f1);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.book-locator__code code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; }
+
+.action-refinement__recall {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--td-border, #e8e6e1);
+  color: var(--td-text-muted, #3b3835);
+}
+.action-refinement__recall p { margin: 4px 0; }
+.action-refinement__concepts { margin: 16px 0; display: grid; gap: 8px; }
+.action-refinement__concepts strong { font-size: 13px; color: var(--td-text-secondary, #292524); }
+.action-refinement__concepts p { margin: 4px 0 0; }
