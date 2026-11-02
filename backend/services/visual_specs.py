@@ -17,11 +17,25 @@ VISUAL_KINDS: dict[str, set[str]] = {
 TODO_FORMS = {"interactive", "video", "diagram", "animation"}
 
 
+def _text_error(todo: dict, field: str) -> str | None:
+    """校验字符串字段：缺失/空白/非字符串都算错误，绝不抛异常（输入来自 LLM）。"""
+    value = (todo or {}).get(field)
+    if value is None:
+        return f"todo.{field} 不能为空"
+    if not isinstance(value, str):
+        return f"todo.{field} 必须是字符串，实际是 {value!r}"
+    if not value.strip():
+        return f"todo.{field} 不能为空"
+    return None
+
+
 def validate_visual(visual: dict) -> list[str]:
-    kind = (visual or {}).get("kind")
-    if kind not in VISUAL_KINDS:
+    if not isinstance(visual, dict):
+        return ["visual 必须是对象"]
+    kind = visual.get("kind")
+    if not isinstance(kind, str) or kind not in VISUAL_KINDS:
         return [f"未知的 visual.kind: {kind!r}"]
-    params = (visual or {}).get("params") or {}
+    params = visual.get("params") or {}
     if not isinstance(params, dict):
         return ["visual.params 必须是对象"]
     missing = VISUAL_KINDS[kind] - set(params)
@@ -31,10 +45,14 @@ def validate_visual(visual: dict) -> list[str]:
 
 
 def validate_todo(todo: dict) -> list[str]:
-    form = (todo or {}).get("form")
+    if not isinstance(todo, dict):
+        return ["todo 必须是对象"]
+    form = todo.get("form")
     errors: list[str] = []
-    if form not in TODO_FORMS:
+    if not isinstance(form, str) or form not in TODO_FORMS:
         errors.append(f"todo.form 必须是 {sorted(TODO_FORMS)} 之一，实际是 {form!r}")
-    if not (todo or {}).get("reason", "").strip():
-        errors.append("todo.reason 不能为空")
+    for field in ("reason", "suggestion"):
+        error = _text_error(todo, field)
+        if error:
+            errors.append(error)
     return errors
