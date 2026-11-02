@@ -42,9 +42,9 @@ class GenerateStepV4Tests(unittest.TestCase):
             "goal": "g", "title": "t",
             "steps": [
                 {"step_id": "step_1", "title": "第一步", "type": "concept", "objective": "o1",
-                 "key_concepts": [], "chapter_refs": ["1.章.md - 1.1 节"]},
+                 "key_concepts": [], "chapter_refs": ["1.第一章.md - 1.1 节"]},
                 {"step_id": "step_2", "title": "第二步", "type": "coding", "objective": "o2",
-                 "key_concepts": ["A"], "chapter_refs": ["1.章.md - 1.2 节"]},
+                 "key_concepts": ["A"], "chapter_refs": ["1.第一章.md - 1.2 节"]},
             ],
             "lessons": {"step_2": {"action_steps": [
                 {"order": 1, "action": "甲", "detail": "d1"},
@@ -52,8 +52,12 @@ class GenerateStepV4Tests(unittest.TestCase):
             ]}},
         }
         book = {"book_id": "build-a-large-language-model-cn", "title": "书", "chunks": [
-            {"id": "chunk_001", "heading": "1.2 节", "content": "原文一"},
-            {"id": "chunk_002", "heading": "1.3 节", "content": "原文二"},
+            {"id": "chunk_001", "heading": "1.第一章.md", "level": 1, "content": ""},
+            {"id": "chunk_002", "heading": "1.2 节", "content": "原文一"},
+            {"id": "chunk_003", "heading": "1.3 节", "content": "原文二"},
+            # 同章的 Listing 与空正文块：候选池要带上前者、丢掉后者。
+            {"id": "chunk_004", "heading": "Listing 1.2", "content": "for step in range(n):"},
+            {"id": "chunk_005", "heading": "1.4 空节", "content": ""},
         ]}
         ledger = {"book_id": "build-a-large-language-model-cn",
                   "step_order": ["step_1", "step_2"],
@@ -61,6 +65,7 @@ class GenerateStepV4Tests(unittest.TestCase):
         self._write("curriculum/llm-course-original.json", original)
         self._write("books/build-a-large-language-model-cn.json", book)
         self._write("curriculum/concepts.json", ledger)
+        self.ledger = ledger
         self.script = _load_script()
 
     def _write(self, name, value):
@@ -103,10 +108,33 @@ class GenerateStepV4Tests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("step_9", out)
 
+    def test_candidate_pool_includes_listings_but_not_empty_chunks(self):
+        code, out = self._run("step_2", "--dry-run")
+        self.assertEqual(code, 0)
+        # 1.2 节 + 1.3 节 + Listing 1.2；1.4 空节与空正文的章头都不进池。
+        self.assertIn("来自 3 个 chunk", out)
+        text = self.script.chunks_text(
+            {"chapter_refs": ["1.第一章.md - 1.2 节"]},
+            json.loads((self.data / "books/build-a-large-language-model-cn.json").read_text()))
+        self.assertIn("原文一", text)
+        self.assertIn("for step in range(n):", text)
+
+    def test_visual_must_be_null(self):
+        visual = {"kind": "tokens", "title": "分词", "params": {"text": "hello wall"}}
+        payloads = iter([_payload(visual=visual, todo=None), _payload()])
+        code, out = self._run("step_2", chat=lambda *a, **k: json.dumps(next(payloads)))
+        self.assertEqual(code, 1)
+        self.assertIn("小节 1 visual 必须为 null", out)
+        self.assertIn("涉及小节：1", out)
+        # 合法 visual + 空 todo 能通过 validate_step_content，所以脚本必须自己拒。
+        self.assertEqual(self.script.validate_step_content(
+            [{**_payload(visual=visual, todo=None), "order": 1, "action": "甲"}], self.ledger), [])
+        self.assertFalse(cache_directory(self.data).exists())
+
     def test_duplicate_chunk_reports_sections_and_skips_cache(self):
         payloads = iter([
-            _payload(quote={"chunk_id": "chunk_001", "line_range": [1, 2], "text": "原文一"}),
-            _payload(quote={"chunk_id": "chunk_001", "line_range": [3, 4], "text": "完全不同的内容"}),
+            _payload(quote={"chunk_id": "chunk_002", "line_range": [1, 2], "text": "原文一"}),
+            _payload(quote={"chunk_id": "chunk_002", "line_range": [3, 4], "text": "完全不同的内容"}),
         ])
         code, out = self._run("step_2", chat=lambda *a, **k: json.dumps(next(payloads)))
         self.assertEqual(code, 1)
@@ -116,11 +144,11 @@ class GenerateStepV4Tests(unittest.TestCase):
         self.assertFalse(cache_directory(self.data).exists())
 
     def test_success_keeps_quote_and_null_visual(self):
-        quote = {"chunk_id": "chunk_001", "line_range": [1, 2], "text": "原文一"}
+        quote = {"chunk_id": "chunk_002", "line_range": [1, 2], "text": "原文一"}
         payloads = iter([
             _payload(quote=quote),
             # visual 恒为 null、todo 必填；quote 原样保留，不能被合并步骤弄丢。
-            _payload(quote={"chunk_id": "chunk_002", "line_range": [5, 6],
+            _payload(quote={"chunk_id": "chunk_003", "line_range": [5, 6],
                             "text": "for epoch in range(num_epochs):"},
                      visual=None),
         ])

@@ -77,6 +77,9 @@ def refined_lesson(step_id, data_dir=DATA_DIR):
         saved = json.loads(saved_path.read_text()).get('stepDetail') or {}
         if 'learning_radar' in saved:
             lesson['learning_radar'] = saved['learning_radar']
+        # step_v4 是生成结果，重建 detail 时同样从缓存透传，否则每次 v3 刷新都要重花 LLM 调用。
+        if 'step_v4' in saved:
+            lesson['step_v4'] = saved['step_v4']
     return lesson
 
 

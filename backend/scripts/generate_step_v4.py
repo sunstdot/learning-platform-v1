@@ -25,24 +25,95 @@ DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 QUOTE_PREVIEW = 40
 
 
-def chunks_for(step, book):
-    """Book chunks that `chapter_refs` names and that actually carry text.
+SECTION_EXCERPT = 1200
+NEIGHBOR_EXCERPT = 500
+CHAPTER_FILE = re.compile(r"\.md$")
 
-    A referenced chunk with an empty body gives the model nothing to quote and
-    only invites several sections to fall back on the same chunk id, so it is
-    dropped: the prompt then says there is no excerpt for this section.
+
+def _squash(text):
+    """章节名比对前压掉空白：`附录A.PyTorch简介` 与 `附录A. PyTorch简介` 是同一章。"""
+    return re.sub(r"\s+", "", text or "")
+
+
+def section_refs(step):
+    """`"5.章.md - 5.2 训练 LLM"` → `("5.章", "5.2 训练 LLM")`：章节文件名与小节标题。"""
+    refs = []
+    for ref in step.get("chapter_refs", []):
+        chapter, _, title = ref.partition(" - ")
+        chapter = _squash(CHAPTER_FILE.sub("", chapter))
+        title = (title or ref).strip()
+        if chapter or title:
+            refs.append((chapter, title))
+    return refs
+
+
+def _in_section(heading, title):
+    """标题属于该小节：同名，或以「5.2 」开头的子标题（5.2.1 等）。"""
+    return bool(title) and (heading == title or heading.startswith(title + " "))
+
+
+def _is_chapter(chunk):
+    """章节文件头（`5.xxx.md`、`附录D.xxx.md`）：空正文，仅用于起一章。"""
+    return (CHAPTER_FILE.search(chunk.get("heading") or "")
+            and str(chunk.get("level")) == "1")
+
+
+def _chapter_of(book):
+    """chunk id → 所属章标题。
+
+    书里的 `chapter_path` 不可靠（Listing 会把父路径顶掉），
+    改按文件顺序：以 `.md` 结尾的 level 1 块是章边界，其后的块都归这一章。
     """
-    headings = {ref.split(" - ")[-1].strip() for ref in step.get("chapter_refs", [])}
-    return [
-        chunk for chunk in book.get("chunks", [])
-        if chunk.get("heading") in headings and (chunk.get("content") or "").strip()
-    ]
+    owners = {}
+    chapter = ""
+    for chunk in book.get("chunks", []):
+        heading = (chunk.get("heading") or "").strip()
+        if _is_chapter(chunk):
+            chapter = _squash(CHAPTER_FILE.sub("", heading))
+        owners[chunk.get("id")] = chapter
+    return owners
+
+
+def chunk_scope(step, book):
+    """候选 chunk 与截断长度：小节本身（含子标题、Listing）最多，同章其余块作补充。
+
+    只按小节标题精确匹配时，一个 step 往往只剩一两个 chunk，
+    而「同一 step 内 chunk_id 不得重复」要求候选数多于小节数，
+    所以把 chapter_refs 里的章节文件也展开：同章的其它块以更短的摘录进候选池。
+    空正文的块一律丢掉：它们给不出可引用的原文，只会让多个小节抢同一个 chunk。
+    """
+    refs = section_refs(step)
+    if not refs:
+        return []
+    chapters = _chapter_of(book)
+    scope = []
+    for chunk in book.get("chunks", []):
+        if not (chunk.get("content") or "").strip():
+            continue
+        heading = (chunk.get("heading") or "").strip()
+        chapter = chapters.get(chunk.get("id"), "")
+        limit = 0
+        for ref, title in refs:
+            if ref and chapter != ref:
+                continue
+            # 只有章节文件的引用（「附录C.习题解答.md」）等于引用整章。
+            if _in_section(heading, title) or title == ref:
+                limit = max(limit, SECTION_EXCERPT)
+            elif limit == 0:
+                limit = NEIGHBOR_EXCERPT
+        if limit:
+            scope.append((chunk, limit))
+    return scope
+
+
+def chunks_for(step, book):
+    return [chunk for chunk, _ in chunk_scope(step, book)]
 
 
 def chunks_text(step, book):
     return "\n\n".join(
-        f"[{chunk['id']}] {chunk['heading']}\n{chunk['content'].strip()[:1200]}"
-        for chunk in chunks_for(step, book)
+        f"[{chunk['id']}] {chunk['heading']}\n{chunk['content'].strip()[:limit]}"
+        for chunk, limit in chunk_scope(step, book)
     )
 
 
@@ -108,6 +179,7 @@ def main(argv=None, data_dir=DATA):
         print(f"原书片段 {len(text)} chars，来自 {len(chunks_for(step, book))} 个 chunk")
 
     sections = []
+    visual_errors = []
     for section in original["lessons"][step_id]["action_steps"]:
         system, user = get_section_prompt(step, section, learned, text)
         if dry_run:
@@ -115,7 +187,14 @@ def main(argv=None, data_dir=DATA):
             continue
         payload = _parse_payload(chat([{"role": "user", "content": user}], system_prompt=system),
                                 section["order"])
-        # 只补 order/action，其余字段（visual 必须是 null、quote 的 chunk_id/text）原样保留。
+        # 本阶段 visual 恒为 null。校验器接受「visual 合法 + todo 为空」，
+        # 所以这里必须自己拒掉，否则人工补齐前的占位演示会混进缓存。
+        if payload.get("visual") is not None:
+            visual_errors.append(
+                f"小节 {section['order']} visual 必须为 null，实际是 "
+                f"{json.dumps(payload['visual'], ensure_ascii=False)[:120]}"
+            )
+        # 只补 order/action，其余字段（quote 的 chunk_id/text 等）原样保留。
         payload.update(order=section["order"], action=section["action"])
         sections.append(payload)
         print(f"小节 {section['order']} ok")
@@ -123,7 +202,7 @@ def main(argv=None, data_dir=DATA):
     if dry_run:
         return 0
 
-    errors = validate_step_content(sections, ledger, current_step=step_id)
+    errors = visual_errors + validate_step_content(sections, ledger, current_step=step_id)
     if errors:
         print("校验失败，未写入缓存：")
         print("\n".join(_conflict_report(sections, errors)))

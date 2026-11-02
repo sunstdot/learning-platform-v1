@@ -85,6 +85,21 @@ class RefinementTests(unittest.TestCase):
         self.write(service.cache_directory(self.data).relative_to(self.data)/'step_1.json',entry)
         self.assertEqual(service.refined_lesson('step_1',self.data)['learning_radar'],entry['stepDetail']['learning_radar'])
 
+    def test_step_v4_survives_v3_rebuild_and_refresh(self):
+        sections=[{'order':1,'action':'原小节','body':'生成内容','new_concepts':[],'recall':[],'visual':None,
+                   'todo':{'form':'diagram','reason':'r','suggestion':'s'},'quote':None,'observable':'o',
+                   'verify':{'question':'q','options':['a'],'answer':0,'explanation':'e'}}]
+        path=service.cache_directory(self.data)/'step_1.json'
+        entry=json.loads(path.read_text())
+        entry['stepDetail']['step_v4']={'content_version':4,'sections':sections}
+        path.write_text(json.dumps(entry,ensure_ascii=False))
+        self.assertEqual(service.refined_lesson('step_1',self.data)['step_v4'],entry['stepDetail']['step_v4'])
+        service.install_refinements(self.data,refresh=True)
+        installed=json.loads(path.read_text())
+        self.assertEqual(installed['stepDetail']['step_v4'],{'content_version':4,'sections':sections})
+        self.assertEqual(installed['stepDetail']['learning_radar'],self.original['lessons']['step_1']['learning_radar'])
+        self.assertEqual(installed['aiCache'],self.old_ai)
+
     def test_inline_legacy_cache_is_migrated_with_notes_and_sidebar(self):
         p=service.cache_directory(self.data)/'step_1.json';p.unlink()
         idx=json.loads((self.data/'cache/plans.json').read_text())
