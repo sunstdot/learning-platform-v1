@@ -359,7 +359,7 @@ function Optimization({ title }) {
 
 const VIEWS = { pipeline: Pipeline, tokens: Tokenization, window: Window, embedding: Embedding, attention: Attention, normalization: Normalization, loss: Loss, training: Training, sampling: Sampling, classification: Classification, instruction: Instruction, lora: Lora, environment: Environment, tensor: TensorShapes, heads: Heads, residual: Residual, model: ModelShapes, checkpoint: Checkpoint, debugging: Debugging, optimization: Optimization, addition: TensorAddition, ffn: FeedForward, transfer: MatrixTransfer, sharing: WeightSharing, evaluation: Evaluation, lossAverage: LossAverage, classificationMetrics: ClassificationMetrics, classAxis: ClassAxis };
 
-// 声明式 visual 的 kind → 视图组件。kind 是唯一路由依据，不再按标题正则猜组件。
+// 声明式 visual 的 kind → 视图组件。新内容唯一的路由依据。
 const KIND_TO_VIEW = {
   shape_transform: "tensor",
   data_flow: "pipeline",
@@ -371,10 +371,38 @@ const KIND_TO_VIEW = {
   tokens: "tokens",
 };
 
+// 降级路径：只为没有 kind 的历史 v3 数据（visualization.type + 标题）保留，新内容不得走这条路。
+function legacyViewKey(type, title) {
+  if (type === "training" && /参数引用/.test(title)) return "optimizerReference";
+  if (type === "pipeline") {
+    if (/相加/.test(title)) return "addition";
+    if (/FFN/.test(title)) return "ffn";
+    if (/类别轴/.test(title)) return "classAxis";
+    if (/迁移|矩阵方向/.test(title)) return "transfer";
+    if (/评估|三组实验/.test(title)) return "evaluation";
+    if (/自动微分|反向传播|backward|梯度/.test(title)) return "training";
+    if (/残差|快捷连接/.test(title)) return "residual";
+    if (/保存|恢复|检查点/.test(title)) return "checkpoint";
+    if (/调试|排错/.test(title)) return "debugging";
+    if (/GPT|模型.*形状|数据流/.test(title)) return "model";
+    if (/张量|矩阵|形状|维度/.test(title)) return "tensor";
+    if (/环境|CPU|存储/.test(title)) return "environment";
+  }
+  if (type === "attention" && /多头|拆头|分头|合头|每个头/.test(title)) return "heads";
+  if (type === "embedding" && /复制|共享/.test(title)) return "sharing";
+  if (type === "loss" && /曲线|过拟合/.test(title)) return "evaluation";
+  if (type === "loss" && /分母|评估token/.test(title)) return "lossAverage";
+  if (type === "classification" && /准确率|错误/.test(title)) return "classificationMetrics";
+  if (type === "instruction" && /Ollama|评估/.test(title)) return "evaluation";
+  if (type === "training" && /预热|余弦|调度|裁剪/.test(title)) return "optimization";
+  return type;
+}
+
 export default function LearningVisual({ visualization }) {
-  // visualization.type 是旧 v3 数据的字段，保留以便旧内容仍可渲染。
-  const key = KIND_TO_VIEW[visualization?.kind] || visualization?.type;
-  const View = VIEWS[key];
+  const hasKind = Boolean(visualization && visualization.kind);
+  // kind 存在时只看 kind：未知 kind 交回 StepVisual 渲染 TODO 卡，不再按标题猜组件。
+  const key = hasKind ? KIND_TO_VIEW[visualization.kind] : legacyViewKey(visualization?.type, visualization?.title || "");
+  const View = key === "optimizerReference" ? OptimizerReference : VIEWS[key];
   if (!View) return null;
   return <section className="learning-visual" aria-label={visualization.title}>
     <h3>{visualization.title}</h3><p className="action-refinement__muted">可交互的教学示例 · 数值在本页计算</p><View title={visualization.title} params={visualization.params} />
