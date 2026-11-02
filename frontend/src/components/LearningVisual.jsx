@@ -390,6 +390,6 @@ export default function LearningVisual({ visualization }) {
   const View = chooseViewKey(visualization) === 'optimizerReference' ? OptimizerReference : VIEWS[chooseViewKey(visualization)];
   if (!View) return null;
   return <section className="learning-visual" aria-label={visualization.title}>
-    <h3>{visualization.title}</h3><p className="action-refinement__muted">可交互的教学示例 · 数值在本页计算</p><View title={visualization.title} />
+    <h3>{visualization.title}</h3><p className="action-refinement__muted">可交互的教学示例 · 数值在本页计算</p><View title={visualization.title} params={visualization.params} />
   </section>;
 }
