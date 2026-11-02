@@ -11,12 +11,20 @@ from services.llm_client import chat
 # ---------------------------------------------------------------------------
 
 def split_markdown(content: str) -> list[dict]:
-    """Split markdown content by headings (# through ####) into chunks."""
+    """Split markdown content by headings (# through ####) into chunks.
+
+    Every chunk also records where it sits in the source markdown. Line numbers
+    are 1-based and inclusive: ``start_line`` is the heading line, ``end_line``
+    is the line before the next heading (the last non-blank line for the final
+    chunk), and ``content_start_line`` / ``content_end_line`` delimit the body
+    without the heading and without trailing blank lines.
+    """
 
     heading_pattern = re.compile(r"^(#{1,4})\s+(.+)$", re.MULTILINE)
     matches = list(heading_pattern.finditer(content))
 
     if not matches:
+        total_lines = len(content.splitlines()) or 1
         return [
             {
                 "id": "chunk_001",
@@ -25,6 +33,10 @@ def split_markdown(content: str) -> list[dict]:
                 "chapter_path": [],
                 "content": content.strip(),
                 "content_type": "concept",
+                "start_line": 1,
+                "end_line": total_lines,
+                "content_start_line": 1,
+                "content_end_line": total_lines,
             }
         ]
 
@@ -39,6 +51,24 @@ def split_markdown(content: str) -> list[dict]:
         content_start = match.end()
         content_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(content)
         chunk_content = content[content_start:content_end].strip()
+
+        heading_line = content.count("\n", 0, match.start()) + 1
+        content_start_line = heading_line + 1
+
+        # The body ends at the last non-whitespace character before the next heading.
+        last_char = content_end
+        while last_char > content_start and content[last_char - 1] in " \t\r\n":
+            last_char -= 1
+        content_end_line = (
+            content.count("\n", 0, last_char) + 1 if last_char > content_start else content_start_line
+        )
+
+        # The chunk spans up to the line before the next heading; the final chunk
+        # ends on its last non-blank line rather than after a trailing newline.
+        if idx + 1 < len(matches):
+            end_line = content.count("\n", 0, matches[idx + 1].start())
+        else:
+            end_line = content_end_line
 
         # Maintain the ancestor stack: pop until top level < current level
         while stack and stack[-1][0] >= level:
@@ -58,6 +88,10 @@ def split_markdown(content: str) -> list[dict]:
                 "chapter_path": chapter_path,
                 "content": chunk_content,
                 "content_type": "concept",  # default, overwritten by annotation
+                "start_line": heading_line,
+                "end_line": end_line,
+                "content_start_line": content_start_line,
+                "content_end_line": content_end_line,
             }
         )
 
