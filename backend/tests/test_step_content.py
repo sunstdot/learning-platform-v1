@@ -69,5 +69,43 @@ class SectionTests(unittest.TestCase):
         self.assertTrue(any("相似" in e for e in validate_step_content(sections, LEDGER)))
 
 
+class DesignDecisionTests(unittest.TestCase):
+    """钉住 Task 4 的两处裁决，避免后续任务无意识改回去。"""
+
+    def test_visual_without_todo_key_is_valid(self):
+        visual = {"kind": "state_compare", "params": {"steps": ["a", "b"]}}
+        payload = section(visual=visual)
+        payload.pop("todo")
+        self.assertEqual(validate_section(payload, LEDGER), [])
+
+    def test_missing_visual_params_reported_exactly_once(self):
+        visual = {"kind": "state_compare", "title": "t", "question": "q", "params": {}}
+        errors = validate_section(section(visual=visual, todo=None), LEDGER)
+        self.assertEqual(len([e for e in errors if "缺少参数" in e]), 1)
+
+
+class BadShapeTests(unittest.TestCase):
+    """输入来自 LLM：形状不对要报错，不能抛异常丢光已收集的错误。"""
+
+    def test_non_string_concept_name_does_not_raise(self):
+        errors = validate_section(section(new_concepts=[{"id": "c_a", "name": 123, "plain": "p"}]), LEDGER)
+        self.assertTrue(any("字符串 name" in e for e in errors))
+
+    def test_unhashable_chunk_id_does_not_raise(self):
+        quote = {"chunk_id": ["chunk_001"], "text": "a = 1"}
+        errors = validate_step_content([section(1, quote=quote), section(2, quote=quote)], LEDGER)
+        self.assertTrue(any("chunk_id" in e for e in errors))
+
+    def test_empty_quote_text_cannot_bypass_dedup(self):
+        for text in ("", "   ", ["optimizer.zero_grad()"]):
+            errors = validate_section(section(quote={"chunk_id": "chunk_001", "text": text}), LEDGER)
+            self.assertTrue(any("quote.text" in e for e in errors), text)
+
+    def test_empty_visual_dict_reports_missing_kind(self):
+        errors = validate_section(section(visual={}, todo=None), LEDGER)
+        self.assertTrue(any("未知的 visual.kind" in e for e in errors))
+        self.assertFalse(any("必须写 todo" in e for e in errors))
+
+
 if __name__ == "__main__":
     unittest.main()

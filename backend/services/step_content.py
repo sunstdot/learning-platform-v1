@@ -26,9 +26,13 @@ def _validate_concepts(order, section: dict, ledger: dict, current_step: str | N
         if not isinstance(concept, dict):
             errors.append(f"小节 {order} new_concepts 项必须是对象，实际是 {concept!r}")
             continue
-        found = find_concept(concept.get("name", ""), ledger)
+        name = concept.get("name")
+        if not isinstance(name, str) or not name.strip():
+            errors.append(f"小节 {order} new_concepts 项缺少字符串 name")
+            continue
+        found = find_concept(name, ledger)
         if not found or found.get("id") != concept.get("id"):
-            errors.append(f"小节 {order} 概念 {concept.get('name')!r} 不在台账中")
+            errors.append(f"小节 {order} 概念 {name!r} 不在台账中")
             continue
         if current_step and found.get("first_step") != current_step:
             errors.append(
@@ -50,9 +54,13 @@ def _validate_concepts(order, section: dict, ledger: dict, current_step: str | N
 
 
 def _validate_visual_or_todo(order, section: dict) -> list[str]:
-    """visual 与 todo 二选一：填了 visual 就校验参数并清空 todo，否则 todo 必填。"""
+    """visual 与 todo 二选一：填了 visual 就校验参数并清空 todo，否则 todo 必填。
+
+    visual 用 `is not None` 判断：`{}` 是「填了但没填对」，要报缺少 kind，
+    而不是当成没填去要求 todo。
+    """
     visual, todo = section.get("visual"), section.get("todo")
-    if visual:
+    if visual is not None:
         errors = [f"小节 {order} {error}" for error in validate_visual(visual)]
         if todo:
             errors.append(f"小节 {order} 已填 visual 时应清空 todo")
@@ -69,11 +77,14 @@ def _validate_quote(order, section: dict) -> list[str]:
     if not isinstance(quote, dict):
         return [f"小节 {order} quote 必须是对象，实际是 {quote!r}"]
     errors: list[str] = []
+    # text 必须是非空字符串：否则「同一 Step 内原书文字只出现一次」会被空文本绕过。
     text = quote.get("text")
-    text_lines = len(text.splitlines()) if isinstance(text, str) else 0
-    if text_lines > QUOTE_MAX_LINES:
+    if not isinstance(text, str) or not text.strip():
+        errors.append(f"小节 {order} quote.text 必须是非空字符串")
+    elif len(text.splitlines()) > QUOTE_MAX_LINES:
         errors.append(f"小节 {order} quote 超过 {QUOTE_MAX_LINES} 行")
-    if not quote.get("chunk_id"):
+    chunk_id = quote.get("chunk_id")
+    if not isinstance(chunk_id, str) or not chunk_id.strip():
         errors.append(f"小节 {order} quote 缺少 chunk_id")
     return errors
 
@@ -118,10 +129,11 @@ def _quote_entries(sections: list[dict]) -> list[tuple[object, dict]]:
 def _validate_no_duplicate_quotes(entries: list[tuple[object, dict]]) -> list[str]:
     errors: list[str] = []
 
-    by_chunk: dict[object, list[object]] = {}
+    by_chunk: dict[str, list[object]] = {}
     for order, quote in entries:
         chunk_id = quote.get("chunk_id")
-        if chunk_id:
+        # 非字符串 chunk_id 已在小节级报错，这里跳过，避免 dict 键不可哈希而中断去重。
+        if isinstance(chunk_id, str) and chunk_id.strip():
             by_chunk.setdefault(chunk_id, []).append(order)
     for chunk_id, orders in by_chunk.items():
         if len(orders) > 1:
