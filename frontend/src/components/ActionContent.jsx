@@ -24,13 +24,15 @@ export default function ActionContent({ action, index, refinement, bookId, stepT
   const key = String(index);
 
   const v4 = has(refinement, "body") || has(refinement, "todo") || has(refinement, "verify");
+  // 旧 v3 小节没有 body 键：它们只有 concise 转述，操作步骤在 detail 里，必须继续显示。
+  // v4 小节的内容由 body + quote 承载，detail 不再整段渲染。
+  const legacy = !has(refinement, "body");
   const body = refinement?.body || refinement?.concise || "";
+  const detail = refinement?.detail_override || action.detail || "";
   const check = refinement?.verify || refinement?.check || null;
   const observable = refinement?.observable || refinement?.expected || "";
   const answer = learning.answers?.[key];
   const explanation = refinement ? correctedExplanation : savedExplanation;
-  // 没有小节内容时才会用到原始 action.detail；有内容时 detail 不再整段渲染。
-  const fallbackDetail = !refinement ? action.detail : "";
 
   useEffect(() => {
     alive.current = true;
@@ -62,6 +64,10 @@ export default function ActionContent({ action, index, refinement, bookId, stepT
         {refinement.recall.map((item, itemIndex) => <p key={item.id || itemIndex}>{item.line}</p>)}
       </div>}
       {body && <div className="ap-step-card__detail"><MarkdownContent content={body} /></div>}
+      {legacy && detail && <section className="action-refinement__instructions">
+        <h4>本节操作与完整代码</h4>
+        <MarkdownContent content={detail} />
+      </section>}
       {v4
         ? <StepVisual visual={refinement.visual} todo={refinement.todo} />
         : <>{refinement.illustration && <SectionDiagram diagram={refinement.illustration} />}
@@ -90,7 +96,7 @@ export default function ActionContent({ action, index, refinement, bookId, stepT
         <span className="action-refinement__muted">笔记、回答和当前位置自动保存；已读不代表掌握。</span>
       </div>
     </div>}
-    {fallbackDetail && <div className="ap-step-card__detail"><MarkdownContent content={fallbackDetail} /></div>}
+    {!refinement && detail && <div className="ap-step-card__detail"><MarkdownContent content={detail} /></div>}
     <div className="ap-step-card__ai">
       {explanation && <div className="ap-ai-box"><MarkdownContent content={explanation} /></div>}
       {!explanation && <Button icon={<RobotOutlined />} loading={explaining} onClick={explain} className="ap-explain-btn">{explainError ? "重试补充例子" : refinement ? "再举一个小例子" : "AI 详细讲解"}</Button>}
