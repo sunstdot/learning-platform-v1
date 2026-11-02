@@ -153,6 +153,28 @@ def install_refinements(data_dir=DATA_DIR, refresh=False):
             'sections':sum(len(d['action_steps']) for d in original['lessons'].values()), 'current_step':plan['currentStepId']}
 
 
+def load_step_v4(step_id, data_dir=DATA_DIR):
+    """Return the generated step_v4 payload for a lesson, or None."""
+    path = cache_directory(data_dir)/f'{step_id}.json'
+    if not path.exists():
+        return None
+    detail = json.loads(path.read_text(encoding='utf-8')).get('stepDetail') or {}
+    return detail.get('step_v4')
+
+
+def save_step_v4(step_id, sections, data_dir=DATA_DIR):
+    """Write step_v4 next to existing detail without touching learner data."""
+    path = cache_directory(data_dir)/f'{step_id}.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    # 只重写这两个键：缓存文件里别的东西（含旧字段与学习者数据）原样带回去。
+    existing['stepDetail'] = {**(existing.get('stepDetail') or {}),
+                              'step_v4': {'content_version': 4, 'sections': sections}}
+    existing.setdefault('aiCache', {})
+    _write_json(path, existing)
+    return path
+
+
 def refined_tutor_context(book_id, step_id, action_index=0, learning_state=None, data_dir=DATA_DIR):
     if book_id != BOOK_ID:
         raise ValueError('该课程未关联这本书')
