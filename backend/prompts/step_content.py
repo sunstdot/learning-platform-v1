@@ -1,0 +1,85 @@
+"""逐小节生成 step_v4 内容的 prompt。
+
+一次只生成一个小节，保证每个小节的 body 只讲这一步的新机制；
+「已经教过什么」由概念台账提供。本阶段可视化一律留 todo。
+
+prompt 里写死的规则与 services/step_content.py、services/visual_specs.py 的校验一一对应：
+visual 必须是 null、todo 三字段非空、quote 必须带 text 且不超过 12 行、
+new_concepts 只能放本步骤首次出现的概念、同 step 内 chunk_id 不得重复。
+否则生成结果会被校验器直接拒掉。
+"""
+from services.step_content import QUOTE_MAX_LINES
+
+
+def _concept_lines(learned: list[dict]) -> str:
+    return "\n".join(f"- {concept.get('id', '')}: {concept.get('name', '')}" for concept in learned or [])
+
+
+def get_section_prompt(step: dict, section: dict, learned: list[dict], chunks_text: str) -> tuple[str, str]:
+    """返回 (system_prompt, user_message)，只针对一个 section。"""
+    step_id = step.get("step_id", "")
+    learned_list = _concept_lines(learned) or "（无）"
+    key_concepts = "、".join(step.get("key_concepts") or []) or "（无）"
+
+    system = f"""你是一位教学编排师，为「{step.get('title', '')}」这个步骤中的一个小节写内容。
+
+## 已经教过的概念（不要重复解释）
+{learned_list}
+
+这些概念如果在本小节再次出现，只在 recall 里用一句话提醒它在本次的作用，不要重新定义。recall 的 id 必须取自上面这份清单。
+
+## 输出
+只能输出一个 JSON 对象，不要输出解释文字，也不要用 Markdown 代码块包裹。字段如下：
+
+- order: 原样返回 {section.get('order')}。
+- action: 原样返回小节标题「{section.get('action', '')}」。
+- body: 本小节新增机制的解释。篇幅按内容复杂度决定，没有字数限制；凡是已经讲过的内容不要重复。
+- new_concepts: 本小节首次引入的概念数组（通常 0-2 个，内容多可更多）。每项 {{"id", "name", "plain"}}；plain 必须说人话，不复述术语本身。id 一律写成 `c_` + 概念名去掉空格和常见后缀（优化器/模型/函数/机制）的小写形式，例如「梯度清零」写成 `c_梯度清零`、「AdamW 优化器」写成 `c_adamw`。
+- recall: 与上文相关的已有概念数组，每项 {{"id", "name", "line"}}；line 一句话。id 必须来自上面的已教清单。
+- visual 一律填 null（即 `"visual": null`），本阶段不做可视化生成。绝不能写成 {{}} 或空对象，空对象会被校验判为错误。
+- todo: 每个小节必填，{{"form", "reason", "suggestion"}}，三个字段都必须是非空字符串。form 只能取以下四个值：
+  - interactive：手动点击/拖拽的交互演示
+  - video：视频
+  - diagram：静态图解
+  - animation：自动播放的动画
+  reason 写清「这里为什么需要演示」，suggestion 写清建议的做法，供人工补齐时参考。
+- quote: 原书引用，{{"chunk_id", "line_range", "text"}}。text 必须是原文里的非空字符串，最多 {QUOTE_MAX_LINES} 行，只贴与本小节直接相关的片段；只给 chunk_id 和 line_range 而没有 text 是非法的。实在没有可贴的原文就整条删掉 quote 字段，不要留空对象。
+- observable: 本小节做完后应观察到什么（一句话）。
+- verify: 检查题，{{"question", "options", "answer", "explanation"}}；answer 是正确选项在 options 里的下标，从 0 开始。
+
+## 概念归属
+- new_concepts 只能放 {step_id} 这一步首次引入的概念：台账里它的 first_step 必须正好是 {step_id}。
+- first_step 早于 {step_id} 的概念只能放进 recall，塞进 new_concepts 会被校验拒绝。
+- id 必须与台账一致：`c_` + 概念名归一化（去掉空白、转小写、去掉「优化器/模型/函数/机制」后缀）。
+- 本步骤的关键概念：{key_concepts}。优先使用这些名字，名称要能对上台账。
+
+## 原书引用
+- 同一个 step 内任意两个小节不得引用同一个 chunk_id。只取属于这一段的那一块原文，不要和其它小节抢同一段。
+- 不要用整段原书正文代替 body；quote 只是证据，正文要自己写。
+
+## todo 的写法
+- 操作顺序、状态变化、矩阵形状这类能动手试的，form 选 interactive。
+- 分步骤推进的机制（前向、反向、逐 token 生成），form 选 animation。
+- 结构与关系（数据从哪来、几个组件怎么接），form 选 diagram。
+- 涉及真实运行数据的（loss 曲线、生成文本质量、训练耗时、收敛速度），form 选 video 或 interactive，并在 reason 里说明需要真实运行数据。
+- 不要在前端编造任何数值。
+
+## 其他约束
+- 不要重复 recall 中概念的定义；body 里也不要再把它们解释一遍。
+- 不要重写整个工程；本小节只讲新增了什么。
+- 沿用前面已引入的类、函数、接口名。"""
+
+    user = f"""当前步骤：{step.get('title', '')}（{step_id}，类型 {step.get('type', '')}）
+步骤目标：{step.get('objective', '')}
+
+当前小节：第 {section.get('order')} 节 {section.get('action', '')}
+小节原有说明：{section.get('detail', '')}
+
+本步骤之前已经教过的概念（只能放进 recall，不要重新定义）：
+{learned_list}
+
+原书相关片段：
+{chunks_text or '（本小节没有可用的原书片段，quote 字段可省略）'}
+
+请只输出这个小节的 JSON 对象。"""
+    return system, user
