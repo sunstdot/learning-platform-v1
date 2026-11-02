@@ -3,7 +3,6 @@ import { Button, Typography, Tag, Input, Spin } from "antd";
 import {
   PlayCircleOutlined,
   RocketOutlined,
-  BookOutlined,
   RobotOutlined,
   CheckCircleOutlined,
   SendOutlined,
@@ -13,7 +12,6 @@ import {
   BugOutlined,
   ReloadOutlined,
   CaretRightOutlined,
-  NodeIndexOutlined,
   TrophyOutlined,
 } from "@ant-design/icons";
 import { chatWithModel } from "../api/client";
@@ -51,95 +49,6 @@ function BackgroundSection({ background }) {
             <div style={{ marginTop: 4 }}>{background.analogy}</div>
           </div>
         )}
-      </div>
-    </div>
-  );
-}
-
-// ─── Knowledge Map Section ───
-function KnowledgeMapSection({ knowledgeMap }) {
-  const [expandedId, setExpandedId] = useState(null);
-  const [depthMode, setDepthMode] = useState({}); // { k1: "quick" | "full" | "deep" }
-
-  if (!knowledgeMap || knowledgeMap.length === 0) return null;
-
-  const masteryColors = {
-    "了解": "default",
-    "理解": "processing",
-    "能实现": "success",
-    "能优化": "warning",
-  };
-
-  return (
-    <div className="micro-section">
-      <div className="micro-section__header">
-        <NodeIndexOutlined className="micro-section__icon" style={{ color: "var(--td-purple)" }} />
-        <span>知识图谱</span>
-        <Text style={{ fontSize: 11, color: "var(--td-text-muted)", marginLeft: "auto" }}>
-          按依赖顺序排列，点击展开
-        </Text>
-      </div>
-      <div className="knowledge-map-list">
-        {knowledgeMap.map((k) => {
-          const isExpanded = expandedId === k.id;
-          const depth = depthMode[k.id] || "quick";
-          return (
-            <div key={k.id} className={`km-card ${isExpanded ? "km-card--expanded" : ""}`}>
-              <div className="km-card__header" onClick={() => setExpandedId(isExpanded ? null : k.id)}>
-                <span className="km-card__id">{k.id}</span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <Text strong style={{ fontSize: 13 }}>{k.name}</Text>
-                  <div style={{ display: "flex", gap: 4, marginTop: 3, flexWrap: "wrap", alignItems: "center" }}>
-                    <Tag color={masteryColors[k.mastery] || "default"} style={{ fontSize: 10, margin: 0 }}>
-                      {k.mastery}
-                    </Tag>
-                    {k.time_minutes && (
-                      <span style={{ fontSize: 10.5, color: "var(--td-text-muted)" }}>~{k.time_minutes}min</span>
-                    )}
-                    {k.depends_on && k.depends_on.length > 0 && (
-                      <span style={{ fontSize: 10.5, color: "var(--td-text-muted)" }}>
-                        依赖: {k.depends_on.join(", ")}
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <CaretRightOutlined style={{ color: "var(--td-text-muted)", fontSize: 11, transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.2s" }} />
-              </div>
-
-              {isExpanded && (
-                <div className="km-card__body">
-                  {k.book_ref && (
-                    <div style={{ fontSize: 11.5, color: "var(--td-text-muted)", marginBottom: 8 }}>
-                      <BookOutlined style={{ marginRight: 4 }} /> {k.book_ref}
-                    </div>
-                  )}
-                  {/* Depth toggle */}
-                  <div className="depth-toggle">
-                    {["quick", "full", "deep"].map((d) => (
-                      <Button
-                        key={d}
-                        size="small"
-                        type={depth === d ? "primary" : "default"}
-                        onClick={(e) => { e.stopPropagation(); setDepthMode((prev) => ({ ...prev, [k.id]: d })); }}
-                      >
-                        {{ quick: "3分钟精华", full: "完整讲解", deep: "深入方向" }[d]}
-                      </Button>
-                    ))}
-                  </div>
-                  <div className="km-content">
-                    {depth === "quick" && <MarkdownContent content={k.quick_explain} />}
-                    {depth === "full" && <MarkdownContent content={k.full_explain} />}
-                    {depth === "deep" && (
-                      <div style={{ color: "var(--td-text-secondary)", lineHeight: 1.7 }}>
-                        {k.deep_direction || "暂无延伸方向"}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
       </div>
     </div>
   );
@@ -220,7 +129,12 @@ function PracticeSection({ practice, support }) {
                     {p.hint}
                   </div>
                 )}
-                {support?.[String(i)]?.solution && <details className="action-refinement__details"><summary>参考操作与解释</summary><MarkdownContent content={support[String(i)].solution} /></details>}
+                {support?.[String(i)]?.solution && (
+                  <div className="practice-solution">
+                    <strong>参考操作与解释</strong>
+                    <MarkdownContent content={support[String(i)].solution} />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -232,8 +146,6 @@ function PracticeSection({ practice, support }) {
 
 // ─── Self Test Section ───
 function SelfTestSection({ selfTest }) {
-  const [revealed, setRevealed] = useState({});
-
   if (!selfTest) return null;
 
   // LLM-generated data can occasionally emit a single object (or an indexed
@@ -268,14 +180,9 @@ function SelfTestSection({ selfTest }) {
               <Tag color={typeColors[q.type] || "default"} style={{ fontSize: 10, margin: 0, flexShrink: 0 }}>{q.type}</Tag>
               <Text style={{ fontSize: 13, flex: 1 }}>{q.question}</Text>
             </div>
-            {!revealed[q.key] ? (
-              <Button size="small" type="link" onClick={() => setRevealed((prev) => ({ ...prev, [q.key]: true }))}
-                style={{ padding: 0, marginTop: 6 }}
-              >
-                查看答案
-              </Button>
-            ) : (
+            {q.answer && (
               <div className="selftest-answer">
+                <strong>答案</strong>
                 <MarkdownContent content={q.answer} />
               </div>
             )}
@@ -519,8 +426,6 @@ export default function StepActionPanel({
             <AutoPilot actionSteps={actionSteps} knowledgeMap={knowledgeMap} learning={learning} onLearningUpdate={updateLearning} contentProps={contentProps} />
           </div>
 
-          <KnowledgeMapSection knowledgeMap={knowledgeMap} />
-
           <PracticeSection practice={practice} support={refinement?.practice_support} />
           <SelfTestSection selfTest={selfTest} />
           <DebugGuideSection debugGuide={debugGuide} />
@@ -553,14 +458,6 @@ export default function StepActionPanel({
         </div>
 
         <BackgroundSection background={background} />
-
-        <KnowledgeMapSection
-          knowledgeMap={knowledgeMap}
-          stepTitle={currentStep.title}
-          stepObjective={currentStep.objective || ""}
-          knowledgeCache={aiCache?.knowledge || {}}
-          onKnowledgeCacheUpdate={(k, v) => onAiCacheUpdate("knowledge", { ...(aiCache?.knowledge || {}), [k]: v })}
-        />
 
         {/* Action steps (read-only list in learning mode) */}
         {actionSteps && actionSteps.length > 0 && (
@@ -629,7 +526,10 @@ export default function StepActionPanel({
         </div>
 
         {refinement?.previous && <p style={{ fontSize: 12.5, color: "var(--td-text-secondary)", marginBottom: 14 }}>{refinement.previous}</p>}
-        {refinement?.concept_notes?.length > 0 && <details className="action-refinement__details"><summary>前置概念提醒</summary>{refinement.concept_notes.map((concept) => <p key={concept.name} style={{ fontSize: 12.5 }}><strong>{concept.name}</strong>（第 {concept.first_step?.replace("step_", "")} 课）：{concept.reminder}</p>)}</details>}
+        {refinement?.concept_notes?.length > 0 && <section className="step-concept-notes">
+          <strong>前置概念提醒</strong>
+          {refinement.concept_notes.map((concept) => <p key={concept.name} style={{ fontSize: 12.5 }}><strong>{concept.name}</strong>（第 {concept.first_step?.replace("step_", "")} 课）：{concept.reminder}</p>)}
+        </section>}
         {renderModeContent()}
 
         {/* Chat messages */}

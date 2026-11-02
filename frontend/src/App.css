@@ -768,78 +768,6 @@ html, body, #root {
   border-radius: 0 var(--td-radius-sm) var(--td-radius-sm) 0;
 }
 
-/* Knowledge Map */
-.knowledge-map-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.km-card {
-  border: 1px solid var(--td-border-light);
-  border-radius: var(--td-radius-sm);
-  background: var(--td-surface);
-  transition: all 0.15s;
-}
-
-.km-card:hover {
-  border-color: var(--td-border);
-}
-
-.km-card--expanded {
-  border-color: var(--td-primary-border);
-  box-shadow: var(--td-shadow-sm);
-}
-
-.km-card__header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  cursor: pointer;
-}
-
-.km-card__id {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--td-purple-light);
-  color: var(--td-purple);
-  font-size: 11px;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-.km-card__body {
-  padding: 0 12px 12px 48px;
-}
-
-.depth-toggle {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 10px;
-}
-
-.depth-toggle .ant-btn {
-  font-size: 11px !important;
-  height: 24px !important;
-  padding: 0 8px !important;
-  border-radius: 12px !important;
-}
-
-.km-content {
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--td-text-secondary);
-}
-
-.km-content .md-content {
-  font-size: 13px;
-}
-
 /* ─── AutoPilot Stepper UI ─── */
 .ap-stepper {
   display: flex;
@@ -1054,6 +982,13 @@ html, body, #root {
   border-radius: var(--td-radius-sm);
   border: 1px solid var(--td-success-border);
   font-size: 13px;
+}
+
+.selftest-answer > strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--td-success);
 }
 
 /* Debug guide cards */

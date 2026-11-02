@@ -24,9 +24,10 @@ export default function ActionContent({ action, index, refinement, bookId, stepT
   const key = String(index);
 
   const v4 = has(refinement, "body") || has(refinement, "todo") || has(refinement, "verify");
-  // 旧 v3 小节没有 body 键：它们只有 concise 转述，操作步骤在 detail 里，必须继续显示。
-  // v4 小节的内容由 body + quote 承载，detail 不再整段渲染。
-  const legacy = !has(refinement, "body");
+  // 旧 v3 小节既没有 body 也没有 todo/verify：它们只有 concise 转述，操作步骤在 detail 里，必须继续显示。
+  // v4 小节的内容由 body + quote 承载，detail 不再整段渲染。legacy 必须由 v4 取反，
+  // 否则只有 todo 没有 body 的小节会同时命中两条分支。
+  const legacy = !v4;
   const body = refinement?.body || refinement?.concise || "";
   const detail = refinement?.detail_override || action.detail || "";
   const check = refinement?.verify || refinement?.check || null;

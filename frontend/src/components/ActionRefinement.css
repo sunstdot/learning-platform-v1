@@ -4,8 +4,10 @@
 .action-refinement__instructions > h4, .action-refinement__source > h4 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
 .action-refinement__source .md-content img { max-width: 100%; height: auto; }
 .action-refinement__expected { padding: 10px 12px; margin: 12px 0; border-left: 2px solid var(--td-primary); background: var(--td-primary-bg); }
-.action-refinement__details { margin: 12px 0; }
-.action-refinement__details > summary { cursor: pointer; font-size: 13px; color: var(--td-primary); }
+.practice-solution, .step-concept-notes { margin: 10px 0; padding: 8px 12px; border-left: 2px solid var(--td-border); background: var(--td-surface-alt, #fafafa); }
+.practice-solution > strong, .step-concept-notes > strong { display: block; margin-bottom: 4px; font-size: 12.5px; color: var(--td-text-secondary, #666); }
+.practice-solution p, .step-concept-notes p { margin: 4px 0; }
+.step-concept-notes > strong { margin-bottom: 6px; }
 .action-refinement__workbench, .action-refinement__check, .action-refinement__note { margin-top: 16px; }
 .action-refinement__workbench pre { overflow-x: auto; }
 .action-refinement__muted { color: var(--td-text-muted); font-size: 11.5px; }
