@@ -34,7 +34,7 @@ def get_section_prompt(step: dict, section: dict, learned: list[dict], chunks_te
 - order: 原样返回 {section.get('order')}。
 - action: 原样返回小节标题「{section.get('action', '')}」。
 - body: 本小节新增机制的解释。篇幅按内容复杂度决定，没有字数限制；凡是已经讲过的内容不要重复。
-- new_concepts: 本小节首次引入的概念数组（通常 0-2 个，内容多可更多）。每项 {{"id", "name", "plain"}}；plain 必须说人话，不复述术语本身。id 一律写成 `c_` + 概念名去掉空格和常见后缀（优化器/模型/函数/机制）的小写形式，例如「梯度清零」写成 `c_梯度清零`、「AdamW 优化器」写成 `c_adamw`。
+- new_concepts: 本小节首次引入的概念数组（通常 0-2 个，内容多可更多）。每项 {{"id", "name", "plain"}}；plain 必须是非空字符串，且说人话，不复述术语本身。id 一律写成 `c_` + 概念名去掉空格和常见后缀（优化器/模型/函数/机制）的小写形式，例如「梯度清零」写成 `c_梯度清零`、「AdamW 优化器」写成 `c_adamw`。若整个名字就是后缀本身（如「优化器」），保留原名，不要删成空，台账里记的是 `c_优化器`。
 - recall: 与上文相关的已有概念数组，每项 {{"id", "name", "line"}}；line 一句话。id 必须来自上面的已教清单。
 - visual 一律填 null（即 `"visual": null`），本阶段不做可视化生成。绝不能写成 {{}} 或空对象，空对象会被校验判为错误。
 - todo: 每个小节必填，{{"form", "reason", "suggestion"}}，三个字段都必须是非空字符串。form 只能取以下四个值：
@@ -50,11 +50,12 @@ def get_section_prompt(step: dict, section: dict, learned: list[dict], chunks_te
 ## 概念归属
 - new_concepts 只能放 {step_id} 这一步首次引入的概念：台账里它的 first_step 必须正好是 {step_id}。
 - first_step 早于 {step_id} 的概念只能放进 recall，塞进 new_concepts 会被校验拒绝。
-- id 必须与台账一致：`c_` + 概念名归一化（去掉空白、转小写、去掉「优化器/模型/函数/机制」后缀）。
+- id 必须与台账一致：`c_` + 概念名归一化（去掉空白、转小写、去掉「优化器/模型/函数/机制」后缀）；但名字本身就是后缀时（如「优化器」）保留原名，不要删成空串。
 - 本步骤的关键概念：{key_concepts}。优先使用这些名字，名称要能对上台账。
 
 ## 原书引用
 - 同一个 step 内任意两个小节不得引用同一个 chunk_id。只取属于这一段的那一块原文，不要和其它小节抢同一段。
+- 即便 chunk_id 不同，两个小节的引文也不能大面积重合（超过一半相同即被拒），各挑各自的角度。
 - 不要用整段原书正文代替 body；quote 只是证据，正文要自己写。
 
 ## todo 的写法
