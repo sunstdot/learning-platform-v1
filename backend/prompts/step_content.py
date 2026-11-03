@@ -89,6 +89,7 @@ def get_section_prompt(
   - chunk_id：必须取自候选片段里出现过的 [chunk_xxx]，不能自己编。
   - title：那个 chunk 的标题，原样照抄，用于显示「原书出处：5.2 训练 LLM」。
   - text：从该 chunk 的原文里摘出与此小节直接相关的一段，**尽量完整**（一般 8–{QUOTE_MAX_LINES} 行，最多 {QUOTE_MAX_LINES} 行），包含必要的上下文与代码块；不要只摘一句话，也不要把整个 chunk 全贴。原文是中文或英文都照抄，不要改写、不要翻译、不要补注释。
+  - **原文里的 ``` 代码围栏必须原样保留**：如果摘的是代码清单（如 Listing），整段输出必须仍包在 ``` 里；剥掉围栏会让代码被当成普通段落折叠成一行。摘录里如果代码里本来没有围栏、整段就是纯代码，也要自己补一对 ```。
   - 只给 chunk_id 和 line_range 而没有 text 是非法的；实在没有可贴的原文就整条删掉 quote 字段，不要留空对象。
 - observable: 本小节做完后应观察到什么（一句话）。
 - verify: 检查题，{{"question", "options", "answer", "explanation"}}；answer 是正确选项在 options 里的下标，从 0 开始。

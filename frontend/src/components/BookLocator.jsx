@@ -12,6 +12,22 @@ function rangeLabel(quote) {
   return `第 ${range[0]}–${range[1]} 行`;
 }
 
+// 原书里的 Listing 通常整段是代码。若生成时把 ``` 围栏丢了，
+// Markdown 会把代码当段落折叠、首行并进上一行。这里补一层兜底。
+const CODE_LINE = /^\s*(def |class |for |if |while |import |from |return |with |@|#)|[\w\])\]]\s*=|^\s*\S+\(.*\)\s*$/;
+
+function isBareCode(text) {
+  if (text.includes("```")) return false;
+  const lines = text.split("\n").filter((line) => line.trim());
+  if (lines.length < 2) return false;
+  const hits = lines.filter((line) => CODE_LINE.test(line)).length;
+  return hits / lines.length >= 0.5;
+}
+
+function withFences(text) {
+  return isBareCode(text) ? "```\n" + text.replace(/\s+$/, "") + "\n```" : text;
+}
+
 // 原书出处：一个独立区块，直接展示相关原文（可能包含代码块），
 // 右侧提供跳转链接，想看更完整上下文的人再去书里。
 // 只在点击链接时按 chunk_id 取一次元数据，不在挂载时拉取正文。
@@ -60,7 +76,7 @@ export default function BookLocator({ bookId, quote }) {
     </div>
     {range && <p className="book-locator__range">{range}</p>}
     {error && <p className="book-locator__error" role="alert">{error}</p>}
-    {excerpt && <div className="book-locator__body"><MarkdownContent content={excerpt} /></div>}
+    {excerpt && <div className="book-locator__body"><MarkdownContent content={withFences(excerpt)} /></div>}
     <p className="book-locator__hint">以上摘自原书对应章节；完整上下文请点右上角链接。</p>
   </section>;
 }
