@@ -1223,6 +1223,673 @@
         }
       },
       "presentation": "visual-first"
+    },
+    "step_v4": {
+      "content_version": 4,
+      "sections": [
+        {
+          "order": 1,
+          "action": "准备数据集与环境",
+          "body": "本节先把后续预训练循环要用的外部条件搭好。数据方面，我们使用伊迪丝·华顿的短篇小说《判决》的纯文本文件 the_verdict.txt。它篇幅小、属于公共领域，因此适合在普通电脑上快速跑通整个流程；把文件下载到工作目录后，后续小节会把它切成输入-目标对并送入 DataLoader。环境方面，需要安装 torch、tiktoken、matplotlib 三个库：torch 负责张量和模型运算，tiktoken 负责加载 GPT-2 分词器，matplotlib 用于训练后绘制损失曲线。建议在独立的虚拟环境里安装这些依赖，避免覆盖或污染已有环境。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节需要实际 import torch 并使用其张量与模型功能，需确保 PyTorch 已按前述方式装好。"
+            },
+            {
+              "id": "c_tiktoken",
+              "name": "tiktoken",
+              "line": "本节安装 tiktoken，后续小节用它加载 GPT-2 分词器来把文本转成 token ID。"
+            },
+            {
+              "id": "c_虚拟环境",
+              "name": "虚拟环境",
+              "line": "建议在独立虚拟环境中安装 torch、tiktoken、matplotlib，避免依赖冲突。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "这里需要用户真实准备数据文件和安装依赖，只有实际执行后才能为后续训练循环提供可运行环境。",
+            "suggestion": "提供可复制的命令块：创建并激活虚拟环境，用 pip 安装 torch、tiktoken、matplotlib，下载 the_verdict.txt 到工作目录，最后用 python -c 验证三个库均可导入且文件存在。"
+          },
+          "quote": {
+            "chunk_id": "chunk_076",
+            "line_range": "第 3 段",
+            "text": "为了计算训练集和验证集上的损失（如图 5.8 所示），我们使用了一个非常小的文本数据集，即伊迪丝·华顿的短篇小说《判决》，我们在第 2 章中已对此文本进行过处理。选择公共领域的文本可以避免任何关于使用权的担忧。此外，我们选择小数据集的原因在于，它允许代码示例在普通笔记本电脑上运行，即使没有高端 GPU 也能在几分钟内完成，这对于教学尤为有利。"
+          },
+          "observable": "当前工作目录下出现 the_verdict.txt 文件，同时在 Python 中 import torch、tiktoken、matplotlib 均无报错。",
+          "verify": {
+            "question": "在本节准备的数据集中，我们选择《判决》短篇小说作为预训练文本的主要原因是？",
+            "options": [
+              "它篇幅小且属于公共领域，适合在普通电脑上快速跑通教学流程",
+              "它是唯一包含 <|endoftext|> 特殊 token 的文本",
+              "它比 GPT-2 原始训练语料更大更全面",
+              "它需要使用 GPU 才能打开"
+            ],
+            "answer": 0,
+            "explanation": "选择《判决》是因为它是公共领域文本，且篇幅小，可以在普通笔记本电脑上几分钟内完成训练示例，适合教学。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "定义超参数与配置",
+          "body": "本小节先把预训练需要的数值集中管理，不让它们散落在后续代码里。模型侧配置沿用 GPT-2 small 结构：vocab_size 设为 50257，context_length 设为 256，emb_dim 设为 768，n_layers 设为 12，n_heads 设为 12，dropout 设为 0.1。这里把 context_length 保持为 256，而不是原 GPT-2 常用的 1024，是为了在小型演示数据集上减少显存占用和训练时间。\n\n训练侧配置定义的是训练节奏和优化相关的参数：batch_size=2 表示每个训练批次只取 2 个输入-目标对，适合小规模教学数据；lr=5e-4 是初始学习率；weight_decay=0.1 用于 AdamW 的权重衰减；num_epochs=10 表示完整遍历训练集 10 次；eval_freq=100 表示每处理 100 个训练批次就在验证数据上评估一次；max_new_tokens=50 限制训练过程中生成文本样本的长度，便于快速观察模型输出。集中写成配置字典后，后续模型初始化、优化器构建、训练循环和周期评估都读取同一组数值，调整实验时只需改一个地方。",
+          "new_concepts": [
+            {
+              "id": "c_adamw",
+              "name": "AdamW优化器",
+              "plain": "训练中用来更新模型权重的一种算法，它在自适应调整学习率的同时，把权重衰减和普通梯度更新分开处理，帮助模型学得更稳。"
+            },
+            {
+              "id": "c_周期性评估",
+              "name": "周期性评估",
+              "plain": "训练过程中每隔固定步数就暂停，在另一份没参与训练的数据上算一次损失，用来观察模型有没有真的进步或开始死记训练集。"
+            }
+          ],
+          "recall": [
+            {
+              "id": "c_gpt_config_124m",
+              "name": "GPT_CONFIG_124M",
+              "line": "上一章已经用它定义过模型结构，本小节在此基础上确认本次演示使用的结构参数。"
+            },
+            {
+              "id": "c_训练循环",
+              "name": "训练循环",
+              "line": "本小节设置的 batch_size、num_epochs、eval_freq 等，都会作为后续训练循环的执行节奏参数。"
+            },
+            {
+              "id": "c_优化器",
+              "name": "优化器",
+              "line": "之前已经了解优化器用于更新权重，本小节确定使用 AdamW 并配置它的 lr 和 weight_decay。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "diagram",
+            "reason": "这些超参数分成模型结构和训练过程两组，初学者容易把上下文长度、层数、学习率、评估频率的作用域混在一起，需要一张静态图把它们与后续训练、评估、生成的连接关系展示清楚。",
+            "suggestion": "画一张配置总览图：左侧是模型结构配置 GPT 配置字典，包括 vocab_size、context_length、emb_dim、n_layers、n_heads、dropout；右侧是训练配置，包括 batch_size、lr、weight_decay、num_epochs、eval_freq、max_new_tokens。用箭头分别标注这些值会被模型初始化、优化器、训练循环、周期评估和文本生成哪个环节读取。"
+          },
+          "quote": {
+            "chunk_id": "chunk_071",
+            "line_range": "7-14",
+            "text": "GPT_CONFIG_124M = {\n    \"vocab_size\": 50257,\n    \"context_length\": 256,        #A\n    \"emb_dim\": 768,\n    \"n_heads\": 12,\n    \"n_layers\": 12,\n    \"drop_rate\": 0.1,             #B\n    \"qkv_bias\": False\n}"
+          },
+          "observable": "打印配置字典后，能一眼看出模型结构与训练节奏的所有关键取值，后续训练函数可以直接使用这个配置对象。",
+          "verify": {
+            "question": "在本节定义的训练超参数中，哪个值指定了每处理多少个训练批次就在验证集上做一次评估？",
+            "options": [
+              "batch_size",
+              "eval_freq",
+              "num_epochs",
+              "max_new_tokens"
+            ],
+            "answer": 1,
+            "explanation": "eval_freq=100 表示每 100 个训练批次触发一次验证损失计算；batch_size 是每批样本数，num_epochs 是整个训练集遍历次数，max_new_tokens 控制生成样本长度。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "实现 GPT 模型类",
+          "body": "本小节不再重复构造嵌入层、TransformerBlock、LayerNorm 和最终线性头，而是把已经组装好的 GPTModel 作为预训练循环的统一前向入口固定下来。训练循环每次拿到形状为 (batch, seq_len) 的 token ID 批次后，会调用 model(input_batch)，由 GPTModel 的前向过程依次经过 token 嵌入、位置嵌入、多个 TransformerBlock、最终 LayerNorm 和输出线性头，得到形状为 (batch, seq_len, vocab_size) 的 logits。这里的关键约束是最后一个维度必须等于词汇表大小，因为后续计算损失时需要把每个 token 位置的 logits 与该位置的正确 token ID 对齐。实例化时继续使用 GPT_CONFIG_124M 中已经定好的 vocab_size、context_length、n_layers、n_heads 等配置，最终线性头只把 hidden_dim 投影到 vocab_size，不会改变 batch 和 seq 两个维度。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_gptmodel",
+              "name": "GPTModel",
+              "line": "本小节要使用的模型类，前向过程已经由之前的组件组装完成，训练循环直接调用它得到输出。"
+            },
+            {
+              "id": "c_logits",
+              "name": "logits",
+              "line": "GPTModel 前向返回的结果，形状必须为 (batch, seq_len, vocab_size)，是后续计算训练损失的基础。"
+            },
+            {
+              "id": "c_gpt_config_124m",
+              "name": "GPT_CONFIG_124M",
+              "line": "实例化 GPTModel 时使用的配置，决定 vocab_size 等关键维度，确保输出最后一维正确。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "模型类本身是静态代码，只有亲手传入一个 token ID 批次并检查输出形状，才能确认后续训练循环不会遇到维度不匹配问题。",
+            "suggestion": "在 notebook 中用 GPT_CONFIG_124M 实例化 GPTModel，构造一个形状为 (2, 5) 的随机整数张量作为输入，打印 model(input_ids).shape，并断言最后一维等于 config['vocab_size']。"
+          },
+          "quote": {
+            "chunk_id": "chunk_075",
+            "line_range": "1-4",
+            "text": "The resulting shapes are as follows:\nLogits shape: torch.Size([2, 3, 50257])\nTargets shape: torch.Size([2, 3])\n"
+          },
+          "observable": "实例化 GPTModel 后，向它传入形状为 (2, 5) 的 token ID 张量，打印输出形状应得到 torch.Size([2, 5, 50257])。",
+          "verify": {
+            "question": "GPTModel 的 forward 对一批 token ID 输入应返回什么形状的 logits？",
+            "options": [
+              "(batch, seq_len)",
+              "(seq_len, batch, vocab_size)",
+              "(batch, seq_len, vocab_size)",
+              "(vocab_size, batch, seq_len)"
+            ],
+            "answer": 2,
+            "explanation": "每个输入 token 位置都会输出一个对整个词汇表的 logits 向量，所以结果是三维张量，最后一维是词汇表大小。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "实现文本数据加载器",
+          "body": "本小节新增一个文本数据加载器函数 create_dataloader_v1，把前面已经学过的分词、滑窗切分和 input-target 对方法封装成预训练循环可以直接迭代的批次来源。函数先用 GPT-2 编码器把整段文本编码成 token ID 序列；对每一个窗口，取窗口内的 token 作为输入，目标则是同一窗口整体右移一位，即 tokens[:-1] 对应输入、tokens[1:] 对应目标。这样每个样本都表示“给定前文预测下一个 token”。随后把这些成对张量交给 DataLoader，按 batch_size 组装批次；shuffle 参数控制是否在训练前打乱样本顺序；drop_last=True 会在末尾不足一个批次时丢弃余数，保证每个输入批次与目标批次形状始终一致。这样预训练循环每次拿到的 input_batch 和 target_batch 都是 [batch_size, context_length]，可以直接送入 GPTModel 计算 logits 和交叉熵损失。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_tiktoken",
+              "name": "tiktoken",
+              "line": "用 GPT-2 编码器把原始文本转成 token ID 序列，作为滑窗切分的输入。"
+            },
+            {
+              "id": "c_输入-目标对",
+              "name": "输入-目标对",
+              "line": "本函数用 tokens[:-1] 与 tokens[1:] 生成训练对，让目标相对输入右移一位。"
+            },
+            {
+              "id": "c_dataloader",
+              "name": "DataLoader",
+              "line": "负责把成对样本按 batch_size 组装成可迭代批次，并控制 shuffle 与 drop_last。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "文本从 token 序列变成批次前后，input/target 的偏移关系和形状变化需要动手观察才能直观理解。",
+            "suggestion": "提供一个可交互的滑窗演示：读者可调整 context_length、stride、batch_size，高亮 tokens[:-1] 与 tokens[1:] 的对应关系，并显示最终张量形状。"
+          },
+          "quote": {
+            "chunk_id": "chunk_074",
+            "line_range": "4-6",
+            "text": "需要注意的是，目标值中展示的是输入数据向前偏移了一个位置。我们在第 2 章实现数据加载器时已介绍过这一概念。这种偏移策略对于教会模型预测序列中的下一个 token 至关重要。"
+          },
+          "observable": "迭代 DataLoader 时，每个批次输入与目标的形状均为 [batch_size, context_length]，且目标相对输入右移一个 token。",
+          "verify": {
+            "question": "在 create_dataloader_v1 中，输入序列和目标序列的关系是什么？",
+            "options": [
+              "目标序列与输入序列完全相同",
+              "目标序列是输入序列向左移动一个 token",
+              "目标序列是输入序列向右移动一个 token",
+              "目标序列是输入序列的反向序列"
+            ],
+            "answer": 2,
+            "explanation": "模型要预测下一个 token，因此目标由输入 tokens[:-1] 整体右移一位得到，即 tokens[1:] 对应 tokens[:-1]。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "实现损失计算工具函数",
+          "body": "本节新增一个独立的工具函数 `cross_entropy(logits, targets)`，把 GPT 预训练中重复出现的损失计算封装起来，避免训练循环里反复写同样的形状处理代码。函数内部直接使用 PyTorch 的 `nn.CrossEntropyLoss(ignore_index=-100)`。\n\n模型输出 `logits` 通常具有形状 `(batch, seq, vocab)`，即一个批量的多个位置上，每个位置都有整个词汇表大小的得分。但 `nn.CrossEntropyLoss` 只接受形状为 `(N, C)` 的输入和形状为 `(N,)` 的目标，其中 `C` 是类别数，这里就是词汇表大小。因此需要把 `logits` 展平成 `(batch * seq, vocab)`，把 `targets` 展平成 `(batch * seq,)`。展平后，批量中所有序列位置会被平等对待，每个位置都作为一次独立的预测参与损失计算。\n\n`ignore_index=-100` 的作用是忽略不需要计算损失的位置：如果目标张量中某个位置的 token ID 被填成 `-100`，损失函数会跳过该位置，既不产生损失，也不影响梯度。这样一来，当数据中某些目标位置不合法、被填充或需要掩蔽时，只需把这些位置标成 `-100`，而不必在损失函数之外手动剔除它们。\n\n该函数返回一个标量损失值。`nn.CrossEntropyLoss` 默认会对有效位置做平均，也就是最终损失是整批中所有被保留位置的平均交叉熵。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_交叉熵损失",
+              "name": "交叉熵损失",
+              "line": "本工具函数的核心就是用 `nn.CrossEntropyLoss` 计算一批 logits 与目标 token 之间的标量损失。"
+            },
+            {
+              "id": "c_logits",
+              "name": "logits",
+              "line": "函数接收的 `logits` 是模型输出的未归一化得分，通常为 `(batch, seq, vocab)`，展平后才能传给损失函数。"
+            },
+            {
+              "id": "c_输入-目标对",
+              "name": "输入-目标对",
+              "line": "`targets` 与 `logits` 的序列位置一一对应，展平时需要保持这种对齐关系。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "形状展平和 `ignore_index=-100` 的行为用一个小型交互实验最容易确认，避免在训练循环里因形状或忽略位置写错而难以排查。",
+            "suggestion": "建议提供一个可运行的小例子：手动构造形状为 `(2, 3, 5)` 的随机 `logits` 和形状为 `(2, 3)` 的整数 `targets`，其中某个目标位置设为 `-100`。让用户可以逐步查看展平后的形状，并对比包含与不包含 `-100` 时损失数值的变化。"
+          },
+          "observable": "调用 `cross_entropy(logits, targets)` 后能返回一个 Python 标量损失，并且目标中标记为 `-100` 的位置不会影响该标量。",
+          "verify": {
+            "question": "对于形状为 `(batch, seq, vocab)` 的 `logits` 和形状为 `(batch, seq)` 的 `targets`，正确的展平方式是？",
+            "options": [
+              "`logits` 变成 `(batch * seq, vocab)`，`targets` 变成 `(batch * seq,)`",
+              "`logits` 变成 `(batch * seq,)`，`targets` 变成 `(batch * seq, vocab)`",
+              "`logits` 变成 `(batch, seq * vocab)`，`targets` 保持 `(batch, seq)`",
+              "不需要展平，直接传入 `nn.CrossEntropyLoss`"
+            ],
+            "answer": 0,
+            "explanation": "`nn.CrossEntropyLoss` 期望输入为 `(N, C)` 和目标为 `(N,)`，所以要把 `batch` 和 `seq` 两维合并，保留 `vocab` 作为类别维，同时把 `targets` 拉平。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "实现文本生成函数",
+          "body": "在已有 GPTModel 前向通路的基础上，本小节补上最简单的逐 token 生成循环。函数 generate_text_simple 接收 model、idx、max_new_tokens、context_length 四个参数。每一步只从 idx 中切出最后 context_length 个 token 作为条件，因为模型已被设计为只看当前位置之前的上文，更早的 token 不会影响当前预测，剪掉它们可以减少计算。把这段上下文送入模型后得到 logits；只取最后一个时间步的 logits，形状为 (batch, vocab_size)，它对应“当前位置下一个 token”的预测分数。用 argmax 在该维度上挑出分数最高的 token id，保持成 (batch, 1) 形状，再用 cat 拼到 idx 末尾。这个“预测—选择—拼接”过程重复 max_new_tokens 次，最后返回完整的 token id 序列。注意这里只是生成/采样，不需要计算梯度，因此前向过程放在 torch.no_grad 下。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_贪心解码",
+              "name": "贪心解码",
+              "line": "本函数每一步都取 logits 中分数最高的 token，是贪心解码的具体实现。"
+            },
+            {
+              "id": "c_自回归生成",
+              "name": "自回归生成",
+              "line": "新生成的 token 会拼回 idx，作为下一步的输入上下文。"
+            },
+            {
+              "id": "c_context_length",
+              "name": "context_length",
+              "line": "用于截取最近一段 token，避免把超长历史继续传入模型。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "animation",
+            "reason": "需要展示逐 token 生成时上下文窗口的滑动、模型前向、取最后一个 logits、argmax 拼接的循环过程，静态图不易体现时间顺序。",
+            "suggestion": "做一个自动播放动画：给定短初始上下文，循环高亮每一步切出的 context_length 窗口、模型输出位置、被 argmax 选中的 token，并显示新 token 拼接到序列末尾。"
+          },
+          "quote": {
+            "chunk_id": "chunk_073",
+            "line_range": "1-10",
+            "text": "5.1.2 文本生成损失的计算\n本节将探讨如何通过计算‘文本生成损失’来数值化评估训练过程中生成的文本质量。在通过一个实际示例逐步讲解这一主题之前，先简要回顾第 2 章的数据加载方式以及第 4 章的`generate_text_simple`函数如何生成文本。\n\n图 5.4 展示了从输入文本到 LLM 生成文本的整体流程，该流程通过五个步骤实现。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter5/figure5.4.png\" width=\"75%\" />\n</div>\n\n图 5.4 展示了第 4 章中`generate_text_simple`函数内部的本生成过程。在后续章节中计算生成文本的质量损失之前，我们需要先执行这些初始步骤。"
+          },
+          "observable": "给定一个初始上下文 token 序列，generate_text_simple 返回长度增加 max_new_tokens 的 token id 序列，且模型参数未发生更新。",
+          "verify": {
+            "question": "在 generate_text_simple 的每次循环中，模型输入是以下哪一部分？",
+            "options": [
+              "完整的历史 token 序列",
+              "最后 context_length 个 token",
+              "只输入第一个 token",
+              "随机截取的一段 token"
+            ],
+            "answer": 1,
+            "explanation": "每一步只保留最后 context_length 个 token，因为当前预测只依赖最近的上文，更早的 token 可以被裁剪掉。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "初始化模型与优化器",
+          "body": "在开始跑循环之前，先把模型和优化器准备好。用前面定义好的 GPT_CONFIG_124M 传入 GPTModel，得到一个 124M 参数规模的模型实例。随后把模型搬到 device：如果检测到 CUDA 可用就使用 cuda，否则回退到 cpu。优化器选用 AdamW。与普通 SGD 不同，AdamW 在更新参数时会把权重衰减和自适应学习率分开处理；为了让正则化更稳定，通常不对偏置项以及 LayerNorm 的缩放/平移参数施加权重衰减。因此把可训练参数拆成两组：一组是需要 weight decay 的权重，另一组是偏置和归一化参数，weight decay 设为 0。学习率调度采用“线性预热 + 余弦衰减”：前 warmup_steps 步内学习率从一个小值线性升到 max_lr，之后按余弦曲线下降到 min_lr。最后根据 epochs 和每个 epoch 内的步数计算总训练步数 total_steps，这个值会同时用于调度器和外层循环。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_gptmodel",
+              "name": "GPTModel",
+              "line": "作为本节要实例化的模型主体，后续所有 token 输入都先经过它。"
+            },
+            {
+              "id": "c_gpt_config_124m",
+              "name": "GPT_CONFIG_124M",
+              "line": "为本次实例化提供维度配置，决定模型参数量和层结构。"
+            },
+            {
+              "id": "c_优化器",
+              "name": "优化器",
+              "line": "本节把模型可训练参数交给优化器，后续每个训练步由它根据梯度更新权重。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "优化器参数分组和预热-余弦学习率曲线的形状依赖超参数，读者需要动手调整才能直观看到总步数、warmup 步数与学习率变化的关系。",
+            "suggestion": "提供一个交互面板，可设置学习率、warmup 步数、weight decay、epochs 和 steps_per_epoch，实时显示优化器两组参数数量以及学习率随步数变化的曲线。"
+          },
+          "quote": {
+            "chunk_id": "chunk_078",
+            "line_range": "1-3",
+            "text": "在本节中，我们将实现 LLM（基于GPTModel）的预训练代码。我们重点采用一种简单的训练循环方式来保证代码简洁易读（如图 5.11 所示）。不过，有兴趣的读者可以在附录 D 中了解更多高级技术，包括学习率预热、余弦退火和梯度裁剪等，以进一步完善训练循环。"
+          },
+          "observable": "实例化后能在指定设备上看到 GPTModel，并打印出优化器的参数组数量及总训练步数。",
+          "verify": {
+            "question": "初始化优化器时，为什么通常把偏置项和 LayerNorm 参数单独分成一组并设置 weight_decay=0？",
+            "options": [
+              "因为这些参数不参与梯度计算，所以无需衰减",
+              "因为对这些参数做 L2 权重衰减容易导致模型偏离稳定区域，通常不作为正则化对象",
+              "因为权重衰减会使模型参数量翻倍",
+              "因为 AdamW 不能对偏置项使用衰减，否则优化器会崩溃"
+            ],
+            "answer": 1,
+            "explanation": "偏置项和 LayerNorm 的缩放/平移参数通常不施加 weight decay，是为了避免对这类归一化与偏置调整做过强正则化，影响训练稳定性和表达能力。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "划分训练/验证集",
+          "body": "读取整个文本文件后，先用前面已经讲过的办法把全文编码成 token ID 序列。划分要放在把序列切成一段段输入/目标样本之前：按索引点 `split_idx = int(len(token_ids) * 0.9)` 一刀切开，前 90% 作为 `train_ids`，后 10% 作为 `val_ids`。然后分别调用前面已经实现的 batch 构造函数，两个 DataLoader 使用完全相同的批次大小、上下文长度和窗口移动参数；训练集开启 shuffle，验证集关闭 shuffle，并保留尾部不足一个 batch 的数据，确保评估覆盖全部验证 token 且顺序不变。这样后续每个 epoch 都能用相同形状的批次比较训练和验证损失。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_dataloader",
+              "name": "DataLoader",
+              "line": "这里直接复用它把切好的 train_ids/val_ids 分别变成可迭代批次。"
+            },
+            {
+              "id": "c_输入-目标对",
+              "name": "输入-目标对",
+              "line": "DataLoader 内部按窗口从 token ID 序列切出输入与下一个 token，作为后续计算的批次内容。"
+            },
+            {
+              "id": "c_tokenid",
+              "name": "token ID",
+              "line": "整段文本先编码成 token ID 序列，切分对象就是这一维序列。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "需要直观展示按序列位置切分与随机抽取的区别，以及切分发生在把序列切成输入/目标样本之前，避免验证集信息泄漏到训练样本。",
+            "suggestion": "做一个可拖动 train_ratio 的交互演示：显示 token ID 序列、90/10 切分点、两侧 token 数量，并实时展示训练集和验证集前几个 batch 的输入/目标对；切换 shuffle 时观察验证集顺序保持不变。"
+          },
+          "observable": "train_loader 与 val_loader 都能产出批数据，且 train_ids 长度约为 val_ids 的 9 倍，验证集顺序固定。",
+          "verify": {
+            "question": "划分训练/验证集时，以下哪种顺序最合理？",
+            "options": [
+              "先把整段文本按窗口切成样本，再随机抽 10% 样本作为验证集",
+              "先把全文编码成 token ID 序列，再按位置前 90% 切为训练集、后 10% 切为验证集，然后分别构造 DataLoader",
+              "训练集和验证集共用同一个 DataLoader，但验证时 shuffle=False",
+              "随机抽取 10% 的单个 token 作为验证集，其余作为训练集"
+            ],
+            "answer": 1,
+            "explanation": "必须先按序列位置切分再窗口化，才能防止验证集的 token 窗口混入训练窗口；两个 DataLoader 应分别构造，训练集打乱、验证集固定顺序。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "编写训练评估函数",
+          "body": "评估函数的目标是在不改变模型权重的前提下，快速得到模型在当前验证数据上的平均损失。函数接收验证集的数据加载器、模型、设备，以及可选的批次数上限。\n\n首先把模型切换到 model.eval()。这一步会让 dropout 等只在训练时生效的随机模块暂时关闭，确保同一批数据多次前向传播得到的损失一致。接着进入 torch.no_grad() 代码块，在这个块内 PyTorch 不会为前向传播构建计算图，也不需要保存中间激活，因此计算更快、显存占用更低。\n\n然后遍历加载器中的每个输入-目标批对：把输入 batch 和目标 batch 移到目标设备，复用前文的交叉熵损失函数计算该批次的标量损失，累加到 total_loss。可选择只统计前 num_batches 个批次，避免验证集过大时评估太慢。最后用累计损失除以实际统计的批次数，得到平均损失并返回。\n\n无论函数如何结束，都需要在返回前恢复 model.train()，让后续训练循环中的 dropout 等随机组件重新生效。",
+          "new_concepts": [
+            {
+              "id": "c_train/eval模式",
+              "name": "train/eval模式",
+              "plain": "模型有两种工作状态：训练时开启 dropout 等随机性并记录梯度，评估时关闭随机性并且不记录梯度，让评估结果稳定、可复现。"
+            }
+          ],
+          "recall": [
+            {
+              "id": "c_dataloader批次",
+              "name": "DataLoader批次",
+              "line": "这里用它把验证集按批次送进评估函数，逐批统计损失。"
+            },
+            {
+              "id": "c_交叉熵损失",
+              "name": "交叉熵损失",
+              "line": "本函数复用它计算每个批次的损失，再汇总成平均损失。"
+            },
+            {
+              "id": "c_验证集损失",
+              "name": "验证集损失",
+              "line": "这里计算的就是验证集上的平均损失，将来用于观察训练进度和过拟合。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "model.eval() 与 torch.no_grad() 的切换顺序以及它们对 dropout 和梯度记录的影响，仅靠代码文字容易误解，需要动手观察状态变化。",
+            "suggestion": "做一个交互面板，提供 model.train()/model.eval() 开关和 with torch.no_grad() 开关，对一个带 dropout 的小模型输入同一批数据，对比输出是否变化以及是否可以反向传播，帮助理解评估函数必须关闭随机性和梯度记录。"
+          },
+          "quote": {
+            "chunk_id": "chunk_077",
+            "line_range": "1-10",
+            "text": "def calc_loss_loader(data_loader, model, device, num_batches=None):\n    total_loss = 0.\n    if len(data_loader) == 0:\n        return float(\"nan\")\n    elif num_batches is None:\n        num_batches = len(data_loader)                                    #A\n    else:\n        num_batches = min(num_batches, len(data_loader))                  #B\n    for i, (input_batch, target_batch) in enumerate(data_loader):\n        if i < num_batches:\n            loss = calc_loss_batch(input_batch, target_batch, mode"
+          },
+          "observable": "调用评估函数后能返回一个标量验证损失，模型在函数结束后恢复为训练模式，多次评估同一验证集结果稳定。",
+          "verify": {
+            "question": "下列关于评估函数中 model.eval() 和 torch.no_grad() 的说法，哪一项正确？",
+            "options": [
+              "model.eval() 会清零梯度，torch.no_grad() 会开启 dropout。",
+              "model.eval() 关闭 dropout 等随机组件，torch.no_grad() 阻止创建计算图以节省显存。",
+              "model.eval() 只对卷积网络有效，对 GPT 无效；torch.no_grad() 会加速训练但改变权重。",
+              "model.eval() 与 torch.no_grad() 都会自动恢复为训练模式。"
+            ],
+            "answer": 1,
+            "explanation": "model.eval() 让 dropout 等训练专用随机模块失效；torch.no_grad() 关闭梯度记录和计算图，适合评估时节省资源。返回前需要手动恢复 model.train()。"
+          }
+        },
+        {
+          "order": 10,
+          "action": "实现主训练循环",
+          "body": "本小节把前面已经搭好的模型、数据加载和损失计算串起来，形成一个完整的预训练主循环。整个过程通常用双重循环组织：外层循环遍历多个 epoch，让模型反复看同一份训练数据；内层循环遍历 train_loader 中的每个批次，完成一次参数更新。每个 epoch 开始时会调用 model.train()，明确把模型置于训练状态。\n\n在每个批次内部，顺序很关键：先调用 optimizer.zero_grad() 清空上一轮反向传播留下的梯度，否则梯度会在多次 backward 中不断累积；然后从 DataLoader 返回的批次中取出 input_batch 和 target_batch，并把它们移动到指定设备，例如 GPU。模型对 input_batch 做前向传播得到 logits。由于语言模型要预测序列中下一个 token，计算损失时通常需要把 logits 从形状 (batch_size, seq_len, vocab_size) 展平成 (batch_size*seq_len, vocab_size)，把 target_batch 展平成 (batch_size*seq_len,)，再用交叉熵损失计算一个标量 loss。\n\n得到 loss 后调用 loss.backward() 完成反向传播，让计算图上的各个参数获得梯度。为了防止训练早期或小批量数据下梯度过大，可以在更新前使用梯度裁剪，把梯度的范数限制在某个最大阈值内，例如 torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)。随后调用 optimizer.step()，让优化器根据梯度更新模型权重；如果配置了学习率调度器，再调用 scheduler.step() 按当前步数或 epoch 调整学习率。\n\n主循环还需要记录训练过程。通常维护 train_losses、val_losses 等列表，并在累计处理 token 数的同时，周期性把当前平均训练损失保存下来。每经过 eval_freq 个批次，就调用前面已经写好的 evaluate_loss 分别计算训练集和验证集损失，这能帮助我们判断模型是在继续学习，还是开始对训练数据过拟合。最后函数返回记录好的训练损失、验证损失和 token 计数序列，便于之后绘制损失曲线。",
+          "new_concepts": [
+            {
+              "id": "c_预训练循环",
+              "name": "预训练循环",
+              "plain": "把模型在训练数据上反复过很多轮、每轮遍历多个小批次，并在每个小批次里完成一次前向、损失、反向和参数更新的整体流程。"
+            },
+            {
+              "id": "c_梯度清零",
+              "name": "梯度清零",
+              "plain": "在每次反向传播前把优化器里保存的梯度值归零，避免上一批的梯度残留到这一批造成错误累积。"
+            }
+          ],
+          "recall": [
+            {
+              "id": "c_训练循环",
+              "name": "训练循环",
+              "line": "本小节把之前的标准训练循环扩展成带双重循环、梯度裁剪、调度器步进和周期验证的主循环。"
+            },
+            {
+              "id": "c_优化器",
+              "name": "优化器",
+              "line": "负责在每次 backward 后执行 step，用当前批次的梯度更新模型参数；zero_grad 也由它提供。"
+            },
+            {
+              "id": "c_交叉熵损失",
+              "name": "交叉熵损失",
+              "line": "把模型输出的 logits 与目标 token ID 比较，得到标量 loss，驱动本小节的每一步反向传播。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "主训练循环中每个批次都经历梯度清零、前向计算、损失计算、反向传播、梯度裁剪、优化器更新和调度器步进等多个状态变化，需要手动逐步观察才能弄清状态更新顺序以及损失列表如何增长。",
+            "suggestion": "做一个交互式面板，显示当前 epoch/step，点击“执行下一步”时依次高亮并执行 zero_grad、前向 logits 计算、loss.backward、梯度裁剪、optimizer.step、scheduler.step，并实时追加 train_losses 和 val_losses 曲线；涉及的真实损耗数值应由用户本地运行产生，不在前端伪造。"
+          },
+          "quote": {
+            "chunk_id": "chunk_079",
+            "line_range": "1-9",
+            "text": "def train_model_simple(model, train_loader, val_loader, optimizer, device, num_epochs,\n                       eval_freq, eval_iter, start_context, tokenizer):\n    train_losses, val_losses, track_tokens_seen = [], [], []                        #A\n    tokens_seen, global_step = 0, -1\n\n    for epoch in range(num_epochs):                                                 #B\n        model.train()\n        for input_batch, target_batch in train_loader:\n            optimizer.zero_grad()                   "
+          },
+          "observable": "运行主训练循环后，终端会周期性打印 train/val loss，train loss 整体下降，val loss 整体下降或保持稳定，说明模型在小规模文本数据上开始有效学习。",
+          "verify": {
+            "question": "在预训练主循环的每个批次中，optimizer.zero_grad() 通常应该放在哪里？",
+            "options": [
+              "在 loss.backward() 之后、optimizer.step() 之前",
+              "在计算当前批次的 loss 之前",
+              "在 optimizer.step() 之后",
+              "不需要调用，PyTorch 会自动清零"
+            ],
+            "answer": 1,
+            "explanation": "每个批次开始前需要先清空上一轮反向传播留下的梯度，否则多次 loss.backward() 会把梯度累积到同一组参数上，导致更新方向错误；PyTorch 不会自动清零优化器中的梯度。"
+          }
+        },
+        {
+          "order": 11,
+          "action": "添加训练日志与打印",
+          "body": "在训练循环中新增日志记录与打印逻辑。维护两个列表 train_losses 和 val_losses，分别保存每个评估点的训练损失和验证损失。每完成一个 step，将当前批次的损失值加入累计损失；当 step 能被 eval_freq 整除时，计算该评估周期内累计训练损失的平均值，追加到 train_losses，同时在验证集上计算一次验证损失，追加到 val_losses。随后打印一行日志，包含当前 Epoch、Step、Train Loss 和 Val Loss。每个 epoch 结束时，打印一行分隔线，并从优化器的参数组中读取当前学习率进行打印，便于观察学习率是否按计划变化。打印内容本身不改变训练逻辑，只负责把训练进程中的关键指标暴露出来，方便判断模型是否在正常收敛。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_训练循环",
+              "name": "训练循环",
+              "line": "本节在已有逐步训练循环中插入周期性日志打印。"
+            },
+            {
+              "id": "c_验证集损失",
+              "name": "验证集损失",
+              "line": "用于在每 eval_freq 步评估并打印验证损失。"
+            },
+            {
+              "id": "c_优化器",
+              "name": "优化器",
+              "line": "用于在每个 epoch 结束时读取当前学习率并打印。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "video",
+            "reason": "训练日志与打印的效果依赖真实运行数据，需要展示 loss 数值下降、验证损失变化以及学习率打印。",
+            "suggestion": "录制一段执行小型 GPT 预训练循环的视频，展示控制台每隔 eval_freq 步打印的 Train Loss 和 Val Loss，以及每个 epoch 结束时的分隔线和当前学习率。"
+          },
+          "quote": {
+            "chunk_id": "chunk_091",
+            "line_range": "5-7",
+            "text": "+ 训练集和验证集的损失可以用来评估 LLM 在训练过程中生成文本的质量。\n+ 预训练 LLM 的过程就是通过调整模型权重来最小化训练损失。\n+ LLM 的训练循环是深度学习中的标准流程，通常使用交叉熵损失和 AdamW 优化器。"
+          },
+          "observable": "控制台按 eval_freq 间隔打印 Train Loss 和 Val Loss，并在每个 epoch 结束时打印分隔线和当前学习率，且 Train Loss 随训练逐步下降。",
+          "verify": {
+            "question": "在训练循环中添加日志打印时，通常应该怎样安排训练损失和验证损失的打印时机？",
+            "options": [
+              "每个 step 都打印，确保信息完整",
+              "当 step 是 eval_freq 的整数倍时打印，并在每个 epoch 结束时打印分隔线和当前学习率",
+              "只在训练全部结束后打印一次",
+              "随机选择一些 step 打印"
+            ],
+            "answer": 1,
+            "explanation": "周期性评估（每隔 eval_freq 步）可以在不显著拖慢训练的前提下观察 loss 趋势，而每个 epoch 结束打印分隔线和学习率有助于定位训练进度和优化器状态。"
+          }
+        },
+        {
+          "order": 12,
+          "action": "添加周期性文本生成样例",
+          "body": "在已有训练循环的每个 epoch 训练阶段结束后，插入一个文本生成样例步骤。通常定义一个 `generate_and_print_sample(model, tokenizer, device, start_context)` 辅助函数：先把 `start_context` 用 `text_to_token_ids` 转成形状为 `(1, T)` 的 token ID 张量并移动到设备；再调用已有的 `generate_text_simple` 生成指定数量的新 token；然后用 `token_ids_to_text` 解码回字符串；最后打印当前 epoch 和生成文本。\n\n生成前要把模型临时切到只推理、不更新参数的状态，并放在不记录梯度的上下文中，这样 dropout 等随机组件不会影响输出，也不会构建计算图；生成后再切回训练状态继续后续 epoch。起始序列可以用验证集前 N 个 token，也可以用固定小片段，关键是每次使用同一个起点，便于比较不同训练阶段同一输入的输出变化。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_训练循环",
+              "name": "训练循环",
+              "line": "本小节在已有 epoch 循环末尾插入生成样例步骤，不改动核心训练逻辑。"
+            },
+            {
+              "id": "c_generate",
+              "name": "generate函数",
+              "line": "生成文本样例时复用已有的简单生成函数，避免重复实现。"
+            },
+            {
+              "id": "c_贪心解码",
+              "name": "贪心解码",
+              "line": "每个样例都用贪心解码生成，便于观察模型对同一输入的确定性输出变化。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "生成文本质量随训练变化依赖真实模型输出，需要展示不同 epoch 的实际生成结果，不能只靠静态描述。",
+            "suggestion": "做一个可交互面板，记录并展示每个 epoch 末尾打印的生成文本；用户可切换 epoch 查看对应文本，并对比模型从几乎随机到逐渐连贯的变化。"
+          },
+          "quote": {
+            "chunk_id": "chunk_072",
+            "line_range": "1-11",
+            "text": "import tiktoken\nfrom chapter04 import generate_text_simple\n\ndef text_to_token_ids(text, tokenizer):\n    encoded = tokenizer.encode(text, allowed_special={'<|endoftext|>'})\n    encoded_tensor = torch.tensor(encoded).unsqueeze(0) # add batch dimension\n    return encoded_tensor\n\ndef token_ids_to_text(token_ids, tokenizer):\n    flat = token_ids.squeeze(0) # remove batch dimension\n    return tokenizer.decode(flat.tolist())"
+          },
+          "observable": "在每个 epoch 结束后看到一段相同起始条件下生成的文本，随训练轮数增加其可读性逐渐提升。",
+          "verify": {
+            "question": "在训练循环中周期性生成文本样例时，下列哪种做法最合适？",
+            "options": [
+              "生成前调用 model.train() 并保留梯度",
+              "生成前将模型切到推理状态并禁用梯度，生成后切回训练状态",
+              "生成时使用验证集全部 token 并继续反向传播",
+              "每次生成前重新初始化模型参数"
+            ],
+            "answer": 1,
+            "explanation": "周期生成只是为了观察模型输出，不是训练；应临时切到推理状态并禁用梯度，避免 dropout 等随机组件干扰样本，并防止构建不必要的计算图。"
+          }
+        },
+        {
+          "order": 13,
+          "action": "保存模型与绘制损失曲线",
+          "body": "训练循环已经在前面小节中把每个 epoch 的训练损失和验证损失记录到了列表里。本小节只做两件收尾工作：保存模型参数和绘制损失曲线。\n\n保存模型时，使用 torch.save(model.state_dict(), \"gpt_pretrained.pth\")。这里只保存 state_dict，而不是整个模型对象，因为 state_dict 是各层参数名到张量的映射，体积更小、跨版本更稳定；恢复时需要先按相同配置重新构造一个 GPTModel，再用 load_state_dict 把这些参数填回去。文件名可以自定义，本步骤按说明存为 gpt_pretrained.pth。\n\n绘制损失曲线时，使用 matplotlib.pyplot 的 plot 函数，把训练损失列表和验证损失列表分别画成两条线。x 轴通常为 epoch，可以使用 range(1, num_epochs + 1)；y 轴为 loss。再加上图例、轴标签和标题，然后调用 plt.savefig(\"loss_curve.png\") 保存图片，并用 plt.close() 释放画图资源。模型文件和图片都会写到当前工作目录，便于检查。\n\n需要注意训练损失列表与验证损失列表的长度对齐。如果验证损失只在部分 epoch 上评估，绘图时应确保横轴对应的 epoch 正确，例如只在有验证损失的 epoch 上画验证损失曲线，或用相同长度的横轴数据。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_训练循环",
+              "name": "训练循环",
+              "line": "本小节在训练循环结束后执行保存与绘图，使用训练过程中收集的损失列表。"
+            },
+            {
+              "id": "c_验证集损失",
+              "name": "验证集损失",
+              "line": "曲线中的 val_loss 来自周期性评估得到的验证集损失，用于观察模型泛化趋势。"
+            },
+            {
+              "id": "c_gptmodel",
+              "name": "GPTModel",
+              "line": "torch.save 保存的是当前 GPTModel 实例的 state_dict，而不是整个模型对象。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "损失曲线和保存的文件都来自真实训练运行，数值无法在前端硬编码，需要用户实际跑通训练才能看到。",
+            "suggestion": "提供可运行的训练脚本，让用户在小型数据集上执行；脚本结束后自动保存 state_dict 并绘制 train_loss/val_loss 曲线，用户检查当前目录下的 .pth 和 .png 文件。"
+          },
+          "quote": {
+            "chunk_id": "chunk_085",
+            "line_range": "8-13",
+            "text": "幸运的是，保存 PyTorch 模型相对简单。推荐的做法是保存模型的 `state_dict`（状态字典），这是一个字典，用于将模型的每一层映射到其对应的参数上，可以通过 `torch.save` 函数来实现，代码如下所示：\n\n```python\ntorch.save(model.state_dict(), \"model.pth\")\n```"
+          },
+          "observable": "当前目录生成 gpt_pretrained.pth 与 loss_curve.png，曲线图显示训练损失随 epoch 下降且验证损失保持接近或下降，没有明显发散。",
+          "verify": {
+            "question": "训练结束后要保存当前 GPT 模型参数，下面哪种写法最推荐？",
+            "options": [
+              "torch.save(model, 'gpt_pretrained.pth')",
+              "torch.save(model.state_dict(), 'gpt_pretrained.pth')",
+              "torch.save(model.parameters(), 'gpt_pretrained.pth')",
+              "model.save('gpt_pretrained.pth')"
+            ],
+            "answer": 1,
+            "explanation": "推荐保存 state_dict，它把各层参数名映射到张量；恢复时先按相同配置构造模型，再加载该字典。直接保存整个模型对象虽然也可行，但不够稳定且文件可能更大。"
+          }
+        },
+        {
+          "order": 14,
+          "action": "运行脚本并验证结果",
+          "body": "本小节要做的不是新增模型代码，而是把前面已经写好的 pretrain.py 跑起来，确认整条预训练流程可以闭环。运行后重点看两个信号：一是每个 epoch 结束时打印的训练集损失和验证集损失是否持续下降；二是训练前、训练中途和训练结束后生成的文本是否有明显进步。\n\n在 124M 级别的 GPT-2 规模下，词汇表大小约为 50257。模型完全随机时，loss 的基线大致相当于随机猜一个词，约在 10 附近，因此第一轮看到 10 左右的 loss 是正常的，并不能说明模型学到了东西。经过 10 个 epoch 左右，loss 能降到 1 附近，表示模型已经能给正确答案明显更高的概率，而不是随机选择。这个过程在小型故事文本上通常很快就能看到趋势，不必等到几十万步。\n\n生成样本的变化也有规律：训练前输出接近随机 token 序列，可能夹杂标点或重复片段；训练若干 epoch 后，局部两三个词的组合开始像英语，例如常见虚词之间出现合理搭配；训练结束时，短片段可能已经能看出语义轮廓，但长篇连贯故事仍做不到，这是小模型、小数据预训练的正常表现。\n\n实际数值会受随机种子、数据切分、学习率、模型结构和设备浮点精度影响，不需要精确等于 10 和 1。判断标准是损失是否稳定下降、生成文本是否逐渐接近自然语言。如果 loss 从一开始就卡住不动，或者几个 epoch 后变成 nan，通常是训练流程里某个环节设置不对，需要回头检查数据形状、输入目标对是否错位、学习率是否过大等，而不是继续等它自己恢复。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_训练循环",
+              "name": "训练循环",
+              "line": "本次实验运行的就是已经搭好的训练循环，直接观察它逐 epoch 输出的训练和验证损失。"
+            },
+            {
+              "id": "c_验证集损失",
+              "name": "验证集损失",
+              "line": "通过训练集和验证集损失是否同步下降，判断本轮预训练是否有效。"
+            },
+            {
+              "id": "c_generate",
+              "name": "generate函数",
+              "line": "训练前后调用生成函数输出样本，用来感知文本质量是否从随机乱码变得连贯。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "video",
+            "reason": "损失下降和生成文本变连贯必须来自真实训练过程，静态图无法展示这些动态结果。",
+            "suggestion": "录制一次完整运行 pretrain.py 的终端画面，并在每个 epoch 后展示对应的生成样本，标注 train loss 与 val loss。"
+          },
+          "quote": {
+            "chunk_id": "chunk_086",
+            "line_range": "1-3",
+            "text": "之前，我们为了教学目的，使用有限的数据集（包含一本短篇小说集）训练了一个小型 GPT-2 模型，这样可以专注于讲解 LLM 的基本原理，而无需耗费大量时间和计算资源。\n\nOpenAI 公开了 GPT-2 模型的权重，使我们不必投入数十万甚至数百万美元自行在大规模语料上重新训练模型。"
+          },
+          "observable": "运行结束后终端应显示 10 个 epoch 的损失从约 10 逐步降到约 1，生成文本从随机乱码变得更具局部语义连贯性。",
+          "verify": {
+            "question": "运行预训练脚本后，以下哪种结果最符合一次健康的小型 GPT 预训练？",
+            "options": [
+              "从第 1 个 epoch 开始损失就停在 1.0 左右不变",
+              "训练集和验证集损失随 epoch 明显下降，生成样本逐渐出现连贯片段",
+              "训练损失下降，但验证损失在每个 epoch 后都稳定上升",
+              "损失很快降到 1 左右，但生成文本仍然完全是随机乱码"
+            ],
+            "answer": 1,
+            "explanation": "健康训练应让训练集和验证集损失一起下降，并且生成文本从随机乱码逐步变得更有局部连贯性；验证集损失持续上升通常表示过拟合。"
+          }
+        }
+      ]
     }
   },
   "aiCache": {
