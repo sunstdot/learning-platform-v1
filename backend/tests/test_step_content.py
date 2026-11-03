@@ -15,7 +15,7 @@ def section(order=1, **overrides):
     base = {
         "order": order,
         "action": "实现主循环",
-        "body": "本小节把前面准备好的组件串成一次参数更新。",
+        "body": "本小节把前面准备好的组件串成一次参数更新。\n\n## 一个具体例子\n\n清梯度后梯度为 0，step 后参数变化 1e-4 量级。",
         "new_concepts": [{"id": "c_梯度清零", "name": "梯度清零", "plain": "每批开始前把梯度归零。"}],
         "recall": [{"id": "c_adamw", "line": "AdamW 已在前面讲过。"}],
         "visual": None,

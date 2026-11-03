@@ -22,7 +22,7 @@ def _load_script():
 
 
 def _payload(**overrides):
-    payload = {"order": 0, "action": "", "body": "正文", "new_concepts": [], "recall": [],
+    payload = {"order": 0, "action": "", "body": "正文\n\n## 一个具体例子\n\n示例数值。", "new_concepts": [], "recall": [],
                "visual": None, "todo": {"form": "interactive", "reason": "要看", "suggestion": "点一点"},
                "quote": None, "observable": "观察", "verify": {"question": "q", "options": ["a", "b"],
                                                               "answer": 0, "explanation": "e"}}

@@ -75,6 +75,7 @@ def get_section_prompt(
 - order: 原样返回 {section.get('order')}。
 - action: 原样返回小节标题「{section.get('action', '')}」。
 - body: 本小节新增机制的解释。篇幅按内容复杂度决定，没有字数限制；凡是已经讲过的内容不要重复。
+  body 必须包含一个 `## 一个具体例子` 小节：用真实数字、真实形状或真实输入输出，把一个抽象说法变成可对照的东西。例子可以是表格、带数字的步骤、或一小段代码，但必须是**具体的**——不写「比如调整学习率会影响训练」，而要写「lr 从 5e-4 改成 5e-2 后，第 3 步 loss 从 9.8 跳到 nan」。不要编造训练结果数值；涉及真实运行结果的，说明「实际数值取决于数据与硬件」。
 - new_concepts: 本小节首次引入的概念数组（通常 0-2 个，内容多可更多）。每项 {{"id", "name", "plain"}}；plain 必须是非空字符串，且说人话，不复述术语本身。id 一律写成 `c_` + 概念名去掉空格和常见后缀（优化器/模型/函数/机制）的小写形式，例如「梯度清零」写成 `c_梯度清零`、「AdamW 优化器」写成 `c_adamw`。若整个名字就是后缀本身（如「优化器」），保留原名，不要删成空，台账里记的是 `c_优化器`。
 - recall: 与本节直接相关的已有概念数组，最多 {RECALL_MAX_ENTRIES} 条，每项 {{"id", "name", "line"}}；line 只写一句话的提醒，说清它在本节起什么作用，不要复述定义、不要展开解释。已教概念可能有很多，只挑与本小节最相关的那几条，不要把所有相关概念都列一遍；列表不是越长越好，宁可少写。id 必须来自上面的已教清单。
 - visual 一律填 null（即 `"visual": null`），本阶段不做可视化生成。绝不能写成 {{}} 或空对象，空对象会被校验判为错误。
@@ -84,7 +85,11 @@ def get_section_prompt(
   - diagram：静态图解
   - animation：自动播放的动画
   reason 写清「这里为什么需要演示」，suggestion 写清建议的做法，供人工补齐时参考。
-- quote: 原书引用，{{"chunk_id", "line_range", "text"}}。text 必须是原文里的非空字符串，最多 {QUOTE_MAX_LINES} 行，只贴与本小节直接相关的片段；只给 chunk_id 和 line_range 而没有 text 是非法的。实在没有可贴的原文就整条删掉 quote 字段，不要留空对象。
+- quote: 原书出处区块，{{"chunk_id", "title", "line_range", "text"}}。它是读者在页面上直接看到的「原文摘录」，不是脚注：
+  - chunk_id：必须取自候选片段里出现过的 [chunk_xxx]，不能自己编。
+  - title：那个 chunk 的标题，原样照抄，用于显示「原书出处：5.2 训练 LLM」。
+  - text：从该 chunk 的原文里摘出与此小节直接相关的一段，**尽量完整**（一般 8–{QUOTE_MAX_LINES} 行，最多 {QUOTE_MAX_LINES} 行），包含必要的上下文与代码块；不要只摘一句话，也不要把整个 chunk 全贴。原文是中文或英文都照抄，不要改写、不要翻译、不要补注释。
+  - 只给 chunk_id 和 line_range 而没有 text 是非法的；实在没有可贴的原文就整条删掉 quote 字段，不要留空对象。
 - observable: 本小节做完后应观察到什么（一句话）。
 - verify: 检查题，{{"question", "options", "answer", "explanation"}}；answer 是正确选项在 options 里的下标，从 0 开始。
 

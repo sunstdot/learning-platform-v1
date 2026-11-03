@@ -14,6 +14,8 @@ REQUIRED_KEYS = ("order", "action", "body", "new_concepts", "recall", "observabl
 QUOTE_MAX_LINES = 40  # 原书出处是一块可读原文，不是脚注；去重靠 chunk_id 唯一 + 文本相似度
 RECALL_MAX_ENTRIES = 3
 QUOTE_SIMILARITY_LIMIT = 0.5
+# body 里必须有这一节：把抽象解释落到可对照的数字/形状/输入输出上。
+EXAMPLE_HEADING = "## 一个具体例子"
 
 
 def _compact(text) -> str:
@@ -102,6 +104,16 @@ def _validate_quote(order, section: dict, valid_chunk_ids: set[str] | None = Non
     return errors
 
 
+def _validate_body(order, section: dict) -> list[str]:
+    """body 必须带一个具体例子：抽象解释读起来顺，但读者学不到怎么用。"""
+    body = section.get("body")
+    if not isinstance(body, str) or not body.strip():
+        return [f"小节 {order} body 必须是非空字符串"]
+    if EXAMPLE_HEADING not in body:
+        return [f"小节 {order} body 缺少「{EXAMPLE_HEADING}」小节：每个小节都要有一个可对照的具体例子"]
+    return []
+
+
 def _validate_verify(order, section: dict) -> list[str]:
     verify = section.get("verify")
     if not isinstance(verify, dict):
@@ -128,6 +140,7 @@ def validate_section(
     if errors:
         return errors
 
+    errors.extend(_validate_body(order, section))
     errors.extend(_validate_concepts(order, section, ledger, current_step))
     errors.extend(_validate_visual_or_todo(order, section))
     errors.extend(_validate_quote(order, section, valid_chunk_ids))
