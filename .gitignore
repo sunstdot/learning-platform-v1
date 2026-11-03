@@ -7,3 +7,4 @@
 /backend/venv/.superpowers/
 __pycache__/
 *.pyc
+/backend/venv
