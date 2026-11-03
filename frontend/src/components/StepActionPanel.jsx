@@ -347,7 +347,9 @@ export default function StepActionPanel({
 
 
   // New micro-course fields
-  const background = refinement?.presentation === 'visual-first' ? null : stepDetail?.background;
+  // 步骤级的「为什么要学这个」始终显示：它是读者进入每个小节前的锚点，
+  // 早期 visual-first 版式为了省篇幅把它藏起来，结果整步只剩密密麻麻的正文。
+  const background = stepDetail?.background;
   const knowledgeMap = stepDetail?.knowledge_map;
   const actionSteps = stepDetail?.action_steps;
   const practice = stepDetail?.practice;
