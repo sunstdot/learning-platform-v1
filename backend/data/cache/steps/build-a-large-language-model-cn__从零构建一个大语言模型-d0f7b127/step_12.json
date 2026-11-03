@@ -928,8 +928,19 @@
       "6": "权重形状 [B,H,T,T] 中每个头有自己的 T×T 分配。取 [0,0] 才是首个样本的首个头；可以比较不同头数值，但随机未训练模型的图案不能解释成已学到语法角色。若开启 Dropout，需说明展示的是丢弃前还是丢弃后权重。\n\n不同头有独立投影所以分配可以不同；随机权重图案不代表已学到具体语法角色。\n\n核对：可读出每个头的权重矩阵，Dropout 前各行和接近 1。",
       "7": "将辅助类、两种实现、权重复制函数和验证一起保存；__main__ 内放真实断言，而不是只打印“通过”。保留本课未加掩码的比较用途；接入后续 GPT 时按 Listing 3.5 或原练习补入因果掩码，并重新验证未来不影响过去。\n\n__main__ 应执行真实断言；打印“通过”本身不能证明实现等价或具备因果性。\n\n核对：模块可独立验证形状、权重对应、输出等价及参数量。"
     },
-    "autopilotIdx": 0,
+    "autopilotIdx": 1,
     "autopilotRevision": "1d28f23a09e0",
-    "refinementExplanations": {}
+    "refinementExplanations": {},
+    "learning": {
+      "actionIndex": 1,
+      "answers": {},
+      "notes": {},
+      "completedActions": [],
+      "fieldUpdatedAt": {
+        "notes": {},
+        "answers": {}
+      },
+      "updatedAt": "2026-11-03T04:15:20.892Z"
+    }
   }
 }

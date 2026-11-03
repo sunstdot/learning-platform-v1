@@ -894,8 +894,19 @@
       "7": "在保存脚本的目录、已激活的环境中运行 python env_check.py。脚本模式会顺序执行全部检查；它和交互模式使用同一个解释器，但能保存过程，便于以后排查环境变化。随机数每次不同是正常现象。\n\n脚本保存了检查顺序；再次运行可重做同一过程，随机数本身可以不同。\n\n核对：一条命令从头执行到底，输出版本、设备与张量加法结果。",
       "8": "验收关注三项：torch 可导入、选择的设备能实际计算、结果形状为 [2,3]。没有 GPU 时 CPU 成功也算通过；有 GPU 却检测不到时再检查该设备的支持条件。不要把随机张量的具体数字当作标准答案。\n\nCPU 上成功执行也通过；版本可读、设备可算、形状正确是独立的验证证据。\n\n核对：能用自己的输出说明所用解释器、PyTorch 版本和设备。"
     },
-    "autopilotIdx": 0,
+    "autopilotIdx": 5,
     "autopilotRevision": "1d28f23a09e0",
-    "refinementExplanations": {}
+    "refinementExplanations": {},
+    "learning": {
+      "actionIndex": 5,
+      "answers": {},
+      "notes": {},
+      "completedActions": [],
+      "fieldUpdatedAt": {
+        "notes": {},
+        "answers": {}
+      },
+      "updatedAt": "2026-11-03T04:14:43.744Z"
+    }
   }
 }

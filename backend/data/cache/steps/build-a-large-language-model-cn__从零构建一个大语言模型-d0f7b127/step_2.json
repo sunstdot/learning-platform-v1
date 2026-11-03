@@ -1665,8 +1665,19 @@
       "18": "按张量运算、解析梯度、数值梯度和真实 Listing A.3 的顺序整理文件。每个独立实验重新创建输入，避免复用已经反向过的图或累积旧梯度。保存时写下你核对的是形状、具体数值还是误差容限，便于发现回归问题。\n\n独立输入避免上一段的旧梯度和已释放计算图污染后面的实验。\n\n核对：从新进程运行全部例子，不依赖 Notebook 中残留变量。",
       "19": "用三个动作检验理解：说出 requires_grad 记录什么、backward 写到哪里、参数何时真正改变。再手算 x=2 时 x²+3x+1 的导数并核对代码。若对不上，先区分是图重复使用、梯度未清零，还是有限差分精度造成的。\n\n能解释为什么反向后 x 仍为 2，才真正区分了梯度值与参数值。\n\n核对：能解释“梯度为 7”并不意味着 x 已更新；能独立修复重复 backward 示例。"
     },
-    "autopilotIdx": 16,
+    "autopilotIdx": 1,
     "autopilotRevision": "1d28f23a09e0",
-    "refinementExplanations": {}
+    "refinementExplanations": {},
+    "learning": {
+      "actionIndex": 1,
+      "answers": {},
+      "notes": {},
+      "completedActions": [],
+      "fieldUpdatedAt": {
+        "notes": {},
+        "answers": {}
+      },
+      "updatedAt": "2026-11-03T04:15:00.435Z"
+    }
   }
 }
