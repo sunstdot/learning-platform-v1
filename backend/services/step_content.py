@@ -11,7 +11,7 @@ from services.visual_specs import validate_todo, validate_visual
 
 # todo 不在必填键里：visual 与 todo 二选一，人工补齐 visual 后 todo 允许缺省。
 REQUIRED_KEYS = ("order", "action", "body", "new_concepts", "recall", "observable", "verify")
-QUOTE_MAX_LINES = 12
+QUOTE_MAX_LINES = 40  # 原书出处是一块可读原文，不是脚注；去重靠 chunk_id 唯一 + 文本相似度
 RECALL_MAX_ENTRIES = 3
 QUOTE_SIMILARITY_LIMIT = 0.5
 

@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { BookOutlined } from "@ant-design/icons";
 import { getCurriculumSource } from "../api/client";
+import MarkdownContent from "./MarkdownContent";
 
-// 与 generation prompt 的约束一致：引用最多 12 行。这里再截一次，防止旧数据超长。
-const MAX_QUOTE_LINES = 12;
+// 与生成端一致：引用最多 40 行。这里再截一次，防止旧数据超长。
+const MAX_QUOTE_LINES = 40;
 
 function rangeLabel(quote) {
   const range = quote?.line_range;
@@ -11,8 +12,9 @@ function rangeLabel(quote) {
   return `第 ${range[0]}–${range[1]} 行`;
 }
 
-// 原书定位：标题 + 行号 + ≤12 行引用 + 原书链接。
-// 不再拉取整段原书正文——只有点击链接时才按 chunk_id 取一次 title/url 元数据。
+// 原书出处：一个独立区块，直接展示相关原文（可能包含代码块），
+// 右侧提供跳转链接，想看更完整上下文的人再去书里。
+// 只在点击链接时按 chunk_id 取一次元数据，不在挂载时拉取正文。
 export default function BookLocator({ bookId, quote }) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
@@ -50,13 +52,15 @@ export default function BookLocator({ bookId, quote }) {
   return <section className="book-locator" aria-label="原书出处">
     <div className="book-locator__head">
       <h4 className="book-locator__title">
-        <BookOutlined /> 原书出处{title && `：${title}`}{range && ` · ${range}`}
+        <BookOutlined /> 原书出处{title && `：${title}`}
       </h4>
       <button type="button" className="book-locator__link" onClick={openSource} disabled={loading}>
-        {loading ? "正在定位…" : "在原书中查看"}
+        {loading ? "正在定位…" : "去书里看完整内容 →"}
       </button>
     </div>
+    {range && <p className="book-locator__range">{range}</p>}
     {error && <p className="book-locator__error" role="alert">{error}</p>}
-    {excerpt && <pre className="book-locator__code"><code>{excerpt}</code></pre>}
+    {excerpt && <div className="book-locator__body"><MarkdownContent content={excerpt} /></div>}
+    <p className="book-locator__hint">以上摘自原书对应章节；完整上下文请点右上角链接。</p>
   </section>;
 }
