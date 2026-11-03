@@ -112,6 +112,19 @@ def get_section_prompt(
 - 涉及真实运行数据的（loss 曲线、生成文本质量、训练耗时、收敛速度），form 选 video 或 interactive，并在 reason 里说明需要真实运行数据。
 - 不要在前端编造任何数值。
 
+## Markdown 格式（重要）
+- 凡是靠换行对齐的内容，必须整段放进 ``` 代码块：目录树、命令行、终端输出、文件路径清单、表格状的对齐文本。
+- 目录树一律用代码块，例如：
+  ```
+  llm-project/
+  └── llm_env/
+      ├── pyvenv.cfg
+      └── bin/
+  ```
+  不放进代码块会被 Markdown 折成一行，树形符号全糊在一起。
+- 行内提到命令或变量名时用反引号，例如 `python -m venv llm_env`、`optimizer.zero_grad()`。
+- 需要语法高亮时可在围栏后写语言名（```bash、```python），但语言名省略也可以。
+
 ## 其他约束
 - 不要重复 recall 中概念的定义；body 里也不要再把它们解释一遍。
 - 不要重写整个工程；本小节只讲新增了什么。

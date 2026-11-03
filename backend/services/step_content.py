@@ -16,6 +16,8 @@ RECALL_MAX_ENTRIES = 3
 QUOTE_SIMILARITY_LIMIT = 0.5
 # body 里必须有这一节：把抽象解释落到可对照的数字/形状/输入输出上。
 EXAMPLE_HEADING = "## 一个具体例子"
+# 目录树/树形对齐符号：这类行必须在 ``` 代码块里，否则 Markdown 折叠换行
+TREE_CHARS = re.compile(r"[\u251c\u2514\u2502\u250c\u2510\u252c\u2534\u253c\u2500]")
 
 
 def _compact(text) -> str:
@@ -109,9 +111,30 @@ def _validate_body(order, section: dict) -> list[str]:
     body = section.get("body")
     if not isinstance(body, str) or not body.strip():
         return [f"小节 {order} body 必须是非空字符串"]
+    errors = []
     if EXAMPLE_HEADING not in body:
-        return [f"小节 {order} body 缺少「{EXAMPLE_HEADING}」小节：每个小节都要有一个可对照的具体例子"]
-    return []
+        errors.append(f"小节 {order} body 缺少「{EXAMPLE_HEADING}」小节：每个小节都要有一个可对照的具体例子")
+    stray = _preformatted_outside_fence(body)
+    if stray:
+        errors.append(
+            f"小节 {order} 有靠换行对齐的内容（目录树/命令行）没包在 ``` 代码块里：{stray!r}，"
+            "Markdown 会把换行折叠成一行，必须整段放进 ``` 代码块"
+        )
+    return errors
+
+
+def _preformatted_outside_fence(body: str) -> str:
+    """找出代码围栏之外、含树形符号的行：这类内容靠换行对齐，不进代码块就会被压成一行。"""
+    in_fence = False
+    for line in body.splitlines():
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if TREE_CHARS.search(line):
+            return line.strip()[:60]
+    return ""
 
 
 def _validate_verify(order, section: dict) -> list[str]:
