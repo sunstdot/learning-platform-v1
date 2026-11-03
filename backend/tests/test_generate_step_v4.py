@@ -61,7 +61,8 @@ class GenerateStepV4Tests(unittest.TestCase):
         ]}
         ledger = {"book_id": "build-a-large-language-model-cn",
                   "step_order": ["step_1", "step_2"],
-                  "concepts": [{"id": "c_a", "name": "A", "first_step": "step_1"}]}
+                  "concepts": [{"id": "c_a", "name": "A", "first_step": "step_1"},
+                               {"id": "c_b", "name": "B", "first_step": "step_2"}]}
         self._write("curriculum/llm-course-original.json", original)
         self._write("books/build-a-large-language-model-cn.json", book)
         self._write("curriculum/concepts.json", ledger)
@@ -121,8 +122,9 @@ class GenerateStepV4Tests(unittest.TestCase):
 
     def test_visual_must_be_null(self):
         visual = {"kind": "tokens", "title": "分词", "params": {"text": "hello wall"}}
-        payloads = iter([_payload(visual=visual, todo=None), _payload()])
-        code, out = self._run("step_2", chat=lambda *a, **k: json.dumps(next(payloads)))
+        # 小节 1 一直返回非法 visual：重试到上限后失败，不能再往下生成小节 2。
+        code, out = self._run("step_2",
+                              chat=lambda *a, **k: json.dumps(_payload(visual=visual, todo=None)))
         self.assertEqual(code, 1)
         self.assertIn("小节 1 visual 必须为 null", out)
         self.assertIn("涉及小节：1", out)
@@ -132,15 +134,76 @@ class GenerateStepV4Tests(unittest.TestCase):
         self.assertFalse(cache_directory(self.data).exists())
 
     def test_duplicate_chunk_reports_sections_and_skips_cache(self):
-        payloads = iter([
-            _payload(quote={"chunk_id": "chunk_002", "line_range": [1, 2], "text": "原文一"}),
-            _payload(quote={"chunk_id": "chunk_002", "line_range": [3, 4], "text": "完全不同的内容"}),
-        ])
-        code, out = self._run("step_2", chat=lambda *a, **k: json.dumps(next(payloads)))
+        # 小节 2 被剔掉 chunk_002 之后仍硬引用它：即时校验报重复，重试耗尽后不写缓存。
+        quote = {"chunk_id": "chunk_002", "line_range": [1, 2], "text": "原文一"}
+        code, out = self._run("step_2", chat=lambda *a, **k: json.dumps(_payload(quote=quote)))
         self.assertEqual(code, 1)
         self.assertIn("未写入缓存", out)
         self.assertIn("小节 1 与 小节 2", out)
         self.assertIn("涉及小节：1, 2", out)
+        self.assertFalse(cache_directory(self.data).exists())
+
+    def test_next_section_prompt_drops_chunks_already_quoted(self):
+        # 小节 1 引用了 chunk_002，小节 2 的候选片段里就不能再出现它。
+        prompts = []
+        quote = {"chunk_id": "chunk_002", "line_range": [1, 2], "text": "原文一"}
+
+        def fake_chat(messages, system_prompt, **kwargs):
+            prompts.append(messages[-1]["content"])
+            if len(prompts) == 1:
+                return json.dumps(_payload(quote=quote))
+            return json.dumps(_payload(quote={"chunk_id": "chunk_003", "line_range": [5, 6],
+                                              "text": "for epoch in range(num_epochs):"}))
+
+        code, out = self._run("step_2", chat=fake_chat)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("[chunk_002]", prompts[0])
+        self.assertNotIn("[chunk_002]", prompts[1])
+        self.assertNotIn("原文一", prompts[1])
+        # 其它候选还在，剔掉一个不等于把池子清空。
+        self.assertIn("[chunk_003]", prompts[1])
+
+    def test_prompt_gets_closed_concept_list_for_step(self):
+        prompts = []
+
+        def fake_chat(messages, system_prompt, **kwargs):
+            prompts.append(system_prompt)
+            return json.dumps(_payload())
+
+        code, _ = self._run("step_2", chat=fake_chat)
+        self.assertEqual(code, 0)
+        # step_2 只有 c_b 是首次出现；c_a 属于 step_1，只在「已教」里，不能进封闭清单。
+        closed = prompts[0].split("封闭清单）", 1)[1].split("##", 1)[0]
+        self.assertIn("c_b", closed)
+        self.assertNotIn("c_a", closed)
+
+    def test_concept_outside_ledger_is_retried_with_errors(self):
+        messages = []
+        bad = _payload(new_concepts=[{"id": "c_训练超参数", "name": "训练超参数", "plain": "调参用的数"}])
+        payloads = iter([json.dumps(bad), json.dumps(_payload()), json.dumps(_payload())])
+
+        def fake_chat(msgs, system_prompt, **kwargs):
+            messages.append(msgs[-1]["content"])
+            return next(payloads)
+
+        code, out = self._run("step_2", chat=fake_chat)
+        self.assertEqual(code, 0, out)
+        # 小节 1：第一次失败 + 一次重试成功；小节 2 一次通过。
+        self.assertEqual(len(messages), 3)
+        self.assertIn("上一次输出未通过校验", messages[1])
+        self.assertIn("不在台账中", messages[1])
+        self.assertNotIn("上一次输出未通过校验", messages[2])
+        saved = json.loads((cache_directory(self.data) / "step_2.json").read_text())
+        self.assertEqual(len(saved["stepDetail"]["step_v4"]["sections"]), 2)
+
+    def test_section_that_never_passes_exits_without_writing(self):
+        bad = _payload(new_concepts=[{"id": "c_训练超参数", "name": "训练超参数", "plain": "调参用的数"}])
+        code, out = self._run("step_2", chat=lambda *a, **k: json.dumps(bad))
+        self.assertEqual(code, 1)
+        self.assertIn("小节 1", out)
+        self.assertIn("不在台账中", out)
+        self.assertIn("未写入缓存", out)
         self.assertFalse(cache_directory(self.data).exists())
 
     def test_success_keeps_quote_and_null_visual(self):

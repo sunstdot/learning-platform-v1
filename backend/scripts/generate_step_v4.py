@@ -18,11 +18,12 @@ from prompts.step_content import get_section_prompt  # noqa: E402
 from services.concepts import learned_before, load_ledger  # noqa: E402
 from services.course_refinement import load_original, save_step_v4  # noqa: E402
 from services.llm_client import chat  # noqa: E402
-from services.step_content import validate_step_content  # noqa: E402
+from services.step_content import validate_section, validate_step_content  # noqa: E402
 
 BOOK_ID = "build-a-large-language-model-cn"
 DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 QUOTE_PREVIEW = 40
+SECTION_ATTEMPTS = 3
 
 
 SECTION_EXCERPT = 1200
@@ -74,20 +75,25 @@ def _chapter_of(book):
     return owners
 
 
-def chunk_scope(step, book):
+def chunk_scope(step, book, exclude=None):
     """候选 chunk 与截断长度：小节本身（含子标题、Listing）最多，同章其余块作补充。
 
     只按小节标题精确匹配时，一个 step 往往只剩一两个 chunk，
     而「同一 step 内 chunk_id 不得重复」要求候选数多于小节数，
     所以把 chapter_refs 里的章节文件也展开：同章的其它块以更短的摘录进候选池。
     空正文的块一律丢掉：它们给不出可引用的原文，只会让多个小节抢同一个 chunk。
+    exclude 里的 chunk id 已被前面小节引用，直接从候选池剔掉，
+    模型看不到它就不会再选，比事后校验报错再重试省一轮。
     """
     refs = section_refs(step)
     if not refs:
         return []
+    excluded = set(exclude or ())
     chapters = _chapter_of(book)
     scope = []
     for chunk in book.get("chunks", []):
+        if chunk.get("id") in excluded:
+            continue
         if not (chunk.get("content") or "").strip():
             continue
         heading = (chunk.get("heading") or "").strip()
@@ -106,14 +112,14 @@ def chunk_scope(step, book):
     return scope
 
 
-def chunks_for(step, book):
-    return [chunk for chunk, _ in chunk_scope(step, book)]
+def chunks_for(step, book, exclude=None):
+    return [chunk for chunk, _ in chunk_scope(step, book, exclude)]
 
 
-def chunks_text(step, book):
+def chunks_text(step, book, exclude=None):
     return "\n\n".join(
         f"[{chunk['id']}] {chunk['heading']}\n{chunk['content'].strip()[:limit]}"
-        for chunk, limit in chunk_scope(step, book)
+        for chunk, limit in chunk_scope(step, book, exclude)
     )
 
 
@@ -146,17 +152,95 @@ def _conflict_report(sections, errors):
 
 
 def _parse_payload(raw, order):
-    """Parse one section's response; fail with a readable message, not a traceback."""
-    text = raw.strip()
+    """Parse one section's response → (payload, error)；坏 JSON 也走重试，不直接退出。"""
+    text = (raw or "").strip()
     if text.startswith("```"):
         text = re.sub(r"^```[^\n]*\n?", "", text).removesuffix("```").strip()
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as error:
-        raise SystemExit(f"小节 {order} 返回的不是合法 JSON（{error}）：{raw[:200]}")
+        return None, f"小节 {order} 返回的不是合法 JSON（{error}）：{(raw or '')[:200]}"
     if not isinstance(payload, dict):
-        raise SystemExit(f"小节 {order} 返回的 JSON 不是对象：{raw[:200]}")
-    return payload
+        return None, f"小节 {order} 返回的 JSON 不是对象：{(raw or '')[:200]}"
+    return payload, None
+
+
+def allowed_new_concepts(step_id, ledger):
+    """台账里 first_step 正好是这一步的概念：new_concepts 的封闭清单。"""
+    return [{"id": concept.get("id", ""), "name": concept.get("name", "")}
+            for concept in ledger.get("concepts", []) if concept.get("first_step") == step_id]
+
+
+def used_chunks(sections):
+    """已接受小节 quote 里的 chunk_id，后续小节的候选池要剔掉它们。"""
+    used = set()
+    for section in sections:
+        quote = section.get("quote") if isinstance(section, dict) else None
+        chunk_id = quote.get("chunk_id") if isinstance(quote, dict) else None
+        if isinstance(chunk_id, str) and chunk_id.strip():
+            used.add(chunk_id)
+    return used
+
+
+def section_errors(payload, accepted, ledger, step_id):
+    """单个小节的即时校验：字段/概念/quote，加上与已接受小节的 chunk 重复与引文相似。
+
+    已接受的小节彼此之间已经两两校验过，所以把它们和新小节一起过一遍
+    validate_step_content，报出来的错误必然都牵涉新小节。
+    """
+    errors = []
+    # 本阶段 visual 恒为 null。校验器接受「visual 合法 + todo 为空」，
+    # 所以这里必须自己拒掉，否则人工补齐前的占位演示会混进缓存。
+    if payload.get("visual") is not None:
+        errors.append(
+            f"小节 {payload.get('order')} visual 必须为 null，实际是 "
+            f"{json.dumps(payload['visual'], ensure_ascii=False)[:120]}"
+        )
+    errors.extend(validate_section(payload, ledger, current_step=step_id))
+    quote = payload.get("quote")
+    chunk_id = quote.get("chunk_id") if isinstance(quote, dict) else None
+    if isinstance(chunk_id, str) and chunk_id in used_chunks(accepted):
+        owners = [section.get("order") for section in accepted
+                  if isinstance(section.get("quote"), dict) and section["quote"].get("chunk_id") == chunk_id]
+        errors.append(
+            f"小节 {' 与 小节 '.join(str(order) for order in [*owners, payload.get('order')])} "
+            f"引用了同一个原书 chunk {chunk_id}，请改用候选片段里其它 chunk"
+        )
+    # chunk 重复上面已报；这里只补引文相似度（validate_section 的错误已在上面收过）。
+    for error in validate_step_content([*accepted, payload], ledger, current_step=step_id):
+        if "过于相似" in error and error not in errors:
+            errors.append(error)
+    return errors
+
+
+def _retry_message(user, errors):
+    listed = "\n".join(f"- {error}" for error in errors)
+    return f"{user}\n\n上一次输出未通过校验，错误如下：\n{listed}\n请修正后重新输出完整 JSON。"
+
+
+def generate_section(step, section, learned, allowed, book, accepted, ledger, step_id):
+    """生成一个小节；未通过即时校验就带上错误重试，最多 SECTION_ATTEMPTS 次。
+
+    返回 (payload, errors)：errors 为空表示通过。
+    """
+    text = chunks_text(step, book, exclude=used_chunks(accepted))
+    system, user = get_section_prompt(step, section, learned, text, allowed_new=allowed)
+    message, payload, errors = user, None, []
+    for attempt in range(SECTION_ATTEMPTS):
+        if attempt:
+            print(f"小节 {section['order']} 第 {attempt + 1} 次尝试（上一次 {len(errors)} 条错误）")
+            message = _retry_message(user, errors)
+        payload, error = _parse_payload(chat([{"role": "user", "content": message}], system_prompt=system),
+                                        section["order"])
+        if payload is None:
+            errors = [error]
+            continue
+        # 只补 order/action，其余字段（quote 的 chunk_id/text 等）原样保留。
+        payload.update(order=section["order"], action=section["action"])
+        errors = section_errors(payload, accepted, ledger, step_id)
+        if not errors:
+            return payload, []
+    return payload, errors
 
 
 def main(argv=None, data_dir=DATA):
@@ -174,35 +258,28 @@ def main(argv=None, data_dir=DATA):
         print(f"原课程中不存在 {step_id}")
         return 2
     learned = learned_before(step_id, ledger)
-    text = chunks_text(step, book)
+    allowed = allowed_new_concepts(step_id, ledger)
+
     if dry_run:
+        text = chunks_text(step, book)
         print(f"原书片段 {len(text)} chars，来自 {len(chunks_for(step, book))} 个 chunk")
+        print(f"可新增概念 {len(allowed)} 个：{', '.join(concept['id'] for concept in allowed) or '（无）'}")
+        for section in original["lessons"][step_id]["action_steps"]:
+            system, user = get_section_prompt(step, section, learned, text, allowed_new=allowed)
+            print(f"--- 小节 {section['order']} prompt {len(system) + len(user)} chars")
+        return 0
 
     sections = []
-    visual_errors = []
     for section in original["lessons"][step_id]["action_steps"]:
-        system, user = get_section_prompt(step, section, learned, text)
-        if dry_run:
-            print(f"--- 小节 {section['order']} prompt {len(system) + len(user)} chars")
-            continue
-        payload = _parse_payload(chat([{"role": "user", "content": user}], system_prompt=system),
-                                section["order"])
-        # 本阶段 visual 恒为 null。校验器接受「visual 合法 + todo 为空」，
-        # 所以这里必须自己拒掉，否则人工补齐前的占位演示会混进缓存。
-        if payload.get("visual") is not None:
-            visual_errors.append(
-                f"小节 {section['order']} visual 必须为 null，实际是 "
-                f"{json.dumps(payload['visual'], ensure_ascii=False)[:120]}"
-            )
-        # 只补 order/action，其余字段（quote 的 chunk_id/text 等）原样保留。
-        payload.update(order=section["order"], action=section["action"])
+        payload, errors = generate_section(step, section, learned, allowed, book, sections, ledger, step_id)
+        if errors:
+            print(f"小节 {section['order']} 重试 {SECTION_ATTEMPTS} 次仍未通过校验，未写入缓存：")
+            print("\n".join(_conflict_report([*sections, payload or {}], errors)))
+            return 1
         sections.append(payload)
         print(f"小节 {section['order']} ok")
 
-    if dry_run:
-        return 0
-
-    errors = visual_errors + validate_step_content(sections, ledger, current_step=step_id)
+    errors = validate_step_content(sections, ledger, current_step=step_id)
     if errors:
         print("校验失败，未写入缓存：")
         print("\n".join(_conflict_report(sections, errors)))

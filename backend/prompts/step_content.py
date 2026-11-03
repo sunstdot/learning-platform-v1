@@ -15,11 +15,43 @@ def _concept_lines(learned: list[dict]) -> str:
     return "\n".join(f"- {concept.get('id', '')}: {concept.get('name', '')}" for concept in learned or [])
 
 
-def get_section_prompt(step: dict, section: dict, learned: list[dict], chunks_text: str) -> tuple[str, str]:
-    """返回 (system_prompt, user_message)，只针对一个 section。"""
+def _allowed_new_block(allowed_new: list[dict] | None) -> str:
+    """封闭清单：本步骤台账里 first_step 正好等于这一步的概念。
+
+    不给清单（None）时保持旧行为，不额外约束；给了清单就必须是封闭的，
+    否则模型会自己造 id，或者把后面步骤才教的概念提前塞进来。
+    """
+    if allowed_new is None:
+        return ""
+    if not allowed_new:
+        body = "（本步骤没有首次引入的概念）"
+        tail = "本步骤没有首次引入的概念：new_concepts 一律写成空数组 []。"
+    else:
+        body = "\n".join(f"- {concept.get('id', '')}: {concept.get('name', '')}" for concept in allowed_new)
+        tail = "new_concepts 里每一项的 id 只能取自上面这份封闭清单，name 用清单里对应的名字。"
+    return f"""## 本步骤可新增的概念（封闭清单）
+{body}
+
+{tail}封闭清单之外的任何术语 —— 包括台账里后面步骤才会教的概念 —— 都不许出现在 new_concepts 里，也不能进 recall；它们只能在 body 里用大白话解释清楚，绝不能进 new_concepts，也不能进 recall。
+"""
+
+
+def get_section_prompt(
+    step: dict,
+    section: dict,
+    learned: list[dict],
+    chunks_text: str,
+    *,
+    allowed_new: list[dict] | None = None,
+) -> tuple[str, str]:
+    """返回 (system_prompt, user_message)，只针对一个 section。
+
+    allowed_new 给出时是封闭清单，new_concepts 只能用清单里的 id。
+    """
     step_id = step.get("step_id", "")
     learned_list = _concept_lines(learned) or "（无）"
     key_concepts = "、".join(step.get("key_concepts") or []) or "（无）"
+    allowed_block = _allowed_new_block(allowed_new)
 
     system = f"""你是一位教学编排师，为「{step.get('title', '')}」这个步骤中的一个小节写内容。
 
@@ -28,6 +60,7 @@ def get_section_prompt(step: dict, section: dict, learned: list[dict], chunks_te
 
 这些概念如果在本小节再次出现，只在 recall 里用一句话提醒它在本次的作用，不要重新定义。recall 的 id 必须取自上面这份清单。
 
+{allowed_block}
 ## 输出
 只能输出一个 JSON 对象，不要输出解释文字，也不要用 Markdown 代码块包裹。字段如下：
 

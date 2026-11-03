@@ -52,6 +52,35 @@ class PromptTests(unittest.TestCase):
         system, _ = get_section_prompt({"step_id": "s", "title": "t", "type": "coding", "objective": "o"}, {"order": 1, "action": "a"}, [], "")
         self.assertIn("plain 必须是非空字符串", system)
 
+    def test_allowed_new_lists_closed_concept_ids(self):
+        allowed = [{"id": "c_预训练循环", "name": "预训练循环"},
+                   {"id": "c_adamw", "name": "AdamW优化器"}]
+        system, _ = get_section_prompt(
+            {"step_id": "step_17", "title": "训练循环", "type": "coding", "objective": "o"},
+            {"order": 1, "action": "a"}, [], "", allowed_new=allowed)
+        for concept in allowed:
+            self.assertIn(concept["id"], system)
+        self.assertIn("封闭清单", system)
+        self.assertIn("只能取自", system)
+        # 清单外的术语（含后续步骤才教的概念）只能写进 body，不能进 new_concepts/recall。
+        self.assertIn("后面步骤", system)
+        self.assertIn("绝不能进 new_concepts", system)
+        self.assertIn("也不能进 recall", system)
+
+    def test_allowed_new_empty_says_no_new_concepts(self):
+        system, _ = get_section_prompt(
+            {"step_id": "step_2", "title": "t", "type": "coding", "objective": "o"},
+            {"order": 1, "action": "a"}, [], "", allowed_new=[])
+        self.assertIn("封闭清单", system)
+        self.assertIn("本步骤没有首次引入的概念", system)
+
+    def test_without_allowed_new_no_closed_list(self):
+        # 不传 allowed_new 时保持旧行为，不能凭空挤出空清单。
+        system, _ = get_section_prompt(
+            {"step_id": "s", "title": "t", "type": "coding", "objective": "o"},
+            {"order": 1, "action": "a"}, [], "")
+        self.assertNotIn("封闭清单", system)
+
 
 if __name__ == "__main__":
     unittest.main()
