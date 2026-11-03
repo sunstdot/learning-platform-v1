@@ -59,6 +59,19 @@ def _is_chapter(chunk):
             and str(chunk.get("level")) == "1")
 
 
+def _is_chapter_opening(chunk, chapter):
+    """章首目录块：标题就是章名本身（`5.在无标记数据集上进行预训练`）。
+
+    这类块的正文只有「本章涵盖以下内容：…」加小节链接，没有任何解释性内容；
+    被选作 quote 时引用的是目录，读者拿不到原文的证据。真正的正文与 Listing
+    虽然也是 level 1、chapter_path 为空，但标题不是章名，照常可引。
+    """
+    if str(chunk.get("level")) != "1" or chunk.get("chapter_path"):
+        return False
+    heading = _squash(chunk.get("heading") or "")
+    return bool(chapter) and heading == chapter
+
+
 def _chapter_of(book):
     """chunk id → 所属章标题。
 
@@ -82,6 +95,7 @@ def chunk_scope(step, book, exclude=None):
     而「同一 step 内 chunk_id 不得重复」要求候选数多于小节数，
     所以把 chapter_refs 里的章节文件也展开：同章的其它块以更短的摘录进候选池。
     空正文的块一律丢掉：它们给不出可引用的原文，只会让多个小节抢同一个 chunk。
+    章首目录块（见 _is_chapter_opening）同样丢掉：它给的是本章目录，不是可引用的解释。
     exclude 里的 chunk id 已被前面小节引用，直接从候选池剔掉，
     模型看不到它就不会再选，比事后校验报错再重试省一轮。
     """
@@ -98,6 +112,8 @@ def chunk_scope(step, book, exclude=None):
             continue
         heading = (chunk.get("heading") or "").strip()
         chapter = chapters.get(chunk.get("id"), "")
+        if _is_chapter_opening(chunk, chapter):
+            continue
         limit = 0
         for ref, title in refs:
             if ref and chapter != ref:
@@ -182,6 +198,31 @@ def used_chunks(sections):
     return used
 
 
+def introduced_concepts(sections):
+    """已接受小节真正写进 new_concepts 的概念 id。"""
+    introduced = set()
+    for section in sections:
+        concepts = section.get("new_concepts") if isinstance(section, dict) else None
+        for concept in concepts or []:
+            if not isinstance(concept, dict):
+                continue
+            concept_id = concept.get("id")
+            if isinstance(concept_id, str) and concept_id.strip():
+                introduced.add(concept_id)
+    return introduced
+
+
+def remaining_allowed(allowed, sections):
+    """封闭清单减去已用掉的概念：同一个概念只许一个小节「首次引入」。
+
+    清单给的是整步的 5 个概念，若每个小节都拿到同一份，模型会在多个小节里
+    反复挑同一个概念；按已接受小节逐个剔除后，后面的小节只剩真正没讲过的。
+    剔空了就是空清单，prompt 会明说本小节不引入新概念。
+    """
+    used = introduced_concepts(sections)
+    return [concept for concept in allowed if concept.get("id") not in used]
+
+
 def section_errors(payload, accepted, ledger, step_id):
     """单个小节的即时校验：字段/概念/quote，加上与已接受小节的 chunk 重复与引文相似。
 
@@ -221,10 +262,14 @@ def _retry_message(user, errors):
 def generate_section(step, section, learned, allowed, book, accepted, ledger, step_id):
     """生成一个小节；未通过即时校验就带上错误重试，最多 SECTION_ATTEMPTS 次。
 
+    allowed 是整步的封闭清单，这里按已接受小节剔掉用过的再进 prompt：
+    同一个概念只允许被一个小节首次引入。重试沿用同一份剩余清单，
+    因为失败的那次没有写进 accepted，概念并没有被用掉。
     返回 (payload, errors)：errors 为空表示通过。
     """
     text = chunks_text(step, book, exclude=used_chunks(accepted))
-    system, user = get_section_prompt(step, section, learned, text, allowed_new=allowed)
+    system, user = get_section_prompt(step, section, learned, text,
+                                      allowed_new=remaining_allowed(allowed, accepted))
     message, payload, errors = user, None, []
     for attempt in range(SECTION_ATTEMPTS):
         if attempt:
@@ -264,8 +309,11 @@ def main(argv=None, data_dir=DATA):
         text = chunks_text(step, book)
         print(f"原书片段 {len(text)} chars，来自 {len(chunks_for(step, book))} 个 chunk")
         print(f"可新增概念 {len(allowed)} 个：{', '.join(concept['id'] for concept in allowed) or '（无）'}")
+        # dry-run 不跑模型，不知道每个小节会引入哪些概念，所以每行给的是
+        # 「这一步还没被前面小节用掉」的上限；小节 1 必定是整份清单。
         for section in original["lessons"][step_id]["action_steps"]:
-            system, user = get_section_prompt(step, section, learned, text, allowed_new=allowed)
+            system, user = get_section_prompt(step, section, learned, text,
+                                              allowed_new=remaining_allowed(allowed, []))
             print(f"--- 小节 {section['order']} prompt {len(system) + len(user)} chars")
         return 0
 

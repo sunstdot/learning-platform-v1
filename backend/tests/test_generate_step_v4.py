@@ -53,6 +53,10 @@ class GenerateStepV4Tests(unittest.TestCase):
         }
         book = {"book_id": "build-a-large-language-model-cn", "title": "书", "chunks": [
             {"id": "chunk_001", "heading": "1.第一章.md", "level": 1, "content": ""},
+            # 章首目录块：「1.第一章」是章标题本身，chapter_path 为空 —— 只列本章涵盖什么，
+            # 没有可引用的解释性内容，不能进候选片段，否则模型会拿目录冒充原文。
+            {"id": "chunk_006", "heading": "1.第一章", "level": 1, "chapter_path": [],
+             "content": "本章涵盖以下内容：\n\n- 甲\n- 乙\n\n- [1.1 节](#11-节)"},
             {"id": "chunk_002", "heading": "1.2 节", "content": "原文一"},
             {"id": "chunk_003", "heading": "1.3 节", "content": "原文二"},
             # 同章的 Listing 与空正文块：候选池要带上前者、丢掉后者。
@@ -112,13 +116,39 @@ class GenerateStepV4Tests(unittest.TestCase):
     def test_candidate_pool_includes_listings_but_not_empty_chunks(self):
         code, out = self._run("step_2", "--dry-run")
         self.assertEqual(code, 0)
-        # 1.2 节 + 1.3 节 + Listing 1.2；1.4 空节与空正文的章头都不进池。
+        # 1.2 节 + 1.3 节 + Listing 1.2；1.4 空节、空正文的章头与章首目录都不进池。
         self.assertIn("来自 3 个 chunk", out)
         text = self.script.chunks_text(
             {"chapter_refs": ["1.第一章.md - 1.2 节"]},
             json.loads((self.data / "books/build-a-large-language-model-cn.json").read_text()))
         self.assertIn("原文一", text)
         self.assertIn("for step in range(n):", text)
+
+    def test_chapter_opening_chunk_is_not_offered_as_quote_source(self):
+        # 章首目录块既不在摘录文本里，也不在候选池里：模型看不到就选不到。
+        step = {"chapter_refs": ["1.第一章.md - 1.2 节"]}
+        book = json.loads((self.data / "books/build-a-large-language-model-cn.json").read_text())
+        text = self.script.chunks_text(step, book)
+        self.assertNotIn("本章涵盖以下内容", text)
+        self.assertNotIn("[chunk_006]", text)
+        self.assertNotIn("chunk_006", [chunk["id"] for chunk in self.script.chunks_for(step, book)])
+        # 章正文（非目录）的 Listing 仍然可引，别把过滤做过火。
+        self.assertIn("[chunk_004]", text)
+
+    def test_real_chapter_opening_chunk_is_filtered(self):
+        # 夹具书里的 chunk_069 是第 5 章章首目录（level 1、chapter_path 为空），
+        # 它就是真实 run 里被小节 11 当头引用、导致引文低价值的那一块。
+        path = ROOT / "data" / "books" / "build-a-large-language-model-cn.json"
+        if not path.exists():
+            self.skipTest("全书数据不在本 worktree")
+        book = json.loads(path.read_text(encoding="utf-8"))
+        step = {"chapter_refs": ["5.在无标记数据集上进行预训练.md - 5.2 训练 LLM"]}
+        text = self.script.chunks_text(step, book)
+        self.assertNotIn("chunk_069", text)
+        self.assertNotIn("本章涵盖以下内容", text)
+        # 同章的正文与 Listing 必须留着，否则小节就无原文可引。
+        self.assertIn("[chunk_079]", text)
+        self.assertIn("def train_model_simple", text)
 
     def test_visual_must_be_null(self):
         visual = {"kind": "tokens", "title": "分词", "params": {"text": "hello wall"}}
@@ -177,6 +207,28 @@ class GenerateStepV4Tests(unittest.TestCase):
         closed = prompts[0].split("封闭清单）", 1)[1].split("##", 1)[0]
         self.assertIn("c_b", closed)
         self.assertNotIn("c_a", closed)
+
+    def test_concept_used_by_earlier_section_is_dropped_from_later_prompt(self):
+        # c_b 在 step_2 首次出现，但小节 1 已经把它引入了：
+        # 小节 2 的封闭清单里不能再出现它，否则模型会换个说法再「首次引入」一遍。
+        systems = []
+
+        def fake_chat(messages, system_prompt, **kwargs):
+            systems.append(system_prompt)
+            if len(systems) == 1:
+                return json.dumps(_payload(new_concepts=[{"id": "c_b", "name": "B", "plain": "说人话"}]))
+            return json.dumps(_payload())
+
+        code, out = self._run("step_2", chat=fake_chat)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(systems), 2)
+        first = systems[0].split("封闭清单）", 1)[1].split("##", 1)[0]
+        second = systems[1].split("封闭清单）", 1)[1].split("##", 1)[0]
+        self.assertIn("c_b", first)
+        self.assertNotIn("c_b", second)
+        # 清单被减空时，prompt 必须明说本小节不引入新概念。
+        self.assertIn("本小节不引入任何新概念", systems[1])
+        self.assertIn("new_concepts 必须是空数组 []", systems[1])
 
     def test_concept_outside_ledger_is_retried_with_errors(self):
         messages = []

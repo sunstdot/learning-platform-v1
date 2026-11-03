@@ -16,23 +16,30 @@ def _concept_lines(learned: list[dict]) -> str:
 
 
 def _allowed_new_block(allowed_new: list[dict] | None) -> str:
-    """封闭清单：本步骤台账里 first_step 正好等于这一步的概念。
+    """封闭清单：本步骤台账里 first_step 正好等于这一步、且还没被前面小节用掉的概念。
 
     不给清单（None）时保持旧行为，不额外约束；给了清单就必须是封闭的，
     否则模型会自己造 id，或者把后面步骤才教的概念提前塞进来。
+    清单为空有两种来源：整步没有首次引入的概念，或者前面的小节已经把它们用完了；
+    两种情况对本小节的要求相同 —— 一个新概念都不许再引入。
     """
     if allowed_new is None:
         return ""
     if not allowed_new:
-        body = "（本步骤没有首次引入的概念）"
-        tail = "本步骤没有首次引入的概念：new_concepts 一律写成空数组 []。"
+        body = "（空：本小节没有可首次引入的概念）"
+        head = ("本小节不引入任何新概念：new_concepts 必须是空数组 []。\n"
+                "本步骤的概念可能已经在前面小节讲过了，这里不要再换个说法重讲一遍，"
+                "也不要换个 id 重新引入；已经引入的概念只能出现在 recall 里（用台账里的 id 和名字），"
+                "本节要讲的内容全部写进 body。")
     else:
         body = "\n".join(f"- {concept.get('id', '')}: {concept.get('name', '')}" for concept in allowed_new)
-        tail = "new_concepts 里每一项的 id 只能取自上面这份封闭清单，name 用清单里对应的名字。"
+        head = ("new_concepts 里每一项的 id 只能取自上面这份封闭清单，name 用清单里对应的名字。\n"
+                "清单里的概念只允许被一个小节首次引入；已经出现在前面小节里的概念，"
+                "本小节只能放进 recall，不能再次写进 new_concepts。")
     return f"""## 本步骤可新增的概念（封闭清单）
 {body}
 
-{tail}封闭清单之外的任何术语 —— 包括台账里后面步骤才会教的概念 —— 都不许出现在 new_concepts 里，也不能进 recall；它们只能在 body 里用大白话解释清楚，绝不能进 new_concepts，也不能进 recall。
+{head}封闭清单之外的任何术语 —— 包括台账里后面步骤才会教的概念 —— 都不许出现在 new_concepts 里，也不能进 recall；它们只能在 body 里用大白话解释清楚，绝不能进 new_concepts，也不能进 recall。
 """
 
 
@@ -58,7 +65,7 @@ def get_section_prompt(
 ## 已经教过的概念（不要重复解释）
 {learned_list}
 
-这些概念如果在本小节再次出现，只在 recall 里用一句话提醒它在本次的作用，不要重新定义。recall 的 id 必须取自上面这份清单。
+这些概念如果在本小节再次出现，只在 recall 里用一句话提醒它在本次的作用，不要重新定义；recall 最多 3 条，只挑最相关的，不要把它们全抄进来。recall 的 id 必须取自上面这份清单。
 
 {allowed_block}
 ## 输出
@@ -68,7 +75,7 @@ def get_section_prompt(
 - action: 原样返回小节标题「{section.get('action', '')}」。
 - body: 本小节新增机制的解释。篇幅按内容复杂度决定，没有字数限制；凡是已经讲过的内容不要重复。
 - new_concepts: 本小节首次引入的概念数组（通常 0-2 个，内容多可更多）。每项 {{"id", "name", "plain"}}；plain 必须是非空字符串，且说人话，不复述术语本身。id 一律写成 `c_` + 概念名去掉空格和常见后缀（优化器/模型/函数/机制）的小写形式，例如「梯度清零」写成 `c_梯度清零`、「AdamW 优化器」写成 `c_adamw`。若整个名字就是后缀本身（如「优化器」），保留原名，不要删成空，台账里记的是 `c_优化器`。
-- recall: 与上文相关的已有概念数组，每项 {{"id", "name", "line"}}；line 一句话。id 必须来自上面的已教清单。
+- recall: 与本节直接相关的已有概念数组，最多 3 条，每项 {{"id", "name", "line"}}；line 只写一句话的提醒，说清它在本节起什么作用，不要复述定义、不要展开解释。已教概念可能有很多，只挑与本小节最相关的那几条，不要把所有相关概念都列一遍；列表不是越长越好，宁可少写。id 必须来自上面的已教清单。
 - visual 一律填 null（即 `"visual": null`），本阶段不做可视化生成。绝不能写成 {{}} 或空对象，空对象会被校验判为错误。
 - todo: 每个小节必填，{{"form", "reason", "suggestion"}}，三个字段都必须是非空字符串。form 只能取以下四个值：
   - interactive：手动点击/拖拽的交互演示
@@ -82,6 +89,7 @@ def get_section_prompt(
 
 ## 概念归属
 - new_concepts 只能放 {step_id} 这一步首次引入的概念：台账里它的 first_step 必须正好是 {step_id}。
+- 同一个概念只在一个小节「首次引入」：前面小节已经引入过的概念，本小节只能放进 recall。
 - first_step 早于 {step_id} 的概念只能放进 recall，塞进 new_concepts 会被校验拒绝。
 - id 必须与台账一致：`c_` + 概念名归一化（去掉空白、转小写、去掉「优化器/模型/函数/机制」后缀）；但名字本身就是后缀时（如「优化器」）保留原名，不要删成空串。
 - 本步骤的关键概念：{key_concepts}。优先使用这些名字，名称要能对上台账。
