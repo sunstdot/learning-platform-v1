@@ -1,6 +1,8 @@
 import unittest
+from unittest import mock
 
 from prompts.step_content import get_section_prompt
+from services.step_content import RECALL_MAX_ENTRIES
 
 
 class PromptTests(unittest.TestCase):
@@ -90,9 +92,18 @@ class PromptTests(unittest.TestCase):
         system, _ = get_section_prompt(
             {"step_id": "s", "title": "t", "type": "coding", "objective": "o"},
             {"order": 1, "action": "a"}, [], "")
-        self.assertIn("最多 3 条", system)
+        self.assertIn(f"最多 {RECALL_MAX_ENTRIES} 条", system)
         self.assertIn("只挑", system)
         self.assertIn("最相关", system)
+
+    def test_recall_limit_comes_from_the_validator_constant(self):
+        # 数字只能有一处来源：校验器的 RECALL_MAX_ENTRIES。
+        # 改常量时 prompt 必须跟着变，否则模型写 4 条会被校验拒掉却不知道原因。
+        with mock.patch("prompts.step_content.RECALL_MAX_ENTRIES", 7):
+            system, _ = get_section_prompt(
+                {"step_id": "s", "title": "t", "type": "coding", "objective": "o"},
+                {"order": 1, "action": "a"}, [], "")
+        self.assertIn("最多 7 条", system)
 
     def test_without_allowed_new_no_closed_list(self):
         # 不传 allowed_new 时保持旧行为，不能凭空挤出空清单。

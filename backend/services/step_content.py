@@ -12,6 +12,7 @@ from services.visual_specs import validate_todo, validate_visual
 # todo 不在必填键里：visual 与 todo 二选一，人工补齐 visual 后 todo 允许缺省。
 REQUIRED_KEYS = ("order", "action", "body", "new_concepts", "recall", "observable", "verify")
 QUOTE_MAX_LINES = 12
+RECALL_MAX_ENTRIES = 3
 QUOTE_SIMILARITY_LIMIT = 0.5
 
 
@@ -42,7 +43,14 @@ def _validate_concepts(order, section: dict, ledger: dict, current_step: str | N
         if not isinstance(plain, str) or not plain.strip():
             errors.append(f"小节 {order} 概念 {found['name']!r} 缺少 plain 解释")
 
-    for recall in section.get("recall") or []:
+    recall_entries = section.get("recall") or []
+    # prompt 说了「最多 3 条」；模型不听话时这里必须拦住，否则臃肿的 recall 照样进缓存。
+    if isinstance(recall_entries, list) and len(recall_entries) > RECALL_MAX_ENTRIES:
+        errors.append(
+            f"小节 {order} recall 写了 {len(recall_entries)} 条，超过上限 {RECALL_MAX_ENTRIES} 条："
+            f"只留与本小节最相关的几条"
+        )
+    for recall in recall_entries:
         if not isinstance(recall, dict):
             errors.append(f"小节 {order} recall 项必须是对象，实际是 {recall!r}")
             continue
@@ -70,7 +78,7 @@ def _validate_visual_or_todo(order, section: dict) -> list[str]:
     return [f"小节 {order} {error}" for error in validate_todo(todo)]
 
 
-def _validate_quote(order, section: dict) -> list[str]:
+def _validate_quote(order, section: dict, valid_chunk_ids: set[str] | None = None) -> list[str]:
     quote = section.get("quote")
     if not quote:
         return []
@@ -86,6 +94,11 @@ def _validate_quote(order, section: dict) -> list[str]:
     chunk_id = quote.get("chunk_id")
     if not isinstance(chunk_id, str) or not chunk_id.strip():
         errors.append(f"小节 {order} quote 缺少 chunk_id")
+    elif valid_chunk_ids is not None and chunk_id not in valid_chunk_ids:
+        # 模型会凭记忆编 chunk_id：书里没有的话，前端 BookLocator 点开就是 404。
+        errors.append(
+            f"小节 {order} quote 的 chunk_id {chunk_id!r} 不在原书中，请改用候选片段里的 chunk_id"
+        )
     return errors
 
 
@@ -102,7 +115,12 @@ def _validate_verify(order, section: dict) -> list[str]:
     return []
 
 
-def validate_section(section: dict, ledger: dict, current_step: str | None = None) -> list[str]:
+def validate_section(
+    section: dict,
+    ledger: dict,
+    current_step: str | None = None,
+    valid_chunk_ids: set[str] | None = None,
+) -> list[str]:
     if not isinstance(section, dict):
         return [f"小节 ? 必须是对象，实际是 {section!r}"]
     order = section.get("order", "?")
@@ -112,7 +130,7 @@ def validate_section(section: dict, ledger: dict, current_step: str | None = Non
 
     errors.extend(_validate_concepts(order, section, ledger, current_step))
     errors.extend(_validate_visual_or_todo(order, section))
-    errors.extend(_validate_quote(order, section))
+    errors.extend(_validate_quote(order, section, valid_chunk_ids))
     errors.extend(_validate_verify(order, section))
     return errors
 
@@ -154,14 +172,21 @@ def _validate_no_duplicate_quotes(entries: list[tuple[object, dict]]) -> list[st
 
 
 def validate_step_content(
-    sections: list[dict], ledger: dict, current_step: str | None = None
+    sections: list[dict],
+    ledger: dict,
+    current_step: str | None = None,
+    valid_chunk_ids: set[str] | None = None,
 ) -> list[str]:
-    """校验一个 step 的全部小节，并保证同一处的原书文字只出现一次。"""
+    """校验一个 step 的全部小节，并保证同一处的原书文字只出现一次。
+
+    valid_chunk_ids 给出时（全书 chunk id 集合），quote 的 chunk_id 必须真实存在，
+    防止模型编出书里没有的 chunk。不传则跳过，保持旧调用方兼容。
+    """
     if not isinstance(sections, list) or not sections:
         return ["一个 step 至少要有一个小节"]
 
     errors: list[str] = []
     for section in sections:
-        errors.extend(validate_section(section, ledger, current_step))
+        errors.extend(validate_section(section, ledger, current_step, valid_chunk_ids))
     errors.extend(_validate_no_duplicate_quotes(_quote_entries(sections)))
     return errors

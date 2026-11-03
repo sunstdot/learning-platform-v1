@@ -59,17 +59,28 @@ def _is_chapter(chunk):
             and str(chunk.get("level")) == "1")
 
 
-def _is_chapter_opening(chunk, chapter):
-    """章首目录块：标题就是章名本身（`5.在无标记数据集上进行预训练`）。
+CHAPTER_OPENING = "本章涵盖以下内容"
+ANCHOR_LINK = re.compile(r"\]\(#")
 
-    这类块的正文只有「本章涵盖以下内容：…」加小节链接，没有任何解释性内容；
-    被选作 quote 时引用的是目录，读者拿不到原文的证据。真正的正文与 Listing
-    虽然也是 level 1、chapter_path 为空，但标题不是章名，照常可引。
+
+def _is_chapter_opening(chunk, chapter):
+    """章首导览块：标题就是章名本身（`5.在无标记数据集上进行预训练`）。
+
+    这类块的正文只有「本章涵盖以下内容：…」或一串 `- [5.1 …](#51-…)` 小节链接，
+    没有任何解释性内容；被选作 quote 时引用的是目录，读者拿不到原文的证据。
+
+    level 1、chapter_path 为空的块不能一刀切：本书 104 个 level-1 块全部满足这两条，
+    其中 96 个是正文段落与 Listing，砍掉它们就没原文可引了。所以再加内容判据 ——
+    正文以导览语开头，或以锚点链接开头。附录 E 的章首（「本附录介绍低秩适应…」）
+    是正常段落，判据不认它，照常可引。
     """
     if str(chunk.get("level")) != "1" or chunk.get("chapter_path"):
         return False
-    heading = _squash(chunk.get("heading") or "")
-    return bool(chapter) and heading == chapter
+    if not chapter or _squash(chunk.get("heading") or "") != chapter:
+        return False
+    content = (chunk.get("content") or "").strip()
+    first_line = content.splitlines()[0].strip() if content else ""
+    return content.startswith(CHAPTER_OPENING) or bool(ANCHOR_LINK.search(first_line))
 
 
 def _chapter_of(book):
@@ -223,11 +234,17 @@ def remaining_allowed(allowed, sections):
     return [concept for concept in allowed if concept.get("id") not in used]
 
 
-def section_errors(payload, accepted, ledger, step_id):
+def book_chunk_ids(book):
+    """全书真实存在的 chunk id。校验 quote 时要求 chunk_id 落在这里，防止模型凭空编造。"""
+    return {chunk.get("id") for chunk in book.get("chunks", []) if chunk.get("id")}
+
+
+def section_errors(payload, accepted, ledger, step_id, valid_chunk_ids=None):
     """单个小节的即时校验：字段/概念/quote，加上与已接受小节的 chunk 重复与引文相似。
 
     已接受的小节彼此之间已经两两校验过，所以把它们和新小节一起过一遍
     validate_step_content，报出来的错误必然都牵涉新小节。
+    valid_chunk_ids 是全书 chunk id 集合：给了就要求 quote.chunk_id 真实存在。
     """
     errors = []
     # 本阶段 visual 恒为 null。校验器接受「visual 合法 + todo 为空」，
@@ -237,7 +254,8 @@ def section_errors(payload, accepted, ledger, step_id):
             f"小节 {payload.get('order')} visual 必须为 null，实际是 "
             f"{json.dumps(payload['visual'], ensure_ascii=False)[:120]}"
         )
-    errors.extend(validate_section(payload, ledger, current_step=step_id))
+    errors.extend(validate_section(payload, ledger, current_step=step_id,
+                                   valid_chunk_ids=valid_chunk_ids))
     quote = payload.get("quote")
     chunk_id = quote.get("chunk_id") if isinstance(quote, dict) else None
     if isinstance(chunk_id, str) and chunk_id in used_chunks(accepted):
@@ -248,7 +266,8 @@ def section_errors(payload, accepted, ledger, step_id):
             f"引用了同一个原书 chunk {chunk_id}，请改用候选片段里其它 chunk"
         )
     # chunk 重复上面已报；这里只补引文相似度（validate_section 的错误已在上面收过）。
-    for error in validate_step_content([*accepted, payload], ledger, current_step=step_id):
+    for error in validate_step_content([*accepted, payload], ledger, current_step=step_id,
+                                       valid_chunk_ids=valid_chunk_ids):
         if "过于相似" in error and error not in errors:
             errors.append(error)
     return errors
@@ -268,6 +287,7 @@ def generate_section(step, section, learned, allowed, book, accepted, ledger, st
     返回 (payload, errors)：errors 为空表示通过。
     """
     text = chunks_text(step, book, exclude=used_chunks(accepted))
+    valid_chunk_ids = book_chunk_ids(book)
     system, user = get_section_prompt(step, section, learned, text,
                                       allowed_new=remaining_allowed(allowed, accepted))
     message, payload, errors = user, None, []
@@ -282,7 +302,7 @@ def generate_section(step, section, learned, allowed, book, accepted, ledger, st
             continue
         # 只补 order/action，其余字段（quote 的 chunk_id/text 等）原样保留。
         payload.update(order=section["order"], action=section["action"])
-        errors = section_errors(payload, accepted, ledger, step_id)
+        errors = section_errors(payload, accepted, ledger, step_id, valid_chunk_ids)
         if not errors:
             return payload, []
     return payload, errors
@@ -327,7 +347,8 @@ def main(argv=None, data_dir=DATA):
         sections.append(payload)
         print(f"小节 {section['order']} ok")
 
-    errors = validate_step_content(sections, ledger, current_step=step_id)
+    errors = validate_step_content(sections, ledger, current_step=step_id,
+                                   valid_chunk_ids=book_chunk_ids(book))
     if errors:
         print("校验失败，未写入缓存：")
         print("\n".join(_conflict_report(sections, errors)))

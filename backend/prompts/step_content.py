@@ -5,10 +5,11 @@
 
 prompt 里写死的规则与 services/step_content.py、services/visual_specs.py 的校验一一对应：
 visual 必须是 null、todo 三字段非空、quote 必须带 text 且不超过 12 行、
-new_concepts 只能放本步骤首次出现的概念、同 step 内 chunk_id 不得重复。
+recall 不超过 3 条、new_concepts 只能放本步骤首次出现的概念、同 step 内 chunk_id 不得重复。
+行数与条数直接引用校验器的常量，避免 prompt 与校验两处数字漂移。
 否则生成结果会被校验器直接拒掉。
 """
-from services.step_content import QUOTE_MAX_LINES
+from services.step_content import QUOTE_MAX_LINES, RECALL_MAX_ENTRIES
 
 
 def _concept_lines(learned: list[dict]) -> str:
@@ -65,7 +66,7 @@ def get_section_prompt(
 ## 已经教过的概念（不要重复解释）
 {learned_list}
 
-这些概念如果在本小节再次出现，只在 recall 里用一句话提醒它在本次的作用，不要重新定义；recall 最多 3 条，只挑最相关的，不要把它们全抄进来。recall 的 id 必须取自上面这份清单。
+这些概念如果在本小节再次出现，只在 recall 里用一句话提醒它在本次的作用，不要重新定义；recall 最多 {RECALL_MAX_ENTRIES} 条，只挑最相关的，不要把它们全抄进来。recall 的 id 必须取自上面这份清单。
 
 {allowed_block}
 ## 输出
@@ -75,7 +76,7 @@ def get_section_prompt(
 - action: 原样返回小节标题「{section.get('action', '')}」。
 - body: 本小节新增机制的解释。篇幅按内容复杂度决定，没有字数限制；凡是已经讲过的内容不要重复。
 - new_concepts: 本小节首次引入的概念数组（通常 0-2 个，内容多可更多）。每项 {{"id", "name", "plain"}}；plain 必须是非空字符串，且说人话，不复述术语本身。id 一律写成 `c_` + 概念名去掉空格和常见后缀（优化器/模型/函数/机制）的小写形式，例如「梯度清零」写成 `c_梯度清零`、「AdamW 优化器」写成 `c_adamw`。若整个名字就是后缀本身（如「优化器」），保留原名，不要删成空，台账里记的是 `c_优化器`。
-- recall: 与本节直接相关的已有概念数组，最多 3 条，每项 {{"id", "name", "line"}}；line 只写一句话的提醒，说清它在本节起什么作用，不要复述定义、不要展开解释。已教概念可能有很多，只挑与本小节最相关的那几条，不要把所有相关概念都列一遍；列表不是越长越好，宁可少写。id 必须来自上面的已教清单。
+- recall: 与本节直接相关的已有概念数组，最多 {RECALL_MAX_ENTRIES} 条，每项 {{"id", "name", "line"}}；line 只写一句话的提醒，说清它在本节起什么作用，不要复述定义、不要展开解释。已教概念可能有很多，只挑与本小节最相关的那几条，不要把所有相关概念都列一遍；列表不是越长越好，宁可少写。id 必须来自上面的已教清单。
 - visual 一律填 null（即 `"visual": null`），本阶段不做可视化生成。绝不能写成 {{}} 或空对象，空对象会被校验判为错误。
 - todo: 每个小节必填，{{"form", "reason", "suggestion"}}，三个字段都必须是非空字符串。form 只能取以下四个值：
   - interactive：手动点击/拖拽的交互演示

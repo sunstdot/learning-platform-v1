@@ -150,6 +150,34 @@ class GenerateStepV4Tests(unittest.TestCase):
         self.assertIn("[chunk_079]", text)
         self.assertIn("def train_model_simple", text)
 
+    def test_title_alone_does_not_disqualify_a_chunk(self):
+        # 只按「标题 == 章名」判定就会误伤：本书 104 个 level-1 块全部 chapter_path 为空，
+        # 96 个是正文/Listing。附录 E 的章首是正常段落，标题同样等于章名。
+        prose = {"id": "chunk_appendix", "heading": "附录X. 微调简介", "level": 1, "chapter_path": [],
+                 "content": "本附录介绍低秩适应 (LoRA)，这是最广泛使用的参数高效微调技术之一。"}
+        toc = {"id": "chunk_toc", "heading": "附录X. 微调简介", "level": 1, "chapter_path": [],
+               "content": "- [X.1 预热](#x1-预热)\n- [X.2 衰减](#x2-衰减)\n\n-----\n\n正文从这里开始"}
+        self.assertFalse(self.script._is_chapter_opening(prose, "附录X.微调简介"))
+        # 锚点链接开头同样只是导览。
+        self.assertTrue(self.script._is_chapter_opening(toc, "附录X.微调简介"))
+        # 不是 level 1、或标题对不上章名，一律不算导览。
+        self.assertFalse(self.script._is_chapter_opening({**toc, "level": 2}, "附录X.微调简介"))
+        self.assertFalse(self.script._is_chapter_opening(toc, "别的章"))
+
+    def test_real_book_keeps_appendix_prose_and_drops_all_openings(self):
+        path = ROOT / "data" / "books" / "build-a-large-language-model-cn.json"
+        if not path.exists():
+            self.skipTest("全书数据不在本 worktree")
+        book = json.loads(path.read_text(encoding="utf-8"))
+        owners = self.script._chapter_of(book)
+        dropped = {chunk["id"] for chunk in book["chunks"]
+                   if self.script._is_chapter_opening(chunk, owners.get(chunk["id"], ""))}
+        # 实测：7 章 + 4 个附录的导览块，共 11 个，全部是「本章涵盖」或锚点目录。
+        self.assertEqual(len(dropped), 11)
+        # 附录 E 的章首是正文，不能被误删。
+        self.assertIn("chunk_240", {chunk["id"] for chunk in book["chunks"]})
+        self.assertNotIn("chunk_240", dropped)
+
     def test_visual_must_be_null(self):
         visual = {"kind": "tokens", "title": "分词", "params": {"text": "hello wall"}}
         # 小节 1 一直返回非法 visual：重试到上限后失败，不能再往下生成小节 2。
@@ -172,6 +200,30 @@ class GenerateStepV4Tests(unittest.TestCase):
         self.assertIn("小节 1 与 小节 2", out)
         self.assertIn("涉及小节：1, 2", out)
         self.assertFalse(cache_directory(self.data).exists())
+
+    def test_hallucinated_chunk_id_is_rejected(self):
+        # 模型凭记忆编一个书里没有的 chunk_id：前端 BookLocator 点开会 404，必须挡住。
+        quote = {"chunk_id": "chunk_999", "line_range": [1, 2], "text": "原文一"}
+        code, out = self._run("step_2", chat=lambda *a, **k: json.dumps(_payload(quote=quote)))
+        self.assertEqual(code, 1)
+        self.assertIn("chunk_999", out)
+        self.assertIn("不在原书", out)
+        self.assertIn("未写入缓存", out)
+        self.assertFalse(cache_directory(self.data).exists())
+
+    def test_recall_over_limit_is_retried(self):
+        # prompt 说最多 3 条；模型写 4 条时校验要拦住并进入重试，不能静默写进缓存。
+        from services.step_content import RECALL_MAX_ENTRIES
+
+        line = {"id": "c_a", "line": "提醒一句。"}
+        too_many = _payload(recall=[line] * (RECALL_MAX_ENTRIES + 1))
+        payloads = iter([too_many, _payload(), _payload()])
+
+        code, out = self._run("step_2", chat=lambda *a, **k: json.dumps(next(payloads)))
+        self.assertEqual(code, 0, out)
+        self.assertIn("第 2 次尝试", out)
+        saved = json.loads((cache_directory(self.data) / "step_2.json").read_text())
+        self.assertEqual(len(saved["stepDetail"]["step_v4"]["sections"]), 2)
 
     def test_next_section_prompt_drops_chunks_already_quoted(self):
         # 小节 1 引用了 chunk_002，小节 2 的候选片段里就不能再出现它。

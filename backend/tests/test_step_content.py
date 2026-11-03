@@ -1,6 +1,6 @@
 import unittest
 
-from services.step_content import validate_section, validate_step_content
+from services.step_content import RECALL_MAX_ENTRIES, validate_section, validate_step_content
 
 LEDGER = {
     "step_order": ["step_1", "step_2"],
@@ -67,6 +67,30 @@ class SectionTests(unittest.TestCase):
         quote = {"chunk_id": "chunk_001", "line_range": [1, 2], "text": "for batch in train_loader: zero_grad"}
         sections = [section(1, quote=quote), section(2, quote={**quote, "chunk_id": "chunk_002"})]
         self.assertTrue(any("相似" in e for e in validate_step_content(sections, LEDGER)))
+
+    def test_recall_is_capped_at_three_entries(self):
+        # prompt 说了「最多 3 条」，但模型不听话时校验必须拦住，否则照样写进缓存。
+        line = {"id": "c_adamw", "line": "提醒一句。"}
+        self.assertEqual(validate_section(section(recall=[line] * RECALL_MAX_ENTRIES), LEDGER), [])
+        errors = validate_section(section(recall=[line] * (RECALL_MAX_ENTRIES + 1)), LEDGER)
+        self.assertTrue(any("recall" in e and str(RECALL_MAX_ENTRIES) in e for e in errors), errors)
+
+    def test_quote_chunk_id_must_exist_in_book(self):
+        quote = {"chunk_id": "chunk_001", "line_range": [1, 2], "text": "optimizer.zero_grad()"}
+        # 传了书里的 id 集合就校验，真实存在的通过。
+        self.assertEqual(
+            validate_section(section(quote=quote), LEDGER, valid_chunk_ids={"chunk_001"}), [])
+        # 编出来的 id 会让前端 BookLocator 点开 404，必须报错。
+        errors = validate_section(
+            section(quote={**quote, "chunk_id": "chunk_999"}), LEDGER, valid_chunk_ids={"chunk_001"})
+        self.assertTrue(any("chunk_999" in e and "不在原书" in e for e in errors), errors)
+        # 不传就跳过，保持向后兼容。
+        self.assertEqual(validate_section(section(quote={**quote, "chunk_id": "chunk_999"}), LEDGER), [])
+
+    def test_step_content_passes_valid_chunk_ids_down(self):
+        sections = [section(1), section(2, quote={"chunk_id": "chunk_777", "text": "x = 1"})]
+        errors = validate_step_content(sections, LEDGER, valid_chunk_ids={"chunk_001"})
+        self.assertTrue(any("chunk_777" in e and "不在原书" in e for e in errors), errors)
 
 
 class DesignDecisionTests(unittest.TestCase):
