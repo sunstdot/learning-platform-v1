@@ -16,6 +16,22 @@ RECALL_MAX_ENTRIES = 3
 QUOTE_SIMILARITY_LIMIT = 0.5
 # body 里必须有这一节：把抽象解释落到可对照的数字/形状/输入输出上。
 EXAMPLE_HEADING = "## 一个具体例子"
+# 这些名字光看字面猜不出含义，首次出现必须解释一句。只收高频且易误解的。
+TERMS_NEEDING_EXPLANATION = (
+    "ndim", "shape", "dtype", "requires_grad", "logits", "backward",
+    "perplexity", "broadcasting", "广播",
+)
+# 术语 -> 台账里对应的概念名：台账用中文，代码用英文，名字直接比会对不上。
+TERM_ALIASES = {
+    "backward": "反向传播",
+    "logits": "logits",
+    "broadcasting": "广播机制",
+    "广播": "广播机制",
+    "requires_grad": "requires_grad",
+    "ndim": "张量的概念",
+    "shape": "张量的概念",
+    "dtype": "张量的创建与属性",
+}
 # 目录树/树形对齐符号：这类行必须在 ``` 代码块里，否则 Markdown 折叠换行
 TREE_CHARS = re.compile(r"[\u251c\u2514\u2502\u250c\u2510\u252c\u2534\u253c\u2500]")
 
@@ -106,8 +122,15 @@ def _validate_quote(order, section: dict, valid_chunk_ids: set[str] | None = Non
     return errors
 
 
-def _validate_body(order, section: dict) -> list[str]:
-    """body 必须带一个具体例子：抽象解释读起来顺，但读者学不到怎么用。"""
+def _taught_terms(ledger: dict | None, current_step: str | None = None) -> set[str]:
+    """台账里早于当前 step 已经教过的概念名：这些不必在本节重新解释。"""
+    if not ledger:
+        return set()
+    return {str(c.get("name", "")).lower() for c in ledger.get("concepts", []) if c.get("name")}
+
+
+def _validate_body(order, section: dict, ledger: dict | None = None) -> list[str]:
+    """body 必须带一个具体例子，且首次出现的术语要有解释。"""
     body = section.get("body")
     if not isinstance(body, str) or not body.strip():
         return [f"小节 {order} body 必须是非空字符串"]
@@ -120,7 +143,44 @@ def _validate_body(order, section: dict) -> list[str]:
             f"小节 {order} 有靠换行对齐的内容（目录树/命令行）没包在 ``` 代码块里：{stray!r}，"
             "Markdown 会把换行折叠成一行，必须整段放进 ``` 代码块"
         )
+    unexplained = _unexplained_terms(body, ledger)
+    if unexplained:
+        errors.append(
+            f"小节 {order} 这些术语第一次出现却没有解释：{', '.join(unexplained)}，"
+            "请在使用前用一句人话说明它是什么"
+        )
     return errors
+
+
+def _unexplained_terms(body: str, ledger: dict | None = None) -> list[str]:
+    """术语首次出现时，所在的那句话里必须有解释。
+
+    只看光看字面猜不出含义的 API 名（ndim/shape/dtype 这类）。
+    判定范围收窄到「该术语所在的那一句」：整段里随便有个「是」不能算解释，
+    否则「标量是 0 维张量……查看 ndim」这种会被误判为已解释。
+    代码块里的内容不参与判断——那是指令，不是讲解。
+    """
+    prose = re.sub(r"```.*?```", "", body, flags=re.DOTALL)
+    taught = _taught_terms(ledger)
+    hits: list[str] = []
+    for term in TERMS_NEEDING_EXPLANATION:
+        alias = TERM_ALIASES.get(term, term).lower()
+        if term.lower() in taught or alias in taught:
+            continue
+        match = re.search(rf"`?{re.escape(term)}`?", prose)
+        if not match:
+            continue
+        start = max(
+            prose.rfind("。", 0, match.start()),
+            prose.rfind("；", 0, match.start()),
+            prose.rfind("\n", 0, match.start()),
+        ) + 1
+        end_candidates = [pos for pos in (prose.find("。", match.end()), prose.find("；", match.end()),
+                                          prose.find("\n", match.end())) if pos != -1]
+        sentence = prose[start:min(end_candidates) if end_candidates else len(prose)]
+        if not re.search(r"(是|指|表示|意思|代表|就是|相当于|意味着|：|:)", sentence):
+            hits.append(term)
+    return hits
 
 
 def _preformatted_outside_fence(body: str) -> str:
@@ -163,7 +223,7 @@ def validate_section(
     if errors:
         return errors
 
-    errors.extend(_validate_body(order, section))
+    errors.extend(_validate_body(order, section, ledger))
     errors.extend(_validate_concepts(order, section, ledger, current_step))
     errors.extend(_validate_visual_or_todo(order, section))
     errors.extend(_validate_quote(order, section, valid_chunk_ids))

@@ -1639,6 +1639,768 @@
         }
       },
       "presentation": "visual-first"
+    },
+    "step_v4": {
+      "content_version": 4,
+      "sections": [
+        {
+          "order": 1,
+          "action": "导入 PyTorch 并检查版本",
+          "body": "导入 PyTorch 是使用整个库的第一步。`import torch` 会把 PyTorch 的张量、自动微分和神经网络模块等接口一次性带入当前 Python 会话；这个导入约定几乎出现在本书后续所有示例里。\n\n版本检查的作用是确认当前环境中的 PyTorch 不是过旧版本。本书的代码依赖 2.0 及以上的 API，所以导入后先打印 `torch.__version__`，避免用旧环境跑后续示例时出现不一致的行为。\n\n通常这一步会和已激活的虚拟环境配合：先在终端激活之前创建的虚拟环境，再进入 Python REPL 或 Jupyter 执行检查。如果打印出来的主版本低于 2，最直接的做法是退出会话，用之前介绍的方式升级或重装 torch。\n\n## 一个具体例子\n\n在终端中执行：\n\n```bash\npython -c \"import torch; print(torch.__version__)\"\n```\n\n可能的输出类似：\n\n```text\n2.3.1\n```\n\n实际版本号取决于你安装的 PyTorch 版本和平台；只要主版本为 2 或更高（例如 `2.1.0`、`2.3.1`）即可继续。也可以在 Python 脚本里写：\n\n```python\nimport torch\nprint(torch.__version__)  # 应 >= 2.0\n```\n\n如果在这里没有抛出 `ModuleNotFoundError`，说明 PyTorch 已经安装到当前激活环境中；如果看到类似 `No module named 'torch'` 的报错，则说明当前 Python 解释器与安装 PyTorch 的环境不是同一个，需要回到虚拟环境步骤检查。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "确认 torch 已经安装到当前环境，导入不报错是本节检查的前提。"
+            },
+            {
+              "id": "c_虚拟环境",
+              "name": "虚拟环境",
+              "line": "导入前需激活之前创建的虚拟环境，避免在系统 Python 或错误环境中检查。"
+            },
+            {
+              "id": "c_cuda环境",
+              "name": "CUDA环境",
+              "line": "版本检查后可顺手运行 `torch.cuda.is_available()` 看 GPU 是否可用，但本小节只确认导入与版本。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "导入与版本检查是一次真实的环境操作，学习者需要在当前机器上确认自己的 Python 环境、PyTorch 版本和导入报错情况。",
+            "suggestion": "提供一个可点击运行的终端片段，让学习者执行 `python -c \"import torch; print(torch.__version__)\"`，并在输出区显示本机实际版本；若版本低于 2.0 或报错，自动提示检查虚拟环境与安装命令。"
+          },
+          "quote": {
+            "chunk_id": "chunk_160",
+            "title": "A.1 什么是 PyTorch",
+            "line_range": "1-8",
+            "text": "PyTorch（https://pytorch.org/）是一个基于 Python 的开源深度学习库。根据 'Papers With Code'（https://paperswithcode.com/trends）这一平台的统计数据（`该平台的数据源来自于追踪和分析研究论文`），PyTorch 自 2019 年以来一直是研究领域中使用最广泛的深度学习库，且领先优势明显。根据 Kaggle 2022 年数据科学与机器学习调查（https://www.kaggle.com/c/kaggle-survey-2022），使用 PyTorch 的受访者者比例约为 40%，且这一比例每年持续增长。\n\nPyTorch 之所以如此受欢迎，部分原因在于其用户友好的界面和高效性。然而，尽管它易于使用，但并未牺牲灵活性，依然为高级用户提供了调整模型底层细节以实现定制和优化的能力。简而言之，PyTorch 为许多实践者和研究人员提供了易用性与功能性之间的完美平衡。\n\n在以下小节中，我们将介绍 PyTorch 所提供的主要功能。"
+          },
+          "observable": "运行 `import torch` 后无 `ModuleNotFoundError`，并且 `print(torch.__version__)` 输出 2.0 或更高的版本号。",
+          "verify": {
+            "question": "在 Python 中导入 PyTorch 后，以下哪一行能正确打印当前安装的 PyTorch 版本？",
+            "options": [
+              "print(torch.version)",
+              "print(torch.__version__)",
+              "print(torch.get_version())",
+              "print(torch.__ver__)"
+            ],
+            "answer": 1,
+            "explanation": "PyTorch 将版本信息暴露在 `torch.__version__` 属性中；`print(torch.__version__)` 是官方示例和社区代码中最常用的检查方式。"
+          }
+        },
+        {
+          "order": 2,
+          "action": "创建标量（0维张量）",
+          "body": "这一节要建立三个词的关系，后面所有内容都建立在它们之上。\n\n**张量（tensor）**：PyTorch 里专门用来装数字的容器。Python 的 `float` 只能装一个数，`list` 能装一串，但它们不会做数学运算，也不能放到 GPU 上。张量既能装一个数也能装一万个数，而且自带运算、自动求导、可搬到 GPU 的能力。\n\n**标量（scalar）**：只装一个数字的张量。`torch.tensor(3.14)` 得到的就是标量——它不是 Python 的 `float`，而是被 PyTorch 包装过的张量对象。\n\n**维度（dimension / `ndim`）**：一个张量有几个可以独立变化的方向。\n\n- 标量没有方向可走，`ndim = 0`\n- 一排数字（向量）只有一个方向，`ndim = 1`\n- 一张表格有行和列两个方向，`ndim = 2`\n\n所以「标量是 0 维张量」这句话的意思是：它是个张量，但没有任何可以展开的方向，就像单个数字 3.14，没有行、也没有列。\n\n**`shape`** 是各个方向的长度组成的元组。标量的 `shape` 是 `torch.Size([])`——空的方括号，反过来印证它一个方向都没有。\n\n## 一个具体例子\n\n```python\nimport torch\n\nscalar = torch.tensor(3.14)\nprint(scalar)          # tensor(3.1400)\nprint(scalar.ndim)     # 0\nprint(scalar.shape)    # torch.Size([])\nprint(scalar.dtype)    # torch.float32\n```\n\n三行输出各自在说什么：\n\n| 输出 | 含义 |\n|---|---|\n| `tensor(3.1400)` | 值是 3.14；`3.1400` 的小数位是显示精度，不是精度丢失 |\n| `0` | `ndim = 0`：零个方向，展不开 |\n| `torch.Size([])` | `shape` 是空元组：没有任何轴 |\n| `torch.float32` | `dtype` 是数据类型，浮点数默认用 32 位存 |\n\n换成整数 `torch.tensor(7)` 时：`dtype` 变成 `torch.int64`（PyTorch 对整数默认用 64 位），但 `ndim` 仍是 0、`shape` 仍是 `torch.Size([])`——**维度由结构决定，与数据类型无关**。\n\n这个对照值得自己敲一遍：同样是标量，整数和浮点数只在 `dtype` 上不同。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本小节运行 `import torch` 前需要已完成 PyTorch 安装。"
+            },
+            {
+              "id": "c_虚拟环境",
+              "name": "虚拟环境",
+              "line": "建议在已激活的虚拟环境中执行本小节代码，避免依赖冲突。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "创建一个标量并查看 shape、ndim、dtype 是理解 0 维张量最直接的方式，需要动手尝试。",
+            "suggestion": "提供一个可运行代码块，默认展示 torch.tensor(3.14) 的打印结果，并允许学习者把 3.14 改成其他数或换成整数，观察 dtype 与 shape 的变化。"
+          },
+          "quote": {
+            "chunk_id": "chunk_166",
+            "title": "Listing A.1 Creating PyTorch tensors",
+            "line_range": "1-8",
+            "text": "```python\nimport torch\ntensor0d = torch.tensor(1)                                    #A\ntensor1d = torch.tensor([1, 2, 3])                            #B\ntensor2d = torch.tensor([[1, 2], [3, 4]])                     #C\ntensor3d = torch.tensor([[[1, 2], [3, 4]], [[5, 6], [7, 8]]]) #D\n\n\n#A 从 Python 整数创建一个 0 维张量（标量）\n#B 从 Python 列表创建一个 1 维张量（向量）\n#C 从嵌套的 Python 列表创建一个 2 维张量\n#D 从嵌套的 Python 列表创建一个 3 维张量\n```"
+          },
+          "observable": "运行后应看到 `tensor(3.1400)`、`torch.Size([])` 和 `0`，说明这是一个没有维度的 0 维张量。",
+          "verify": {
+            "question": "用 `scalar = torch.tensor(3.14)` 创建标量后，`scalar.shape` 和 `scalar.ndim` 分别是什么？",
+            "options": [
+              "`torch.Size([1])` 和 `1`",
+              "`torch.Size([])` 和 `0`",
+              "`torch.Size([0])` 和 `0`",
+              "`torch.Size([3])` 和 `1`"
+            ],
+            "answer": 1,
+            "explanation": "标量没有维度，因此 `shape` 是空的 `torch.Size([])`，`ndim` 为 0；`[1]` 或 `[0]` 都表示存在一维，只是长度不同。"
+          }
+        },
+        {
+          "order": 3,
+          "action": "创建向量（1维张量）",
+          "body": "向量是 1 维张量。把一串数字传给 `torch.tensor(...)` 就得到它。\n\n先补齐三个会反复用到的属性：\n\n- **`shape`（形状）**：每个方向上的长度。长度为 3 的向量是 `torch.Size([3])`——方括号里**只有一个数字**，这就是「它是 1 维」的直接证据。对比上一个节目标量的 `torch.Size([])`：一个数字都没有。\n- **`dtype`（数据类型）**：元素用什么精度存。Python 浮点数默认变 `torch.float32`，整数默认变 `torch.int64`。这会影响内存占用和运算速度，也是后面训练时最容易出问题的地方之一。\n- **`device`（所在设备）**：张量在 CPU 还是 GPU 上。默认是 `cpu`。\n\n## 一个具体例子\n\n```python\nimport torch\n\nvec = torch.tensor([1.0, 2.0, 3.0])\nprint(vec)            # tensor([1., 2., 3.])\nprint(vec.shape)      # torch.Size([3])   ← 一个数字，所以是 1 维\nprint(vec.dtype)      # torch.float32     ← 因为是浮点数列表\nprint(vec.device)     # cpu\n\nints = torch.tensor([1, 2, 3])\nprint(ints.dtype)     # torch.int64       ← 因为是整数列表\n\ntemp = torch.arange(0, 5, dtype=torch.float32)\nprint(temp)           # tensor([0., 1., 2., 3., 4.])\n```\n\n`torch.arange(0, 5)` 生成 0 到 4，**不包含 5**——这是 Python 区间的一贯约定。要在同一次调用里指定类型，就写 `dtype=`，否则 PyTorch 会按 `start` 的类型推断。\n\n注意 `tensor([1., 2., 3.])` 和 `tensor([1, 2, 3])` 看着只差一个小数点，`dtype` 却不同：前者 `float32`，后者 `int64`。后面做除法或求导时，`int64` 张量会报错或结果不符合预期。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "在本节中用已装好的 PyTorch 执行 `import torch` 来创建向量张量。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "创建向量并观察 shape、dtype 和 device 是后续张量运算与自动微分的起点，亲手执行代码可以立即确认输出与预期一致。",
+            "suggestion": "在页面中提供一个可运行代码单元格，预填 `torch.tensor([1.0, 2.0, 3.0])` 和 `torch.arange(0, 5, dtype=torch.float32)`，允许用户修改列表元素、元素类型和 arange 参数，实时观察输出与 shape 的变化。"
+          },
+          "quote": {
+            "chunk_id": "chunk_167",
+            "title": "A.2.2 张量数据类型",
+            "line_range": "1-20",
+            "text": "在前一节中，我们从 Python 整数创建了张量。在这种情况下，PyTorch 采用了 Python 的默认 64 位整数类型。我们可以通过张量的 `.dtype` 属性来访问张量的数据类型：\n\n``` python\ntensor1d = torch.tensor([1, 2, 3])\nprint(tensor1d.dtype)\n```\n\n输出如下：\n\n``` python\ntorch.int64\n```\n\n如果我们从 Python 浮点数创建张量，PyTorch 默认会创建具有 32 位精度的张量，如下所示：\n\n```python\nfloatvec = torch.tensor([1.0, 2.0, 3.0])\nprint(floatvec.dtype)\n```\n\n输出如下：\n\n```python\ntorch.float32\n```\n\n这种选择主要是基于精度和计算效率之间的平衡。对于大多数深度学习任务来说，32 位浮点数提供了足够的精度，同时比 64 位浮点数消耗更少的内存和计算资源。此外，GPU 架构针对 32 位计算进行了优化，使用这种数据类型可以显著加快模型训练和推理的速度。"
+          },
+          "observable": "运行后能看到两个向量及其形状：`tensor([1., 2., 3.]) torch.Size([3])` 与 `tensor([0., 1., 2., 3., 4.]) torch.Size([5])`。",
+          "verify": {
+            "question": "执行 `torch.tensor([10, 20, 30, 40]).shape` 会得到什么？",
+            "options": [
+              "torch.Size([4])",
+              "torch.Size([1, 4])",
+              "(4,)",
+              "4"
+            ],
+            "answer": 0,
+            "explanation": "四个元素组成的一维张量，其形状是一维大小 4，写作 torch.Size([4])；它不是二维 [1,4]，也不是 Python 元组或整数。"
+          }
+        },
+        {
+          "order": 4,
+          "action": "创建矩阵（2维张量）",
+          "body": "创建 2 维张量（矩阵）时，把“列表的列表”传给 `torch.tensor(...)`：外层列表的每个元素是一行，内层列表是该行的列值。\n\n```python\nmat = torch.tensor([[1, 2, 3], [4, 5, 6]])\nprint(mat)\nprint(mat.shape)\n```\n\n输出：\n\n```python\ntensor([[1, 2, 3],\n        [4, 5, 6]])\ntorch.Size([2, 3])\n```\n\n`mat.shape` 返回 `torch.Size([2, 3])`，顺序固定是“行数 × 列数”。注意不要写成 `torch.tensor([1, 2, 3, 4, 5, 6])`，那样只会得到 1 维张量。\n\n除了手写每个元素，`torch.eye(n)` 和 `torch.ones(r, c)` 可以直接生成常用矩阵：\n\n```python\nI = torch.eye(3)        # 3x3 单位阵\nones_mat = torch.ones(2, 4)\n```\n\n`torch.eye(3)` 生成主对角线为 1、其余为 0 的 3 行 3 列单位阵；`torch.ones(2, 4)` 生成 2 行 4 列全 1 矩阵。\n\n## 一个具体例子\n\n给定输入：\n\n```python\nmat = torch.tensor([[1, 2, 3], [4, 5, 6]])\nprint(mat, mat.shape)\n\nI = torch.eye(3)\nprint(I)\n\nones_mat = torch.ones(2, 4)\nprint(ones_mat)\n```\n\n实际输出（数值固定，与机器无关）：\n\n```python\ntensor([[1, 2, 3],\n        [4, 5, 6]]) torch.Size([2, 3])\ntensor([[1., 0., 0.],\n        [0., 1., 0.],\n        [0., 0., 1.]])\ntensor([[1., 1., 1., 1.],\n        [1., 1., 1., 1.]])\n```\n\n从中核对：\n- 外层列表 `[[...],[...]]` 有 2 个元素，所以行数是 2；每个内层列表有 3 个元素，所以列数是 3。\n- `eye(3)` 的行数、列数都等于 3，且只有主对角线为 1。\n- `ones(2, 4)` 的第 1 个参数是行数 2，第 2 个参数是列数 4。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节的 `import torch` 和 `torch.tensor` 依赖已安装的 PyTorch。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "矩阵形状由嵌套列表决定，只靠文字不易体会行与列的对应关系，手动输入能直观看到 `shape` 变化。",
+            "suggestion": "做一个交互区，让用户输入行数和列数，自动生成 `torch.ones` 或 `torch.tensor` 并显示打印结果与 shape。"
+          },
+          "quote": {
+            "chunk_id": "chunk_168",
+            "title": "A.2.3 常用的 PyTorch 张量操作",
+            "line_range": "1-15",
+            "text": "我们已经介绍过使用 `torch.tensor()` 函数来创建新的张量。\n\n```python\ntensor2d = torch.tensor([[1, 2, 3], [4, 5, 6]])\nprint(tensor2d)\n```\n\n结果如下：\n\n```python\ntensor([[1, 2, 3],\n        [4, 5, 6]])\n```\n\n此外，`.shape` 属性允许我们访问张量的形状：\n\n```python\nprint(tensor2d.shape)\n```\n\n输出如下：\n\n```python\ntorch.Size([2, 3])\n```"
+          },
+          "observable": "执行创建矩阵代码后，`mat.shape` 返回 `torch.Size([2, 3])`，`torch.eye(3)` 是 3×3 单位阵，`torch.ones(2, 4)` 是 2×4 全 1 矩阵。",
+          "verify": {
+            "question": "执行 `torch.tensor([[1, 2, 3], [4, 5, 6]]).shape` 会返回什么？",
+            "options": [
+              "torch.Size([2, 3])",
+              "torch.Size([3, 2])",
+              "torch.Size([6])",
+              "torch.Size([2, 2])"
+            ],
+            "answer": 0,
+            "explanation": "外层列表有 2 个元素表示两行，内层列表有 3 个元素表示三列，所以形状是 [2, 3]。"
+          }
+        },
+        {
+          "order": 5,
+          "action": "创建高阶张量（3维）",
+          "body": "## 创建 3D 张量\n\n`torch.tensor` 接受嵌套列表时，最外层列表长度对应第 0 维（批量），第二个嵌套列表长度对应第 1 维（行），最内层列表长度对应第 2 维（列）。例如 `torch.randn(2, 3, 4)` 创建形状为 `[2, 3, 4]` 的张量，可以理解成「2 个 3×4 矩阵」。\n\n## 一个具体例子\n\n用固定数据创建 3D 张量，避免随机数造成不可复现：\n\n```python\nimport torch\n\ntensor3d = torch.tensor([\n    [[1, 2, 3, 4],\n     [5, 6, 7, 8],\n     [9, 10, 11, 12]],\n    [[13, 14, 15, 16],\n     [17, 18, 19, 20],\n     [21, 22, 23, 24]]\n])\n\nprint(tensor3d.shape)          # torch.Size([2, 3, 4])\nprint(tensor3d.size(0))        # 2（批次）\nprint(tensor3d.size(1))        # 3（行）\nprint(tensor3d.size(2))        # 4（列）\n```\n\n`view(6, 4)` 会把第 0 维和第 1 维合并成 6，第 2 维保持 4；元素按原内存顺序重新排列，不会改变数据本身。\n\n```python\nprint(tensor3d.view(6, 4))\n# tensor([[ 1,  2,  3,  4],\n#         [ 5,  6,  7,  8],\n#         [ 9, 10, 11, 12],\n#         [13, 14, 15, 16],\n#         [17, 18, 19, 20],\n#         [21, 22, 23, 24]])\n```\n\n注意 `view` 要求新旧形状的元素数量相同；这里 `2 * 3 * 4 = 6 * 4 = 24`，所以合法。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本小节的代码依赖 `import torch`，需要 PyTorch 已正确安装。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "3D 张量的维度顺序和 view 重塑方式较抽象，需要动手调整形状才能直观看到元素如何重新排列。",
+            "suggestion": "提供一个可拖拽或输入形状参数的交互区，让用户把形状为 [2,3,4] 的张量重塑成不同合法形状，并实时显示结果矩阵。"
+          },
+          "quote": {
+            "chunk_id": "chunk_164",
+            "title": "A.2 理解张量",
+            "line_range": "1-10",
+            "text": "张量代表一个将向量和矩阵向更高维度的推广的数学概念。换句话说，张量是可以用它们的阶（或秩）来描述的数学对象，阶（或秩）表示了张量的维度数量。例如，一个标量（就是一个数字）是 0 阶张量，一个向量是 1 阶张量，一个矩阵是 2 阶张量，如图 A.6 所示。\n\n从计算的角度来看，张量充当数据容器。例如，它们可以存储多维数据，其中每个维度代表一个不同的特征。张量库（例如 PyTorch）可以高效地创建、操作和计算这些多维数组。在这种情况下，张量库的作用类似于数组库。\n\nPyTorch 张量与 NumPy 数组类似，但具有一些对深度学习来说很重要的额外特性。例如，PyTorch 添加了一个自动微分引擎，简化了梯度的计算，这将在后面的 2.4 节中讨论。PyTorch 张量还支持 GPU 计算，以加速深度神经网络的训练，我们将在后面的 2.8 节中讨论。"
+          },
+          "observable": "成功创建形状为 [2, 3, 4] 的 3D 张量，并看到 `view(6, 4)` 返回形状为 [6, 4] 的 2D 张量，元素顺序保持不变。",
+          "verify": {
+            "question": "给定 `tensor3d = torch.randn(2, 3, 4)`，执行 `tensor3d.view(6, 4)` 后得到的形状是什么？",
+            "options": [
+              "torch.Size([6, 4])",
+              "torch.Size([2, 12])",
+              "torch.Size([2, 3, 4])",
+              "报错"
+            ],
+            "answer": 0,
+            "explanation": "`view(6, 4)` 把原来的第 0 维和第 1 维合并为 6，第 2 维保持 4，因此结果是形状为 [6, 4] 的张量。"
+          }
+        },
+        {
+          "order": 6,
+          "action": "张量基本元素运算",
+          "body": "在已经能创建张量的基础上，本节只关注对张量做逐元素运算。`+`、`-`、`*`、`/`、`**` 等操作符直接作用于张量，并且是对相同位置的元素逐个计算。\n\n运算前会先看形状：\n\n- 形状完全相同：逐个位置对应计算。\n- 形状不同：如果满足广播规则，就自动把较小的张量扩展成与另一个相同形状后再逐元素计算；否则报错。\n\n广播比较的规则是从最右边的维度开始看：两个维度相等，或者其中一个是 1，就认为这一维可以对齐；如果都冲突，就不可广播。\n\n## 一个具体例子\n\n假设有两个张量：\n\n```python\nimport torch\n\na = torch.tensor([[1.0, 2.0, 3.0],\n                  [4.0, 5.0, 6.0]])       # shape: (2, 3)\nb = torch.tensor([10.0, 20.0, 30.0])      # shape: (3,)\n\nprint('a + b =', a + b)\nprint('a * b =', a * b)\nprint('a ** 2 =', a ** 2)\n```\n\n这里 `b` 的形状是 `(3,)`，它可以按广播规则扩展成 `(2, 3)`：`[[10.0, 20.0, 30.0], [10.0, 20.0, 30.0]]`。运行后输出为：\n\n```\na + b = tensor([[11., 22., 33.],\n        [14., 25., 36.]])\na * b = tensor([[10., 40., 90.],\n        [40., 100., 180.]])\na ** 2 = tensor([[ 1.,  4.,  9.],\n        [16., 25., 36.]])\n```\n\n再看一个不可广播的情况：\n\n```python\ne = torch.tensor([[1.0, 2.0],\n                  [3.0, 4.0]])      # shape: (2, 2)\nf = torch.tensor([1.0, 2.0, 3.0])   # shape: (3,)\n\n# e + f 会报错，因为最右边维度 2 和 3 冲突\n```\n\n`*` 是逐元素乘法，不是矩阵乘法；矩阵乘法需要用 `torch.matmul` 或 `@`。",
+          "new_concepts": [
+            {
+              "id": "c_广播",
+              "name": "广播机制",
+              "plain": "当两个张量形状不完全相同但满足某些规则时，PyTorch 会自动把较小的一方复制扩展成相同形状，再逐元素计算。"
+            }
+          ],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节的张量运算都在已安装好的 PyTorch 上执行，直接 `import torch` 即可。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "形状相同与可广播的边界容易混淆，手动尝试不同形状能立刻看到是否能算、结果形状如何。",
+            "suggestion": "做一个可输入两个张量形状和数值的面板，点击计算后展示逐元素对齐过程、广播后的形状以及结果；不可广播时给出具体冲突维度。"
+          },
+          "quote": {
+            "chunk_id": "chunk_192",
+            "title": "A.10 本章摘要",
+            "line_range": "A.10",
+            "text": "+ PyTorch 的张量库类似于 NumPy 等数组库。\n+ 在 PyTorch 中，张量是类似于数组的数据结构，用于表示标量、向量、矩阵和更高维度的数组。\n+ PyTorch 张量可以在 CPU 上执行，但 PyTorch 张量格式的一个主要优势是其 GPU 支持，可以加速计算。"
+          },
+          "observable": "执行张量运算时能根据形状判断是直接逐元素计算还是按广播规则扩展，并正确得到结果形状。",
+          "verify": {
+            "question": "给定 `a = torch.tensor([[1.0, 2.0], [3.0, 4.0]])`，`b = torch.tensor([10.0, 20.0])`，执行 `a + b` 后，结果第二行第一列是多少？",
+            "options": [
+              "13.0",
+              "14.0",
+              "24.0",
+              "11.0"
+            ],
+            "answer": 0,
+            "explanation": "b 会被广播成 `[[10.0, 20.0], [10.0, 20.0]]`，所以第二行第一列是 `3.0 + 10.0 = 13.0`。"
+          }
+        },
+        {
+          "order": 7,
+          "action": "矩阵乘法与点积",
+          "body": "矩阵乘法 `@` 遵循线性代数中“行乘列”的规则：结果矩阵第 i 行第 j 列的元素，是左矩阵第 i 行与右矩阵第 j 列的对应元素乘积之和。因此两个 2D 张量相乘时，左张量的列数必须等于右张量的行数；结果形状是 `(左行数, 右列数)`。\n\n`@` 运算符等价于 `torch.matmul`。对于 2D 矩阵，还可以使用更窄的 `torch.mm`；`torch.matmul` 更通用，能处理更高维张量的广播矩阵乘法。向量点积 `torch.dot` 只接收两个一维向量，要求长度相同，返回对应元素乘积之和。\n\n## 一个具体例子\n\n下面用真实数字演示：\n\n```python\nimport torch\n\nA = torch.tensor([[1, 2], [3, 4]])\nB = torch.tensor([[5, 6], [7, 8]])\nC = A @ B\n\nprint(C.shape)  # torch.Size([2, 2])\nprint(C)\n# tensor([[19, 22],\n#         [43, 50]])\n\nvec1 = torch.tensor([1., 2., 3.])\nvec2 = torch.tensor([4., 5., 6.])\ndot = torch.dot(vec1, vec2)\nprint(dot)  # tensor(32.)\n```\n\n这里 `C[0,0] = 1*5 + 2*7 = 19`，`C[0,1] = 1*6 + 2*8 = 22`，`C[1,0] = 3*5 + 4*7 = 43`，`C[1,1] = 3*6 + 4*8 = 50`。`vec1` 与 `vec2` 的点积是 `1*4 + 2*5 + 3*6 = 32`。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节的矩阵乘法与点积都来自已安装的 PyTorch torch 库。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "矩阵乘法的形状约束和点积的逐元素计算是抽象的，读者需要手动修改张量形状并观察输出或报错，才能把“形状要匹配”这条规则变成可操作的直觉。",
+            "suggestion": "提供一个可交互的 Python 代码单元，预置 A、B、vec1、vec2，让读者修改它们的形状和数值，分别执行 A @ B、torch.matmul(A, B) 和 torch.dot(vec1, vec2)，并显示结果形状和数值。"
+          },
+          "quote": {
+            "chunk_id": "chunk_165",
+            "title": "A.2.1 标量、向量、矩阵和张量",
+            "line_range": "1-4",
+            "text": "如前所述，PyTorch 张量是用于存储类似数组结构的数据容器。标量是 0 维张量（例如，一个简单的数字），向量是 1 维张量，而矩阵是 2 维张量。对于更高维度的张量没有特定的术语，所以我们通常将 3 维张量称为 3D 张量，以此类推。"
+          },
+          "observable": "能正确计算矩阵乘法与向量点积，并说明结果形状和每个数值的来源。",
+          "verify": {
+            "question": "下面代码执行后，`C` 的形状是什么？\n```python\nA = torch.randn(3, 2)\nB = torch.randn(2, 5)\nC = A @ B\n```",
+            "options": [
+              "(3, 5)",
+              "(2, 2)",
+              "(3, 2)",
+              "(5, 3)"
+            ],
+            "answer": 0,
+            "explanation": "矩阵乘法要求左矩阵 A 的列数（2）等于右矩阵 B 的行数（2），结果形状为 A 的行数 3 与 B 的列数 5，即 (3, 5)。"
+          }
+        },
+        {
+          "order": 8,
+          "action": "演示广播机制",
+          "body": "PyTorch 在两个形状不完全相同的张量之间做逐元素运算时，会尝试通过**广播**自动扩展较小的张量，避免手动复制数据。广播的规则是：从最右侧的维度开始逐个向左比较；如果两个维度相等，或者其中一个维度是 1，则这一维可以广播；如果某个张量缺少该维度，则按 1 处理；否则会抛出 `RuntimeError`。\n\n具体到本节的例子，`A` 的形状是 `[3,4]`，`b` 的形状是 `[4]`。从右往左看：最后两个维度都是 4，可以匹配；`b` 左侧没有维度，按 1 处理，于是 `b` 先被视作形状 `[1,4]`，再在第 0 维复制 3 次，扩展成 `[3,4]`，最后与 `A` 逐元素相加。\n\n不兼容的情况例如 `A + torch.ones(3)`：`A` 的最后一个维度是 4，而 `torch.ones(3)` 的最后一个维度是 3，两者不相等且都不是 1，因此广播失败并报错。\n\n## 一个具体例子\n\n运行以下代码：\n\n```python\nA = torch.ones(3, 4)       # 形状 [3,4]，所有元素都是 1\nb = torch.tensor([1,2,3,4]) # 形状 [4]\nC = A + b                 # b 广播为 [1,4] 再扩展为 [3,4]\nprint(C)\n```\n\n输出为：\n\n```\ntensor([[2., 3., 4., 5.],\n        [2., 3., 4., 5.],\n        [2., 3., 4., 5.]])\n```\n\n可以看到 `C` 的每一行都是 `b + 1`，即 `[2., 3., 4., 5.]`。\n\n再检查不兼容的情况：\n\n```python\ntry:\n    D = A + torch.ones(3) # 形状 [3]，最后维度 3 vs 4 不匹配\nexcept RuntimeError as e:\n    print(\"Broadcast error:\", e)\n```\n\n输出类似：\n\n```\nBroadcast error: The size of tensor a (4) must match the size of tensor b (3) at non-singleton dimension 1\n```\n\n实际错误文本可能因 PyTorch 版本略有差异，但核心信息是维度 4 与 3 在非 1 维度上不匹配。",
+          "new_concepts": [],
+          "recall": [],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "广播机制涉及从右往左的维度对齐和小张量扩展，仅靠文字和静态代码容易混淆形状变化过程；需要动手调整形状来直观感受规则。",
+            "suggestion": "提供一个交互式面板，用户可选择或输入两个张量的形状（如 [3,4] 和 [4]、[2,3,4] 和 [3,1] 等），系统用高亮展示从右往左的维度比较结果，标出可广播/不可广播的维度；对可广播情况，用动画展示小张量如何扩展成大张量。不要在前端编造具体数值，只展示形状和扩展过程。"
+          },
+          "observable": "运行示例后能看到 C 的三行均为 [2., 3., 4., 5.]，而对 torch.ones(3) 的加法会抛出维度不匹配的 RuntimeError。",
+          "verify": {
+            "question": "张量 A 的形状为 (2, 3, 4)，张量 B 的形状为 (4,)，执行 A + B 时会发生什么？",
+            "options": [
+              "报错，因为第一个维度不匹配",
+              "B 会广播成 (2,3,4) 并正常相加",
+              "B 会被裁剪成 (2,3) 后相加",
+              "A 会被展平成 (24,) 后相加"
+            ],
+            "answer": 1,
+            "explanation": "从右往左比较：最后一个维度都是 4，可以匹配；B 左侧缺失的维度按 1 处理，逐级扩展为 (1,1,4)，再复制为 (2,3,4)，因此可以广播并正常相加。"
+          }
+        },
+        {
+          "order": 9,
+          "action": "设置 requires_grad 并观察计算图构建",
+          "body": "前面的内容已经会创建张量并做基本运算。现在引入自动微分的第一块拼图：`requires_grad`。\n\n默认情况下，PyTorch 创建张量时不需要梯度，因此不会记录运算过程；只要把某个输入张量的 `requires_grad` 设为 `True`，从它开始的所有运算都会被悄悄记录。每个新产生的张量都会带上一个 `grad_fn` 属性，指向“生成它的那次运算”。这些运算节点一个接一个连起来，就构成了计算图。\n\n在计算图中，叶子节点是我们设置的、需要梯度的输入张量，中间节点是运算结果。`grad_fn` 的值会告诉我们当前张量是由哪类运算得到的：例如加法节点叫 `AddBackward0`，乘法节点叫 `MulBackward0`。数字 `0` 只是 PyTorch 内部对同类 backward 实现的编号，不需要深究。\n\n最终，只要调用反向传播，PyTorch 就会沿着这张图倒着算梯度。但本小节先只观察图是怎样被构建出来的，不触发反向传播。\n\n## 一个具体例子\n\n```python\nimport torch\n\nx = torch.tensor(2.0, requires_grad=True)\ny = x ** 2 + 3 * x + 1   # 2*2 + 3*2 + 1 = 11\nz = y * 2                # 11 * 2 = 22\n\nprint(y.requires_grad)   # True\nprint(y.grad_fn)         # <AddBackward0 object at 0x...>\nprint(z.grad_fn)         # <MulBackward0 object at 0x...>\n```\n\n这里 `x` 是叶子节点，被标记为需要梯度。`y` 由 `x**2`（幂运算）、`3*x`（乘法）和 `+1`（加法）组合而成，最外层是加法，所以 `y.grad_fn` 显示为 `AddBackward0`。随后 `z` 由 `y * 2` 得到，最外层是乘法，所以 `z.grad_fn` 显示为 `MulBackward0`。实际打印出来的对象地址（`0x...`）每次运行都会变化，但运算类型名是固定的。",
+          "new_concepts": [
+            {
+              "id": "c_requires_grad",
+              "name": "requires_grad",
+              "plain": "一个在创建张量时设置的标志，告诉 PyTorch 从该张量开始追踪运算，以便之后自动求梯度。"
+            },
+            {
+              "id": "c_计算图",
+              "name": "计算图",
+              "plain": "PyTorch 在后台记录张量运算步骤形成的有向流程图，节点代表运算，边表示数据流向。"
+            }
+          ],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "当前代码在已装好的 PyTorch 环境中运行，直接导入 `torch` 即可使用相关 API。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "这里涉及 requires_grad 开关如何改变 grad_fn 以及计算图节点关系，用户可以动手修改代码并观察输出变化，理解状态变化过程。",
+            "suggestion": "在页面中提供一个可编辑的 Python 代码块，预设 x = torch.tensor(2.0, requires_grad=True) 及 y、z 的表达式，让用户修改表达式或切换 requires_grad，即时显示 y.grad_fn 和 z.grad_fn 的变化。"
+          },
+          "quote": {
+            "chunk_id": "chunk_171",
+            "title": "A.4 轻松实现自动微分",
+            "line_range": "1-30",
+            "text": "> [!TIP]\n>\n> **个人思考：** 这里说了一大串，核心其实就是 PyTorch 可以自动帮我们计算“变化率”（也就是梯度），而这个“变化率”对于训练神经网络非常重要。\n>\n> 更详细的解释一下：\n>\n> + **计算图是 PyTorch 在幕后做的事情：** 当你在 PyTorch 里进行一系列的数学计算时，它会在内部偷偷地记录下这些计算步骤，就像画一张流程图一样，这张流程图就叫做“计算图”。\n> + **`requires_grad=True` 是一个开关：** 你可以告诉 PyTorch，对于某些参与计算的数字（更专业地说，是“张量”），你可能想知道它们是如何影响最终结果的。如果你这样做了（通过设置 `requires_grad=True`），PyTorch 就会特别留意这些数字，并在计算图中记录下相关的操作。\n> + **梯度就是“变化率”：** “梯度”这个词听起来很专业，但你可以简单地理解为“变化率”。在神经网络中，我们想知道调整某个参数（比如权重）时，模型的输出会如何变化。梯度就告诉我们这种变化的快慢和方向。\n> + **训练神经网络需要梯度：** 训练神经网络的目标是让模型的预测越来越准确。为了达到这个目标，我们需要不断地调整模型的参数。而如何调整参数呢？就需要用到梯度。\n> + **反向传播是一种计算梯度的方法：** “反向传播”是训练神经网络最常用的方法。它本质上就是利用计算图和微积分中的“链式法则”来高效地计算出模型中所有参数的梯度。"
+          },
+          "observable": "执行代码后，`y.requires_grad` 输出 True，`y.grad_fn` 显示 AddBackward0，`z.grad_fn` 显示 MulBackward0，证明 PyTorch 已记录从 x 到 z 的运算链。",
+          "verify": {
+            "question": "执行 `x = torch.tensor(2.0, requires_grad=True)` 后接着执行 `y = x ** 2 + 3 * x + 1`，`y.grad_fn` 最可能是什么？",
+            "options": [
+              "<PowBackward0>",
+              "<AddBackward0>",
+              "<MulBackward0>",
+              "None"
+            ],
+            "answer": 1,
+            "explanation": "`y` 的表达式最后一步是加法：`(x**2 + 3*x) + 1`，所以最外层运算是 Add，对应的 grad_fn 是 <AddBackward0>。"
+          }
+        },
+        {
+          "order": 10,
+          "action": "执行 backward 并查看梯度（标量情况）",
+          "body": "当输出是一个标量时，可以对这个标量调用 `.backward()`。只要参与运算的叶子张量标记了 `requires_grad=True`，PyTorch 就会在后台记录从输入到输出的运算结构；调用 `.backward()` 后，它会从输出往回走，把标量对每个叶子张量的偏导数写入对应叶子张量的 `.grad` 属性。标量情况下，`backward()` 不需要额外参数。\n\n`.grad` 是累加而不是覆盖：如果对同一个图多次反向，新梯度会加到旧梯度上。因此，在连续训练多个批次时，如果不清零，前一批的梯度会污染当前更新。通常会在新一轮前向之前调用 `x.grad.zero_()` 来把 `.grad` 重置为 0。\n\n默认情况下，一次反向传播完成后，记录运算的结构会被释放；如果需要对同一个图多次反向，可以传入 `retain_graph=True`。下面例子用它来演示累加行为。\n\n## 一个具体例子\n\n```python\nimport torch\n\nx = torch.tensor(2.0, requires_grad=True)\ny = x**2 + 3*x + 1     # 数学上 dy/dx = 2*x + 3\n\ny.backward(retain_graph=True)   # 保留图，方便演示累加\nprint(x.grad)                   # tensor(7.)\n\ny.backward(retain_graph=True)   # 再次反向，梯度累加\nprint(x.grad)                   # tensor(14.)，即 7 + 7\n\nx.grad.zero_()                  # 清零已有的累积梯度\nprint(x.grad)                   # tensor(0.)\n\ny.backward()                    # 正常反向一次\nprint(x.grad)                   # tensor(7.)\n```\n\n| 步骤 | 操作 | `x.grad` 的值 |\n|------|------|---------------|\n| 1 | `y.backward(retain_graph=True)` | `tensor(7.)` |\n| 2 | `y.backward(retain_graph=True)` | `tensor(14.)`（累加） |\n| 3 | `x.grad.zero_()` | `tensor(0.)` |\n| 4 | `y.backward()` | `tensor(7.)` |\n\n这里使用的是固定输入，结果完全由导数公式决定，不依赖硬件。",
+          "new_concepts": [
+            {
+              "id": "c_反向传播",
+              "name": "反向传播",
+              "plain": "自动计算一个标量结果对前面参与运算的张量的偏导数，并把梯度写回这些张量，供后续更新权重使用。"
+            }
+          ],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节所有 `torch` 调用都依赖已安装并可导入的 PyTorch。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "梯度累加、清零和保留图是初学者最容易混淆的状态变化，仅看静态代码难以体会 `.grad` 如何被累加和重置。",
+            "suggestion": "提供一个固定数值的交互面板，让用户点击按钮依次执行 `y.backward(retain_graph=True)`、再次 `backward`、`x.grad.zero_()`，每次点击后高亮显示 `x.grad` 的内容变化，避免使用随机数据。"
+          },
+          "quote": {
+            "chunk_id": "chunk_173",
+            "title": "Listing A.3 Computing gradients via autograd",
+            "line_range": "1-16",
+            "text": "```python\nimport torch.nn.functional as F\nfrom torch.autograd import grad\n\ny = torch.tensor([1.0])\nx1 = torch.tensor([1.1])\nw1 = torch.tensor([2.2], requires_grad=True)\nb = torch.tensor([0.0], requires_grad=True)\n\nz = x1 * w1 + b\na = torch.sigmoid(z)\n\nloss = F.binary_cross_entropy(a, y)\n\ngrad_L_w1 = grad(loss, w1, retain_graph=True)         #A\ngrad_L_b = grad(loss, b, retain_graph=True)\n\n\n#A 默认情况下，PyTorch 在计算完梯度后会销毁计算图以释放内存。然而，由于我们稍后将重用这个计算图，所以我们设置了 retain_graph=True，使其保留在内存中。\n```"
+          },
+          "observable": "执行示例会看到 `x.grad` 依次为 `tensor(7.)`、`tensor(14.)`，清零后变为 `tensor(0.)`，再次反向传播恢复为 `tensor(7.)`。",
+          "verify": {
+            "question": "`x = torch.tensor(2.0, requires_grad=True)`，`y = x**2 + 3*x + 1`，执行一次 `y.backward()` 后，`x.grad` 的值是？",
+            "options": [
+              "7.0",
+              "5.0",
+              "2.0",
+              "14.0"
+            ],
+            "answer": 0,
+            "explanation": "对 y 求导得 dy/dx = 2*x + 3，代入 x=2 得 7.0。"
+          }
+        },
+        {
+          "order": 11,
+          "action": "验证梯度（解析法）",
+          "body": "autograd 负责把计算图里的梯度自动算出来。为了确认它没算错，可以同时用解析法：先把函数对每个输入求偏导，得到闭合形式，再代入数值，然后和 `x.grad` 比较。\n\n对 `f = x[0]**2 + 3*x[0]*x[1] + x[1]**2`，两个偏导数为：\n\n- 对 `x[0]`：`2*x[0] + 3*x[1]`\n- 对 `x[1]`：`3*x[0] + 2*x[1]`\n\n运行 `f.backward()` 后，`x.grad` 应等于这个解析梯度。用 `torch.allclose` 比 `==` 更稳，因为它允许浮点运算带来的极小误差。\n\n## 一个具体例子\n\n取 `x = [1.0, 2.0]`，解析梯度为：\n\n- `∂f/∂x[0] = 2*1.0 + 3*2.0 = 8.0`\n- `∂f/∂x[1] = 3*1.0 + 2*2.0 = 7.0`\n\n所以 `analytic_grad = tensor([8., 7.])`。运行代码后会看到：\n\n```text\nAutograd: tensor([8., 7.])\nAnalytic: tensor([8., 7.])\nMatch: True\n```\n\n这里的数值完全由给定输入决定，不依赖 GPU 或随机数；只要代码不变，结果就是确定的。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节的 `f.backward()` 与 `x.grad` 来自 PyTorch 内置 autograd，用来与手算梯度对照。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "自动微分与手算偏导的对应关系，通过可改输入值的实时对照比静态代码更直观。",
+            "suggestion": "做一个交互面板：输入 x1、x2 两个数，页面实时显示解析梯度、autograd 得到的 x.grad，并用对勾/叉显示 torch.allclose 是否成立。"
+          },
+          "quote": {
+            "chunk_id": "chunk_172",
+            "title": "偏导数与梯度",
+            "line_range": "A.4",
+            "text": "偏导数与梯度\n图 A.8 展示了偏导数，它衡量的是当函数的一个变量发生变化时，函数值的变化率。梯度是一个向量，它包含了多元函数（即输入包含多个变量的函数）的所有偏导数。\n\n如果你不熟悉或者不记得微积分中的偏导数、梯度或链式法则，别担心。从高层次上来说，本书只需要知道链式法则是一种计算损失函数关于模型参数在计算图中的梯度的方法。这提供了更新每个参数所需的信息，以使其朝着最小化损失函数的方向变化。损失函数可以作为衡量模型性能的指标，而更新参数的方法通常是梯度下降。\n\n那么，这一切是如何与我们之前提到的 PyTorch 库的第二个组成部分，即自动微分 (autograd) 引擎联系起来的呢？通过跟踪对张量执行的每一个操作，PyTorch 的 autograd 引擎在后台构建一个计算图。然后，通过调用 `grad` 函数，我们可以计算损失相对于模型参数 w1 的梯度，如下所示："
+          },
+          "observable": "运行示例后看到 `Autograd: tensor([8., 7.])`、`Analytic: tensor([8., 7.])` 且 `Match: True`。",
+          "verify": {
+            "question": "给定 f = x1^2 + 3*x1*x2 + x2^2，且 x1=1.0、x2=2.0，解析梯度是多少？",
+            "options": [
+              "[2, 3]",
+              "[8, 7]",
+              "[7, 8]",
+              "[5, 5]"
+            ],
+            "answer": 1,
+            "explanation": "∂f/∂x1 = 2*x1 + 3*x2 = 2*1 + 3*2 = 8；∂f/∂x2 = 3*x1 + 2*x2 = 3*1 + 2*2 = 7。"
+          }
+        },
+        {
+          "order": 12,
+          "action": "数值梯度验证",
+          "body": "数值梯度不是用来替代 `backward()` 训练模型的方法，而是给 autograd 做一次独立的对照实验。在 `y.backward()` 之后，`x.grad` 是自动微分给出的梯度；我们再用 `numeric_grad(f, x)` 按导数的定义计算近似梯度。若两者在小容差内一致，就说明 autograd 在该函数上构建的计算图和反向传播路径工作正常。\n\n`numeric_grad` 的工作方式如下：\n\n1. `x.clone().detach().requires_grad_(False)` 复制输入，并把它从 autograd 图中摘下来；数值梯度只需要重复前向计算，不需要记录计算图。\n2. `torch.zeros_like(x)` 准备一个同样形状的梯度容器。\n3. 遍历 `x.numel()` 个标量元素，对每个下标使用 `x.view(-1)` 的扁平视图进行读写。\n4. 对第 `i` 个元素做中心差分：先保存旧值 `old`，然后分别前向计算 `f(x + eps)` 和 `f(x - eps)`，用 `(fp - fm) / (2 * eps)` 近似该分量的偏导。\n5. 每次扰动后把旧值写回，避免前一次扰动影响下一个分量的计算。\n\n这里用 `.item()` 取出 Python 标量再写回，是因为我们需要在关闭梯度追踪的副本上做小扰动。返回的 `grad` 不连接任何计算图，因此它是纯数值结果。\n\n数值梯度的成本很高：如果有 `n` 个标量参数，就要执行 `2 * n` 次前向。所以它只适合检查小函数或小张量，不适合直接用于大型神经网络的训练。\n\n## 一个具体例子\n\n函数 `f(v) = v[0]**2 + 3*v[0]*v[1] + v[1]**2`，输入 `x = [1.5, 2.5]`。\n\n解析梯度，也就是 autograd 应该给出的结果：\n\n- 对 `v[0]`：`2*v[0] + 3*v[1] = 2*1.5 + 3*2.5 = 10.5`\n- 对 `v[1]`：`3*v[0] + 2*v[1] = 3*1.5 + 2*2.5 = 9.5`\n\n`numeric_grad` 使用 `eps=1e-5` 逐分量做中心差分：\n\n- 对第 0 个分量，令旧值为 `1.5`，计算 `f(1.5 + 1e-5, 2.5)` 与 `f(1.5 - 1e-5, 2.5)`，差分后除以 `2e-5`，得到约 `10.5000`。\n- 对第 1 个分量，同理得到约 `9.5000`。\n\n最后 `torch.allclose(x.grad, num_grad, atol=1e-4)` 返回 `True`。这里的 `atol=1e-4` 允许舍入差异；中心差分本身的误差量级约为 `eps^2`，在这个例子中小到可以忽略。",
+          "new_concepts": [],
+          "recall": [],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "这里需要演示数值差分误差与步长 eps 的关系：eps 过大时差分近似精度下降，eps 过小时浮点舍入误差上升。交互操作能直观看到这一点。",
+            "suggestion": "提供一个交互面板，允许用户选择 eps（如 1e-2、1e-4、1e-6、1e-8），在前端实时计算 f([1.5, 2.5]) 的中心差分近似，并展示与解析梯度 [10.5, 9.5] 的逐分量绝对误差。"
+          },
+          "quote": {
+            "chunk_id": "chunk_169",
+            "title": "A.3 将模型视为计算图",
+            "line_range": "1-10",
+            "text": "在前一节中，我们介绍了 PyTorch 的三个主要组成部分之一，即其张量库。接下来介绍 PyTorch 的自动微分引擎，也称为 autograd。PyTorch 的 autograd 系统提供了自动计算动态计算图中梯度的功能。但在我们深入探讨下一节中梯度的计算之前，让我们先定义一下计算图的概念。\n\n计算图是一个有向图，它允许我们表达和可视化数学表达式。在深度学习的背景下，计算图描绘了计算神经网络输出所需的计算序列——我们稍后将需要它来计算反向传播所需的梯度，反向传播是神经网络的主要训练算法。\n\n让我们看一个具体的例子来解释计算图的概念。以下代码实现了一个简单逻辑回归分类器的前向传播（预测步骤），它可以被看作是一个单层神经网络，返回一个介于 0 和 1 之间的分数，在计算损失时，这个分数会与真实的类别标签（0 或 1）进行比较："
+          },
+          "observable": "运行示例后，终端打印的 `Autograd` 与 `Numerical` 两个张量几乎相同，且 `Close` 为 `True`。",
+          "verify": {
+            "question": "在 `numeric_grad(f, x, eps=1e-5)` 中，为什么先执行 `x.clone().detach().requires_grad_(False)`？",
+            "options": [
+              "让数值梯度能够调用 `.backward()`",
+              "避免每次扰动 x 时重新构建 autograd 计算图，并防止污染原张量的梯度",
+              "把 x 移到 GPU 上加速计算",
+              "让 f 的输出自动变成 Python 列表"
+            ],
+            "answer": 1,
+            "explanation": "数值梯度只需要重复前向计算；detach 切断梯度追踪，clone 避免原地扰动影响原始 x，requires_grad_(False) 保证后续前向计算不会被记录。"
+          }
+        },
+        {
+          "order": 13,
+          "action": "实现 Listing A.3（假设的自动微分验证示例）",
+          "body": "本小节把前面学到的张量操作接到自动微分的回路上，用一个小验证确认 PyTorch 对简单函数算出的梯度与手算结果一致。代码里先创建形状为 `(3,)` 的张量并开启梯度记录，然后对它做平方再求和，得到一个标量 `y`。接着调用 `y.backward()`，PyTorch 会沿着记录下来的运算路径把 `y` 对每个输入的偏导填进 `.grad`。对 `y = sum(x_i^2)` 来说，解析梯度就是 `2 * x`，所以比较 `x.grad` 和 `2 * x` 应得到 `True`。\n\n如果换用 `y = (x ** 3).mean()`，梯度规则变为 `x ** 2`（这里 `mean` 会把第 i 个元素的导数从 `3 * x_i^2` 再除以元素个数），可以用同样方式核对。实际数值取决于随机生成的数据与硬件，但 `torch.allclose` 返回的布尔值只应取决于梯度公式是否匹配。\n\n## 一个具体例子\n\n为了避免随机数带来的偶然性，先用固定输入验证。设：\n\n```python\nimport torch\nx = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)\ny = (x ** 2).sum()\ny.backward()\nprint('x:', x)\nprint('y:', y)\nprint('x.grad:', x.grad)\nprint('expected:', 2 * x)\nprint('Match:', torch.allclose(x.grad, 2 * x))\n```\n\n这里 `y = 1**2 + 2**2 + 3**2 = 14`；`x.grad` 应为 `[2, 4, 6]`，与 `2 * x` 完全一致，所以输出 `Match: True`。再把函数换成 `y = (x ** 3).mean()`：`y = (1**3 + 2**3 + 3**3)/3 = 12`，`x.grad` 应为 `[1, 4, 9]`，也就是 `x ** 2`。如果使用随机输入，打印出的张量数值会不同，但匹配结果仍为 `True`。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本小节运行 `import torch` 和 `backward()` 依赖已安装的 PyTorch 环境。"
+            },
+            {
+              "id": "c_虚拟环境",
+              "name": "虚拟环境",
+              "line": "在已激活的虚拟环境中执行该脚本，避免依赖冲突。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "自动微分的可信度来自读者亲自比较 `.grad` 与手算梯度，仅看文字难以建立对反向传播结果的信任。",
+            "suggestion": "提供可编辑的 PyTorch 代码块，预置 `y = (x ** 2).sum()` 和 `y = (x ** 3).mean()` 两种函数，按钮运行后显示 `x.grad` 与解析梯度并高亮 `True/False`。"
+          },
+          "quote": {
+            "chunk_id": "chunk_161",
+            "title": "A.1.1 PyTorch 的三个核心组件",
+            "line_range": "6-11",
+            "text": "首先，PyTorch 是一个张量库，它在数组导向编程库 NumPy 的基础上扩展了功能，增加了对 GPU 加速计算的支持，从而实现了 CPU 和 GPU 之间的无缝切换。\n\n其次，PyTorch 是一个自动微分引擎，也称为 autograd，它能够自动计算张量操作的梯度，从而简化反向传播过程和模型优化。\n\n最后，PyTorch 是一个深度学习库，提供模块化、灵活和高效的构建模块（包括预训练模型、损失函数和优化器），用于设计和训练各种深度学习模型，同时满足研究人员和开发人员的需求。"
+          },
+          "observable": "运行后看到 `Match: True`，且更复杂函数的手算梯度与 `x.grad` 一致。",
+          "verify": {
+            "question": "对 `x = torch.tensor([2.0, 3.0], requires_grad=True)` 执行 `y = (x ** 3).mean(); y.backward()` 后，`x.grad` 等于什么？",
+            "options": [
+              "[6.0, 13.5]",
+              "[4.0, 9.0]",
+              "[12.0, 27.0]",
+              "[2.0, 3.0]"
+            ],
+            "answer": 0,
+            "explanation": "`mean` 先除以元素数量 2，所以每个分量梯度为 `(3 * x_i^2) / 2`；代入可得 `[6.0, 13.5]`。"
+          }
+        },
+        {
+          "order": 14,
+          "action": "演示向量输出的 backward 需要梯度参数",
+          "body": "当输出不再是标量，而是向量时，`backward()` 不能像标量那样默认从“1”开始反向传播。反向传播总要从一个标量损失出发：如果 `y` 是向量，真正要求导的通常是某个最终标量 `L`，而 `L` 对 `y` 的梯度需要由调用者传入。这个参数形状必须与 `y` 完全一致，表示“上游已经算好的每个分量梯度”。PyTorch 收到它以后，会把它当作反向传播的起点，继续向前计算每个叶子张量的 `.grad`。\n\n在 `y = x * 2` 这个计算里，每个分量对 `x_i` 的局部导数都是 2。若传入的上游梯度为 `[1.0, 0.5, 0.1]`，最终 `x.grad` 就是逐项相乘的结果 `[2.0, 1.0, 0.2]`。\n\n如果直接调用 `y.backward()`，会得到类似 `RuntimeError: grad can be implicitly created only for scalar outputs` 的错误，因为向量输出没有唯一标量起点。\n\n## 一个具体例子\n\n```python\nimport torch\n\nx = torch.tensor([1., 2., 3.], requires_grad=True)\ny = x * 2\n\n# 直接 y.backward() 会报错\n# 正确做法：传入与 y 同形状的梯度张量\ny.backward(torch.tensor([1.0, 0.5, 0.1]))\n\nprint(x.grad)\n# tensor([2.0000, 1.0000, 0.2000])\n```\n\n这里 `y` 的形状是 `[3]`，所以传入的梯度也必须是 `[3]`。计算过程可以逐项看成：\n\n```\nx.grad[0] = 1.0 * 2 = 2.0\nx.grad[1] = 0.5 * 2 = 1.0\nx.grad[2] = 0.1 * 2 = 0.2\n```\n\n如果把传入梯度改成 `[0.0, 1.0, 0.0]`，就相当于只关心 `y` 的第 2 个分量对最终标量的贡献，此时 `x.grad` 会变成 `[0.0, 2.0, 0.0]`。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节所有张量创建和 backward() 调用都运行在已安装的 PyTorch 环境中。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "向量输出的 backward 需要理解上游梯度如何逐项缩放局部梯度，动手修改传入梯度能立即看到 x.grad 变化。",
+            "suggestion": "提供一个可编辑的 PyTorch 代码块，让用户修改 y.backward(torch.tensor([...])) 中的三个数值并运行，观察 x.grad 按对应位置变化。"
+          },
+          "quote": {
+            "chunk_id": "chunk_174",
+            "title": "A.5 实现多层神经网络",
+            "line_range": "4-11",
+            "text": "在 PyTorch 中实现神经网络时，我们通常会继承 `torch.nn.Module` 类来定义我们自己的自定义网络架构。这个 `Module` 基类提供了许多功能，使得构建和训练模型更加容易。例如，它允许我们封装层和操作，并跟踪模型的参数。\n\n在`torch.nn.Module`的子类中，我们在 `__init__` 构造函数中定义网络层，并在 `forward` 方法中指定它们如何交互。`forward` 方法描述了输入数据如何通过网络并组合成一个计算图。\n\n相比之下，`backward` 方法（我们通常不需要自己实现）在训练期间用于计算损失函数相对于模型参数的梯度，正如"
+          },
+          "observable": "运行示例后 x.grad 输出为 tensor([2.0000, 1.0000, 0.2000])，而直接调用 y.backward() 会因向量输出报错。",
+          "verify": {
+            "question": "执行以下代码后，x.grad 的结果是什么？\\n\\nimport torch\\nx = torch.tensor([1., 2.], requires_grad=True)\\ny = x * 3\\ny.backward(torch.tensor([1., 0.]))\\nprint(x.grad)",
+            "options": [
+              "tensor([3., 0.])",
+              "tensor([1., 0.])",
+              "tensor([0., 3.])",
+              "会报错"
+            ],
+            "answer": 0,
+            "explanation": "y = x * 3 的局部导数是每个分量都为 3。传入的上游梯度为 [1., 0.]，因此 x.grad = [1.*3, 0.*3] = [3., 0.]。"
+          }
+        },
+        {
+          "order": 15,
+          "action": "使用 torch.no_grad() 禁用梯度追踪",
+          "body": "`torch.no_grad()` 是一个上下文管理器，进入该上下文后，PyTorch 会暂停为新产生的张量构建计算图。对于 `requires_grad=True` 的叶子张量，在 `no_grad` 内部参与运算得到的结果张量，其 `requires_grad` 为 `False`，因此不能对这些结果调用 `backward()`。离开上下文后，梯度追踪恢复。\n\n这通常用于模型评估、预测等不需要反向传播的场景：省去构建计算图和保存中间结果的内存消耗，计算也更高效。\n\n## 一个具体例子\n\n用固定数值演示：\n\n```python\nimport torch\n\nx = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)\n\nwith torch.no_grad():\n    y = x * 2\n    print(y)                 # tensor([2., 4., 6.])\n    print(y.requires_grad)   # False\n    # 如果执行 y.sum().backward() 会报错，因为 y 不追踪梯度\n\nz = x * 3\nprint(z)                     # tensor([3., 6., 9.])\nprint(z.requires_grad)       # True\nz.sum().backward()\nprint(x.grad)                # tensor([3., 3., 3.])\n```\n\n这里 `y = x * 2` 发生在 `no_grad` 内部，`y.requires_grad` 为 `False`；而 `z = x * 3` 在外部创建，恢复追踪。`z.sum()` 对 `x` 每个元素的梯度都是 3，所以 `x.grad` 是 `[3, 3, 3]`。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节继续在已安装的 PyTorch 环境中运行张量相关示例。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "这是状态切换型机制，交互式切换 `no_grad` 上下文可以直观看到 `requires_grad` 和 `backward` 行为的差异。",
+            "suggestion": "建议做一个按钮或复选框控制 `with torch.no_grad()` 的进入/退出，实时显示 `y.requires_grad` 以及 `backward` 是否可调用。"
+          },
+          "quote": {
+            "chunk_id": "chunk_183",
+            "title": "Listing A.10 A function to compute the prediction accuracy",
+            "line_range": "Listing A.10",
+            "text": "```python\ndef compute_accuracy(model, dataloader):\n  \n    model = model.eval()\n    correct = 0.0\n    total_examples = 0\n    \n    for idx, (features, labels) in enumerate(dataloader):\n        with torch.no_grad():\n        \t\tlogits = model(features)\n            \n        predictions = torch.argmax(logits, dim=1)\n        compare = labels == predictions              #A\n        correct += torch.sum(compare)                #B\n        total_examples += len(compare)\n        \n    return (correct / total_examples).i\n```"
+          },
+          "observable": "在 `with torch.no_grad():` 内创建的张量 `requires_grad` 为 `False`，无法调用 `backward()`；退出后新张量恢复为 `True`。",
+          "verify": {
+            "question": "关于 `with torch.no_grad():`，以下哪项描述正确？",
+            "options": [
+              "永久关闭之后所有张量的梯度追踪",
+              "仅在该上下文块内停止为新张量构建计算图，退出后恢复",
+              "清除已有张量中保存的梯度",
+              "只对 GPU 张量生效"
+            ],
+            "answer": 1,
+            "explanation": "`torch.no_grad()` 是一个临时上下文，只影响块内新创建张量的梯度追踪；退出后恢复正常追踪，不会清除已有梯度。"
+          }
+        },
+        {
+          "order": 16,
+          "action": "演示 detach() 与 no_grad() 的区别",
+          "body": "`detach()` 与 `torch.no_grad()` 都让后续看到“不需要梯度”的张量，但作用范围不同。`detach()` 是从一个已经存在的张量上生成一个新张量，这个新张量与源张量共享同一份底数据，但没有 `grad_fn`，也不会再向叶子张量反传梯度。原计算图没有被破坏。`torch.no_grad()` 是一个上下文，进入这个范围后，所有新创建、新计算的张量都默认不记录计算图；离开后恢复原状。它不修改任何已有张量，也不产生共享数据的新张量。\n\n## 一个具体例子\n给定输入张量 `x = [2.0, 3.0]` 且 `requires_grad=True`。先做普通平方运算：\n\n```python\nimport torch\n\nx = torch.tensor([2.0, 3.0], requires_grad=True)\ny = x ** 2\nprint(y)\nprint(y.requires_grad)\nprint(y.grad_fn)\n```\n\n输出为：\n```\ntensor([4., 9.], grad_fn=<PowBackward0>)\nTrue\n<PowBackward0 object at 0x...>\n```\n\n然后对 `y` 调用 `detach()`，观察它的 `requires_grad` 和 `grad_fn`，并演示数据共享：\n\n```python\ny_detached = y.detach()\nprint(y_detached)\nprint(y_detached.requires_grad)\nprint(y_detached.grad_fn)\n\ny_detached[0] = 100\nprint(y_detached)\nprint(y)\nprint(x)\n```\n\n输出为：\n```\ntensor([4., 9.])\nFalse\nNone\ntensor([100.,   9.])\ntensor([100.,   9.], grad_fn=<PowBackward0>)\ntensor([2., 3.], requires_grad=True)\n```\n\n注意 `y_detached[0] = 100` 会同时改到 `y` 的第一个元素，因为 `detach()` 出来的张量共享 `y` 的底数据；但 `x` 仍是原来的数值，因为 `y` 是非叶子中间结果，修改它的数据不会反向改写叶子 `x`。\n\n再看 `torch.no_grad()`。它不作用于已有的 `y`，只让块内新建的张量不记录图：\n\n```python\nwith torch.no_grad():\n    z = x ** 2\n    print(z)\n    print(z.requires_grad)\n    print(z.grad_fn)\n\nz_after = x ** 2\nprint(z_after.requires_grad)\n```\n\n输出为：\n```\ntensor([4., 9.])\nFalse\nNone\nTrue\n```\n\n离开 `no_grad()` 块后，新的平方又恢复 `requires_grad=True`。所以简单说：要“从图里拿一个普通张量出来”用 `detach()`；要“在某一整段代码里临时不建图”用 `torch.no_grad()`。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节所有示例都在已安装的 PyTorch 环境里运行，便于直接验证 detach 与 no_grad 的行为。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "detach 与 no_grad 的差异涉及数据共享和计算图状态变化，只看文字容易混淆，需要动手观察 requires_grad、grad_fn 和数据修改后的变化。",
+            "suggestion": "提供一个交互式 PyTorch 代码运行面板，让读者分别执行 detach 和 no_grad 两种路径，点按钮查看打印结果，并尝试修改 detach 后的张量观察源张量是否变化。"
+          },
+          "observable": "执行示例后看到：detach 出来的张量 requires_grad=False 且与源张量共享数据；torch.no_grad() 块内新建的张量 requires_grad=False，离开块后新计算恢复记录图。",
+          "verify": {
+            "question": "关于 detach() 与 torch.no_grad() 的区别，下列哪一项描述是正确的？",
+            "options": [
+              "detach() 返回一个与源张量共享数据、但不参与梯度计算的新张量；torch.no_grad() 让一段代码中新建的张量都不记录计算图。",
+              "detach() 会修改源张量的 requires_grad 属性；torch.no_grad() 只影响已存在的张量。",
+              "torch.no_grad() 返回一个与源张量共享数据的张量；detach() 让整段代码不记录计算图。",
+              "两者完全相同，都可以让张量自动清零梯度。"
+            ],
+            "answer": 0,
+            "explanation": "detach() 生成共享数据但不带 grad_fn 的新张量，源张量仍留在图中；torch.no_grad() 是上下文，仅让块内新创建的计算不记录图。"
+          }
+        },
+        {
+          "order": 17,
+          "action": "理解梯度累积与优化器 zero_grad()",
+          "body": "在反向传播中，`loss.backward()` 并不是把 `.grad` 字段覆盖为新梯度，而是把它累加到原值上。PyTorch 这样设计便于在需要时跨多个损失项累积梯度，但在普通训练循环里，如果每次更新参数前不清空 `.grad`，上一步的梯度就会混入下一步的更新量，让参数走过头。\n\n在模拟训练循环中，我们用 `with torch.no_grad():` 块来更新参数，这样参数更新本身不会被记录进计算图。更新完成后，需要手动清除或让优化器清除梯度：裸张量中使用 `w.grad.zero_()`，完整训练循环中使用 `optimizer.zero_grad()`。\n\n## 一个具体例子\n\n用标量张量拟合目标值 3。`loss = (w - 3) ** 2` 的导数是 `2 * (w - 3)`，所以每一步的梯度都可以精确算出。以下对比 `lr = 0.1`、初始 `w = 1.0` 时，调用 `w.grad.zero_()` 和注释掉清零后的结果（这些数值可由公式精确复现，不依赖硬件）：\n\n```\n有清零（每步更新前先清零）：\nIter 1: w=1.400, grad=-4.000\nIter 2: w=1.720, grad=-3.200\nIter 3: w=1.976, grad=-2.560\n\n不清零（grad 每轮累加）：\nIter 1: w=1.400, grad=-4.000\nIter 2: w=2.120, grad=-7.200\nIter 3: w=3.016, grad=-8.960\n```\n\n第 2 步不清零时，新梯度是 `2 * (1.4 - 3) = -3.2`，它被加到旧值 `-4` 上，得到 `-7.2`。于是更新量从应有的 `-lr * (-3.2) = 0.32` 变成 `-lr * (-7.2) = 0.72`，参数从 `1.4` 跳到 `2.12`，而不是正常路径的 `1.72`。第 3 步继续累加旧梯度，参数被进一步推向 `3.016`。在这个简单例子里它仍靠近目标 3，但更新量已经明显偏离由当前参数决定的正确方向；在更复杂的损失表面上，这会导致震荡或无法收敛。\n\n因此，在每次 `loss.backward()` 前调用 `optimizer.zero_grad()`，或在裸张量练习中调用 `w.grad.zero_()`，就是把 `.grad` 清空，确保本次更新只由当前损失决定。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本节模拟代码依赖已安装的 PyTorch，可导入 torch 并使用 autograd 求梯度。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "梯度累积和清零是顺序状态变化，读者需要动手修改代码才能直观看到不清零的后果。",
+            "suggestion": "提供一个可编辑的模拟训练循环，让读者注释或取消注释 w.grad.zero_()，并逐轮显示 w 与 grad 的输出变化。"
+          },
+          "quote": {
+            "chunk_id": "chunk_182",
+            "title": "Listing A.9 Neural network training in PyTorch",
+            "line_range": "1-18",
+            "text": "```python\nimport torch.nn.functional as F\n\ntorch.manual_seed(123)\nmodel = NeuralNetwork(num_inputs=2, num_outputs=2)         #A\noptimizer = torch.optim.SGD(model.parameters(), lr=0.5)    #B\n\nnum_epochs = 3\n\nfor epoch in range(num_epochs):\n  \n    model.train()\n    for batch_idx, (features, labels) in enumerate(train_loader):\n      \n        logits = model(features)\n        loss = F.cross_entropy(logits, labels)\n        \n        optimizer.zero_grad()                             #C\n        loss.backward()\n```"
+          },
+          "observable": "在模拟训练循环中，每次 backward 后 w.grad 会累加；调用 w.grad.zero_() 后梯度被清空，参数沿当前梯度方向更新。",
+          "verify": {
+            "question": "在 PyTorch 训练循环中，为什么要在每次 loss.backward() 之前调用 optimizer.zero_grad()（或在裸张量中调用 w.grad.zero_()）？",
+            "options": [
+              "为了把 loss 的值重置为 0",
+              "因为 backward() 会累加梯度到 .grad，不清零会混入历史梯度",
+              "为了让反向传播运行得更快",
+              "为了初始化张量的 requires_grad 属性"
+            ],
+            "answer": 1,
+            "explanation": "loss.backward() 会把新梯度加到 .grad 上；如果不清零，下一次更新会使用所有历史梯度之和，导致更新量过大。"
+          }
+        },
+        {
+          "order": 18,
+          "action": "综合示例：模拟自注意力分数计算并验证梯度",
+          "body": "前面已经分别练习过张量创建、矩阵乘法、逐元素运算和 `requires_grad`。本节把它们串成一个微型自注意力分数计算：不调用 `nn` 模块，只用张量运算和自动微分，观察梯度是否沿着“点积打分 → softmax 加权 → 输出求和”的路径回传。\n\n```python\nimport torch\n\n# 序列长度 T=3，嵌入维度 d=2\nx = torch.tensor([[1.0, 0.5],\n                  [0.0, 2.0],\n                  [1.5, 1.0]], requires_grad=True)   # [3, 2]\n\nscores = x @ x.T               # [3, 3]，每行是该 token 对三个 token 的打分\n\ndef softmax(z):\n    return torch.exp(z) / torch.exp(z).sum(dim=-1, keepdim=True)\n\nattn_weights = softmax(scores) # [3, 3]，每行权重求和为 1\noutput = attn_weights @ x      # [3, 2]，用权重聚合其他 token 的向量\nloss = output.sum()            # 标量 loss\nloss.backward()                # 自动微分：从 loss 回传到 x\n\nprint('scores shape:', scores.shape)\nprint('attn_weights shape:', attn_weights.shape)\nprint('output shape:', output.shape)\nprint('loss:', loss.item())\nprint('x.grad shape:', x.grad.shape)\nprint('x.grad:', x.grad)\n```\n\n计算图中每一步的形状变化如下：\n\n```\nx [3,2]  ->  scores=x @ x.T [3,3]  ->  attn_weights=softmax(scores) [3,3]  ->  output=attn_weights @ x [3,2]  ->  loss=output.sum() []标量\n```\n\n`loss.backward()` 只对标量 `loss` 调用；PyTorch 会反向遍历这张计算图，把 `loss` 对每个需要梯度的张量求偏导，结果写入 `x.grad`。\n\n## 一个具体例子\n\n取上面的 `x`：\n\n```\nx = [[1.0, 0.5],\n     [0.0, 2.0],\n     [1.5, 1.0]]\n```\n\n第一步点积打分 `scores = x @ x.T` 的数值为：\n\n```\nscores = [[1.25, 1.00, 2.00],\n          [1.00, 4.00, 2.00],\n          [2.00, 2.00, 3.25]]\n```\n\n第二步逐行 softmax 后，每行变成概率权重（保留四位小数）：\n\n```\nattn_weights = [[0.2567, 0.1999, 0.5434],\n                [0.0420, 0.8438, 0.1142],\n                [0.1821, 0.1821, 0.6358]]\n```\n\n第三步用这些权重聚合 `x` 的向量，得到 `output`（保留四位小数）：\n\n```\noutput = [[1.0718, 1.0716],\n          [0.2133, 1.8228],\n          [1.1358, 1.0911]]\n```\n\n第四步求和得到标量 `loss ≈ 6.4064`。执行 `loss.backward()` 后，`x.grad` 的形状仍为 `[3, 2]`，与 `x` 完全一致；具体数值由 autograd 根据链式法则自动算出，实际运行中会因浮点舍入有小幅差异。你可以把 `requires_grad` 改为 `False` 再运行一次，会看到 `x.grad` 为 `None`，这直观说明只有被标记为需要梯度的张量才会被 autograd 追踪。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "本小节的代码需要已安装 PyTorch 的 Python 环境来执行。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "本小节的核心是观察前向计算中各矩阵形状变化以及反向传播时梯度如何回传，交互演示能帮助读者直观看到每一步的数值与形状。",
+            "suggestion": "提供一个可编辑的 x 矩阵和逐步执行按钮，分步显示 scores、attn_weights、output、loss 以及执行 backward 后的 x.grad，并高亮形状变化。"
+          },
+          "observable": "运行示例代码后，loss.backward() 能自动得到与 x 同形状的 x.grad，说明 autograd 成功追踪了自注意力分数计算的梯度。",
+          "verify": {
+            "question": "在本小节的示例中，执行 loss.backward() 后，x.grad 的形状是什么？",
+            "options": [
+              "[3, 2]",
+              "[3, 3]",
+              "[2, 3]",
+              "标量 []"
+            ],
+            "answer": 0,
+            "explanation": "loss 是标量，对 x 求梯度时，每个 x 元素都有一个偏导数，因此 x.grad 的形状与 x 相同，都是 [3, 2]。"
+          }
+        },
+        {
+          "order": 19,
+          "action": "整理代码并保存为脚本/Notebook",
+          "body": "把前面小节在交互式环境中逐行验证的张量创建、运算和自动微分代码整理成可重复执行的脚本（`.py`）或 Jupyter Notebook（`.ipynb`）。整理的目的不是改变计算逻辑，而是固定执行顺序、保留中间输出，让每个步骤都能与书中的预期结果对照。\n\n如果保存为 `.py`，可以按验证顺序摆放代码，并在关键位置用 `print` 输出形状或梯度；执行部分放在 `if __name__ == \"__main__\":` 下，便于以后被其他脚本导入。运行方式为：\n\n```bash\npython verify_autograd.py\n```\n\n如果保存为 `.ipynb`，建议每个检查点拆成一个 markdown cell 和一个 code cell：markdown cell 写“检查点 1：创建张量”“检查点 2：反向传播”等说明，code cell 只放该检查点对应的代码。不要把所有代码塞进一个 cell，否则一旦报错，traceback 只指向这个 cell，很难判断是哪一步出了问题。\n\n整理时不需要重写整个工程，只需把前面已经验证通过的小片段按顺序收拢。若某一步有随机成分，可在文件开头加上 `torch.manual_seed(0)` 保证可复现；但本步骤的张量与梯度示例通常是确定性的，不一定需要种子。\n\n## 一个具体例子\n\n假设前面已经验证过“带梯度的张量求平方和再反向传播”的片段。整理成 Notebook 时可以这样安排：\n\n```\nCell 1 [markdown]\n## 检查点 1：创建带梯度张量\n\nCell 2 [code]\nimport torch\nx = torch.tensor([2.0, 3.0], requires_grad=True)\nprint(x)\n\nCell 3 [markdown]\n## 检查点 2：前向计算与反向传播\n\nCell 4 [code]\ny = (x ** 2).sum()\ny.backward()\nprint(x.grad)\n```\n\n从头运行后，Cell 2 输出 `tensor([2., 3.], requires_grad=True)`，Cell 4 输出 `tensor([4., 6.])`。这里 `4` 和 `6` 分别来自 `2 * 2` 与 `2 * 3`，是确定性的梯度值；实际运行应与此一致。整理成 `.py` 时也按同样顺序，把两个 `print` 放在对应代码之后即可。",
+          "new_concepts": [],
+          "recall": [
+            {
+              "id": "c_pytorch安装",
+              "name": "PyTorch安装",
+              "line": "整理后的脚本/Notebook 依赖此前安装的 PyTorch，运行时需要能正常 `import torch`。"
+            },
+            {
+              "id": "c_虚拟环境",
+              "name": "虚拟环境",
+              "line": "运行脚本或 Notebook 时仍使用之前创建的虚拟环境，避免包版本冲突。"
+            },
+            {
+              "id": "c_pip/conda",
+              "name": "pip/conda",
+              "line": "如果需要 Jupyter Notebook 或相关编辑器，可以用 pip/conda 安装。"
+            }
+          ],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "整理代码涉及‘把分散的验证代码按顺序放入脚本/Notebook’的操作顺序，以及运行后检查各部分输出，适合手动交互演示。",
+            "suggestion": "做一个可拖拽的 Notebook 编辑器演示：左侧给出一系列 markdown 说明和代码片段，用户按正确检查点顺序拖入右侧单元格区域，最后点击 Run all 并查看输出与预期是否一致。"
+          },
+          "quote": {
+            "chunk_id": "chunk_184",
+            "title": "4.8 保存和加载模型",
+            "line_range": "1-20",
+            "text": "在上一节中，我们成功地训练了一个模型。现在让我们看看如何保存已训练好的模型以便以后重用。\n\n这是在 PyTorch 中保存和加载模型的推荐方法：\n\n```python\ntorch.save(model.state_dict(), \"model.pth\")\n```\n\n模型的 `state_dict` 是一个 Python 字典对象，它将模型中的每一层映射到其可训练的参数（权重和偏置）。注意，“model.pth” 是保存在磁盘上的模型文件名。我们可以随意命名和设置文件扩展名；然而，`.pth` 和 `.pt` 是最常见的约定。\n\n一旦我们保存了模型，我们就可以像下面这样从磁盘恢复它：\n\n```python\nmodel = NeuralNetwork(2, 2)\nmodel.load_state_dict(torch.load(\"model.pth\"))\n```\n\n`torch.load(\"model.pth\")` 函数读取文件 “model.pth” 并重建包含模型参数的 Python 字典对象，同时， `model.load_state_dict()` 将这些参数应用于模型，从而有效地"
+          },
+          "observable": "整理后的 `.py` 或 `.ipynb` 能从头到尾重新运行，关键梯度输出（如 `tensor([4., 6.])`）与预期一致，无报错。",
+          "verify": {
+            "question": "为什么建议把交互式验证的代码整理成 Notebook 时，每个检查点用单独的 markdown + code cell，而不是把所有代码放进一个 cell？",
+            "options": [
+              "因为 Jupyter 不允许一个 cell 超过十行",
+              "因为每个检查点能保留中间输出，出现错误时容易定位到具体步骤",
+              "因为 markdown cell 可以自动修复代码错误",
+              "因为单独 cell 运行速度更快"
+            ],
+            "answer": 1,
+            "explanation": "把代码按检查点分成不同 cell，可以在每个步骤查看输出是否符合预期；一旦出错，traceback 会指向对应 cell，便于定位。"
+          }
+        },
+        {
+          "order": 20,
+          "action": "自测与反思",
+          "body": "本节不引入新概念。停下来回答 `self_test` 中的问题：能否解释 `.backward()` 的计算原理、`requires_grad` 与 `torch.no_grad()` 的区别，并手写一个梯度验证的例子？如果还不能，先回到前面小节重做关键实验。\n\n## 一个具体例子\n\n假设 `x = torch.tensor(3.0, requires_grad=True)`，定义 `y = x ** 2`。手动求导：`dy/dx = 2x = 6.0`。执行反向传播：\n\n```python\ny.backward()\nprint(x.grad)  # tensor(6.0)\n```\n\n`x.grad` 正好是 6.0，与手算一致。这说明 `.backward()` 从输出向输入回传梯度，并把结果累加到叶子张量的 `.grad` 字段。你也可以把 `x` 改成 `2.0`，手算 `dy/dx = 4.0`，再运行 `.backward()` 核对。\n\n再验证 `no_grad`：在 `with torch.no_grad():` 内计算 `y2 = x ** 2`，然后打印 `y2.requires_grad`，会得到 `False`。这说明该上下文中的计算不会构建新的梯度图，适合推理或参数冻结。自测时请确认你能区分：`requires_grad=True` 是声明“需要梯度”，而 `no_grad` 是临时关闭梯度追踪。",
+          "new_concepts": [],
+          "recall": [],
+          "visual": null,
+          "todo": {
+            "form": "interactive",
+            "reason": "本节是自测反思，最好让学习者在真实环境中运行代码，亲手核对梯度数值与 `requires_grad` 变化，避免只停留在纸面。",
+            "suggestion": "提供一个在线或本地可执行的 PyTorch 片段，允许用户修改 `x` 的数值、切换 `requires_grad`、包在 `torch.no_grad()` 中，观察 `x.grad` 和 `requires_grad` 的即时输出。"
+          },
+          "quote": {
+            "chunk_id": "chunk_181",
+            "title": "4.7 一个典型的训练循环",
+            "line_range": "1-5",
+            "text": "4.7 一个典型的训练循环\n到目前为止，我们已经讨论了训练神经网络的所有必要条件：PyTorch 的张量库、自动梯度（autograd）、模块 API（Module API）和高效的数据加载器。现在，让我们将所有这些要素结合起来，并在上一节创建的玩具数据集上训练一个神经网络。训练代码如下面的代码清单 A.9 所示。"
+          },
+          "observable": "完成自测后，学习者能独立解释 `.backward()` 的原理，写出梯度验证例子，并区分 `requires_grad` 与 `torch.no_grad()`。",
+          "verify": {
+            "question": "执行 `x = torch.tensor(4.0, requires_grad=True); y = x ** 3; y.backward()` 后，`x.grad` 的值是多少？",
+            "options": [
+              "12.0",
+              "24.0",
+              "48.0",
+              "64.0"
+            ],
+            "answer": 2,
+            "explanation": "`y = x^3`，`dy/dx = 3x^2 = 3 * 16 = 48`，所以反向传播后 `x.grad` 为 48.0。"
+          }
+        }
+      ]
     }
   },
   "aiCache": {
@@ -1672,12 +2434,14 @@
       "actionIndex": 1,
       "answers": {},
       "notes": {},
-      "completedActions": [],
+      "completedActions": [
+        0
+      ],
       "fieldUpdatedAt": {
         "notes": {},
         "answers": {}
       },
-      "updatedAt": "2026-11-03T04:15:00.435Z"
+      "updatedAt": "2026-11-04T07:03:17.052Z"
     }
   }
 }
