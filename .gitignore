@@ -6,3 +6,8 @@
 /frontend/dist
 /backend/venv/
 /learning_workbench
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
