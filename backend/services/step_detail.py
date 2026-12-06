@@ -43,30 +43,160 @@ MAX_CHUNKS = {"core": 8, "understand": 5, "extend": 3}
 
 
 # ---------------------------------------------------------------------------
-# Chunk filtering
+# Chunk filtering & book reference matching
 # ---------------------------------------------------------------------------
 
-def _keyword_relevance(step_title: str, chunk: dict) -> int:
-    """Score a chunk by how many words from the step title appear in its heading/content."""
-    words = set(step_title.lower().split())
-    text = (chunk.get("heading", "") + " " + chunk.get("content", "")).lower()
-    return sum(1 for w in words if w in text)
+def _extract_tokens(text: str) -> set[str]:
+    """Extract English words/identifiers and Chinese 2-char bigrams for matching."""
+    if not text:
+        return set()
+    lowered = text.lower()
+    en_tokens = set(re.findall(r"[a-z0-9_]+(?:\.[a-z0-9_]+)*", lowered))
+    zh_runs = re.findall(r"[\u4e00-\u9fff]+", lowered)
+    zh_tokens: set[str] = set()
+    for run in zh_runs:
+        if len(run) >= 2:
+            for i in range(len(run) - 1):
+                zh_tokens.add(run[i : i + 2])
+        else:
+            zh_tokens.add(run)
+    return en_tokens | zh_tokens
+
+
+def _parse_chapter_refs(chapter_refs: list[str] | None) -> tuple[list[str], list[str], list[str]]:
+    """Parse chapter_refs into (section_nums, chapter_nums, ref_titles)."""
+    section_nums: list[str] = []
+    chapter_nums: list[str] = []
+    ref_titles: list[str] = []
+    for ref in chapter_refs or []:
+        if not ref:
+            continue
+        # Match patterns like "5.2", "3.5.1", "A.1.3", "D.3"
+        for m in re.findall(r"\b(?:[A-Za-z]|\d+)\.\d+(?:\.\d+)?\b", ref):
+            section_nums.append(m.lower())
+        # Match top-level chapter prefix like "5." or "附录A" or "1."
+        chap_m = re.match(r"^\s*(附录[A-Za-z]|\d+)\.", ref)
+        if chap_m:
+            chapter_nums.append(chap_m.group(1).lower() + ".")
+        # Extract section title part after " - "
+        parts = [p.strip() for p in ref.split(" - ") if p.strip()]
+        for p in parts:
+            cleaned = re.sub(r"\.md$", "", p, flags=re.IGNORECASE).strip().lower()
+            if cleaned:
+                ref_titles.append(cleaned)
+    return section_nums, chapter_nums, ref_titles
+
+
+def _chunk_relevance_score(
+    chunk: dict,
+    title_tokens: set[str],
+    concept_terms: list[str],
+    section_nums: list[str],
+    chapter_nums: list[str],
+    ref_titles: list[str],
+) -> int:
+    """Score a chunk using chapter_refs, key_concepts, and bilingual title overlap."""
+    heading = (chunk.get("heading") or "").lower()
+    path_str = " ".join(chunk.get("chapter_path") or []).lower()
+    header_blob = f"{heading} {path_str}"
+    content_head = (chunk.get("content") or "")[:600].lower()
+
+    score = 0
+
+    # 1. Exact section number match (e.g. "5.2", "3.4.1") in heading or path
+    for sec in section_nums:
+        if re.search(rf"(?:^|\b|\s){re.escape(sec)}(?:\b|\s|$)", heading):
+            score += 120
+        elif sec in path_str:
+            score += 70
+
+    # 2. Full ref title match
+    for rt in ref_titles:
+        if rt in heading:
+            score += 90
+        elif rt in path_str:
+            score += 50
+
+    # 3. Top-level chapter prefix match (e.g. "5.")
+    for ch in chapter_nums:
+        if heading.startswith(ch) or any((p or "").lower().startswith(ch) for p in (chunk.get("chapter_path") or [])):
+            score += 30
+
+    # 4. Key concepts match
+    for kw in concept_terms:
+        kw_l = kw.lower().strip()
+        if not kw_l:
+            continue
+        if kw_l in header_blob:
+            score += 20
+        elif kw_l in content_head:
+            score += 8
+
+    # 5. Bilingual token overlap with step title
+    chunk_tokens = _extract_tokens(header_blob + " " + content_head[:300])
+    overlap = len(title_tokens & chunk_tokens)
+    score += min(overlap * 3, 30)
+
+    return score
 
 
 def filter_chunks_by_priority(
     step_type: str,
     chunks: list[dict],
     step_title: str = "",
+    chapter_refs: list[str] | None = None,
+    key_concepts: list[str] | None = None,
 ) -> dict[str, list[dict]]:
-    """Filter and rank chunks into core / understand / extend layers."""
+    """Filter and rank chunks into core / understand / extend layers, honoring chapter_refs."""
     priority = RECALL_PRIORITY.get(step_type, RECALL_PRIORITY["concept"])
     result: dict[str, list[dict]] = {"core": [], "understand": [], "extend": []}
 
+    title_tokens = _extract_tokens(step_title)
+    concept_terms = [c for c in (key_concepts or []) if isinstance(c, str)]
+    section_nums, chapter_nums, ref_titles = _parse_chapter_refs(chapter_refs)
+
+    # Pre-compute base relevance score for each chunk
+    scores: list[int] = [
+        _chunk_relevance_score(c, title_tokens, concept_terms, section_nums, chapter_nums, ref_titles)
+        for c in chunks
+    ]
+
+    # Propagate part of a section heading's high score to its immediate following
+    # Listing / sub-chunks (book_parser leaves Listing chunks with chapter_path=[]).
+    propagated = list(scores)
+    for idx, sc in enumerate(scores):
+        if sc >= 70:
+            for offset in (1, 2):
+                if idx + offset < len(chunks):
+                    next_heading = (chunks[idx + offset].get("heading") or "").lower()
+                    if next_heading.startswith("listing") or (chunks[idx + offset].get("level", 1) > chunks[idx].get("level", 1)):
+                        propagated[idx + offset] = max(propagated[idx + offset], sc - 10 * offset)
+
+    scored_chunks = [(propagated[i], i, c) for i, c in enumerate(chunks)]
+    used_ids: set[str] = set()
+
+    # Always reserve top directly-referenced chunks into core first so the book's
+    # exact target section is never crowded out by content_type filtering.
+    direct_hits = [item for item in scored_chunks if item[0] >= 70]
+    direct_hits.sort(key=lambda x: (-x[0], x[1]))
+    for _, _, c in direct_hits[:4]:
+        cid = c.get("id", "")
+        if cid not in used_ids:
+            result["core"].append(c)
+            used_ids.add(cid)
+
     for layer, content_types in priority.items():
-        matched = [c for c in chunks if c.get("content_type") in content_types]
-        # Sort by keyword relevance (descending)
-        matched.sort(key=lambda c: _keyword_relevance(step_title, c), reverse=True)
-        result[layer] = matched[: MAX_CHUNKS[layer]]
+        matched = [
+            (sc, idx, c)
+            for sc, idx, c in scored_chunks
+            if c.get("content_type") in content_types and c.get("id", "") not in used_ids
+        ]
+        matched.sort(key=lambda x: (-x[0], x[1]))
+        remaining_slots = max(0, MAX_CHUNKS[layer] - len(result[layer]))
+        for _, _, c in matched[:remaining_slots]:
+            cid = c.get("id", "")
+            result[layer].append(c)
+            used_ids.add(cid)
 
     return result
 
@@ -508,27 +638,95 @@ async def generate_radar_only(step: dict, knowledge_map: list[dict]) -> dict:
 # Main streaming service
 # ---------------------------------------------------------------------------
 
+def _normalize_escaped_newlines(obj):
+    """Recursively unescape double-escaped `\\n` / `\\t` and add `python` tag to bare fences."""
+    if isinstance(obj, str):
+        text = obj
+        if "\\n" in text and "\n" not in text:
+            text = text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "  ")
+        text = re.sub(r"(^|\n)```\n(?!\n|$)", r"\1```python\n", text)
+        return text
+    if isinstance(obj, list):
+        return [_normalize_escaped_newlines(item) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _normalize_escaped_newlines(v) for k, v in obj.items()}
+    return obj
+
+
+def _build_prior_steps_text(prior_steps: list[dict] | None) -> str:
+    """Format completed/previous steps so orchestration avoids re-implementing them."""
+    if not prior_steps:
+        return ""
+    lines: list[str] = []
+    for s in prior_steps:
+        sid = s.get("step_id", "")
+        title = s.get("title", "")
+        deliverable = s.get("deliverable", "")
+        concepts = "、".join((s.get("key_concepts") or [])[:4])
+        parts = [f"- {sid}: {title}"]
+        if deliverable:
+            parts.append(f"产出={deliverable}")
+        if concepts:
+            parts.append(f"已学={concepts}")
+        lines.append(" | ".join(parts))
+    return "\n".join(lines)
+
+
+def _build_book_excerpts(filtered: dict[str, list[dict]], limit: int = 4) -> list[dict]:
+    """Extract clean book section excerpts for the frontend '原书直通车' card."""
+    excerpts: list[dict] = []
+    seen: set[str] = set()
+    for layer in ("core", "understand"):
+        for c in filtered.get(layer, []):
+            cid = c.get("id", "")
+            if cid in seen:
+                continue
+            seen.add(cid)
+            content = (c.get("content") or "").strip()
+            if not content:
+                continue
+            excerpts.append({
+                "id": cid,
+                "heading": c.get("heading", ""),
+                "chapter_path": c.get("chapter_path") or [],
+                "content_type": c.get("content_type", "concept"),
+                "excerpt": content[:700] + ("..." if len(content) > 700 else ""),
+            })
+            if len(excerpts) >= limit:
+                return excerpts
+    return excerpts
+
+
 async def generate_step_detail_stream(
     step: dict,
     book_data: dict,
     detail_level: str = "normal",
+    prior_steps: list[dict] | None = None,
+    include_radar: bool = True,
 ) -> AsyncGenerator[dict, None]:
     """Async generator that yields SSE event dicts for step detail generation."""
     try:
         step_type = step.get("type", "concept")
         chunks = book_data.get("chunks", [])
         step_title = step.get("title", "")
+        chapter_refs = step.get("chapter_refs") or []
+        step_key_concepts = step.get("key_concepts") or []
 
-        # 1. Filter chunks by priority
-        filtered = filter_chunks_by_priority(step_type, chunks, step_title)
+        # 1. Filter chunks by priority + chapter_refs
+        filtered = filter_chunks_by_priority(
+            step_type,
+            chunks,
+            step_title,
+            chapter_refs=chapter_refs,
+            key_concepts=step_key_concepts,
+        )
 
         # 2. Status: analysing
         yield {"event": "status", "data": "正在分析步骤内容..." if detail_level == "normal" else "正在生成更详细的步骤内容..."}
 
-        # 3. Format chunks — tighter limits to keep context manageable
-        max_len = 500
-        core_text = _format_chunks_for_prompt(filtered["core"], max_content_len=max_len)
-        understand_text = _format_chunks_for_prompt(filtered["understand"], max_content_len=max_len)
+        # 3. Format chunks — core layer gets higher allowance since chapter_refs hits live here
+        core_text = _format_chunks_for_prompt(filtered["core"], max_content_len=800)
+        understand_text = _format_chunks_for_prompt(filtered["understand"], max_content_len=500)
         extend_text = _format_chunks_for_prompt(filtered["extend"], max_content_len=300)
 
         chunks_text = (
@@ -537,22 +735,34 @@ async def generate_step_detail_stream(
             f"可用的书籍内容（扩展层）：\n{extend_text}"
         )
 
-        # 4. Build step info
+        # 4. Build step info & prior steps summary
         step_info = _build_step_info(step)
+        prior_steps_text = _build_prior_steps_text(prior_steps)
 
         # 5. Call orchestration prompt (async, non-blocking)
-        orch_system, orch_user = get_orchestration_prompt(step_info, chunks_text, detail_level=detail_level)
+        orch_system, orch_user = get_orchestration_prompt(
+            step_info,
+            chunks_text,
+            detail_level=detail_level,
+            prior_steps_text=prior_steps_text,
+        )
         orch_response = await async_chat(
             messages=[{"role": "user", "content": orch_user}],
             system_prompt=orch_system,
             model="MiniMax-M25",
         )
 
-        # 6. Parse orchestration result
-        orch_result = _extract_json(orch_response)
+        # 6. Parse orchestration result, unescape newlines & attach matched book excerpts
+        orch_result = _normalize_escaped_newlines(_extract_json(orch_response))
+        if isinstance(orch_result, dict) and not orch_result.get("book_excerpts"):
+            orch_result["book_excerpts"] = _build_book_excerpts(filtered)
 
         # 7. Yield main content immediately — front-end can render action_steps now
         yield {"event": "result", "data": orch_result}
+
+        if not include_radar:
+            yield {"event": "done", "data": ""}
+            return
 
         # 8. Start radar generation asynchronously
         yield {"event": "status", "data": "正在检索领域资源..."}

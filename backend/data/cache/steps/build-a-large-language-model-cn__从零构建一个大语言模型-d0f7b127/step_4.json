@@ -1,323 +1,402 @@
 {
   "stepDetail": {
     "background": {
-      "problem": "如何让计算机理解并生成人类语言？传统方法需要大量手工规则和特征工程，难以捕捉语言的复杂性和上下文依赖。",
-      "difficulty_without": "如果没有大语言模型技术，构建一个通用的对话或文本生成系统会非常困难：需要为每个任务单独设计模型、规则和词典，难以泛化到新领域，且生成的语言常缺乏连贯性和自然感。",
-      "analogy": "就像一位读过百万本书的作家，虽然没有专门背诵规则，但通过大量阅读学会了写作风格和逻辑。大语言模型也是通过阅读海量文本，学习预测下一个词，从而掌握语言的内在模式。"
+      "problem": "你想看懂 ChatGPT 这类“文字接龙”模型为什么能生成连贯文本，但一上来就陷进公式和代码。本步先建立一张宏观地图：模型怎么从“预测下一个词”成为会聊天、会翻译的助手。",
+      "difficulty_without": "没有这张地图，你会把预训练、微调、Transformer、GPT 当成零散名词，看到代码时不知道每个模块在流水线哪一环节，容易迷路。",
+      "analogy": "把 LLM 想象成一座“文字接龙工厂”：预训练是让工人读海量文本学会接龙；微调是给工人做岗前培训，只学特定任务；部署是把工人派到服务窗口。工厂内部流水线：token 是原料，embedding 把词编成向量，transformer blocks 是加工车间，logits 是候选词评分表，最后按评分抽取下一个词。"
     },
     "knowledge_map": [
       {
         "id": "k1",
-        "name": "什么是大语言模型 (LLM)",
+        "name": "LLM 的本质：用 next-token prediction 做自监督预训练",
         "depends_on": [],
-        "book_ref": "1.1 LLM 是什么？",
-        "time_minutes": 8,
+        "book_ref": "1.1 LLM 是什么？ / 1.6 深入剖析GPT架构",
+        "why_now": "先理解模型到底在学什么，后面所有模块都是为了更好地预测下一个 token。",
+        "time_minutes": 10,
         "mastery": "理解",
-        "quick_explain": "LLM 是基于 Transformer 的大规模神经网络，在海量文本上训练，通过预测下一个词来学习语言的结构、知识乃至推理能力。",
-        "full_explain": "LLM（大语言模型）是一种深度学习模型，通常包含数十亿甚至数千亿个可训练参数。训练过程的核心任务是“下一个词预测”（next-token prediction）：给定一段文本序列，模型需要预测紧随其后的词或符号。这个简单目标迫使模型学习语法、语义、常识和长篇连贯性。LLM 使用 Transformer 架构，通过自注意力机制理解局部和全局语境。由于能够生成流畅文本，它们属于生成式 AI 范畴。其“大”既指参数规模，也指海量训练数据（如互联网公开文本）。",
-        "deep_direction": "深入了解参数规模与性能的关系，可研究 scaling laws；想理解下一代模型架构，可关注状态空间模型等替代方案。"
+        "quick_explain": "LLM 是一个“文字接龙”模型：给它前文，它猜下一个词。预训练时不需要人工打标签，句子里的下一个词就是天然标签，这叫自监督。",
+        "full_explain": "直觉：把句子看成一条词链。模型看到的不是未来，而是“上文”。比如输入“The cat sat on the”，目标就是“mat”。这个任务不需要人工标注，因为原文中“mat”已经在那里，相当于数据自带标签，所以叫自监督学习。\n\n极小例子：训练语料只有三句话：“I love dogs”、“I love cats”、“You love dogs”。模型看到“I love”后，下一个 token 有 1/2 是“dogs”、1/2 是“cats”。它学的就是这种条件概率 P(下一个词|前文)。\n\n核心概念：预测目标是 token id，不是整句。损失通常用交叉熵比较预测概率与真实下一个 token id。",
+        "deep_direction": "可深入交叉熵如何把预测概率变成可优化损失，以及自监督为何能利用海量无标注文本。"
       },
       {
         "id": "k2",
-        "name": "Transformer 架构概览",
+        "name": "LLM 构建三阶段：预训练 → 微调 → 部署",
         "depends_on": [
           "k1"
         ],
-        "book_ref": "1.4 介绍 Transformer 架构",
-        "time_minutes": 15,
+        "book_ref": "1.3 构建和使用 LLM 的步骤 / 1.7 构建大语言模型",
+        "why_now": "有了“预测下一个词”这个任务后，才能理解三阶段各自在做什么。",
+        "time_minutes": 8,
         "mastery": "理解",
-        "quick_explain": "Transformer 由编码器（Encoder）和解码器（Decoder）组成，编码器提取输入序列的上下文表示，解码器基于该表示生成输出。核心是自注意力机制。",
-        "full_explain": "原始 Transformer 用于机器翻译，包含两个主要模块：编码器接收源语言文本，将其转换为连续的向量表示（上下文嵌入）；解码器根据编码器的输出和目标语言已生成的部分，逐步生成下一个词。每个模块内部由多层堆叠而成，每层包括注意力机制和前馈网络。注意力机制允许模型在处理每个词时，关注句子中其他所有相关词。GPT 模型仅使用解码器部分，通过特殊的因果掩码确保只能看到之前位置的信息，从而实现自回归生成。",
-        "deep_direction": "深入研究多头注意力机制的计算细节，可参考《Attention Is All You Need》论文；了解视觉 Transformer（ViT）等跨领域应用。"
+        "quick_explain": "预训练是通识教育，微调是岗前培训，部署是上岗服务。",
+        "full_explain": "直觉：预训练像让工人读全网书籍，掌握语法、常识和接龙能力。微调像给工人看特定领域样本，学会“只回答问答”“只做分类”等规范。部署把训练好的模型权重保存下来，在用户设备或服务器上运行推理。\n\n极小例子：一个基础模型读完大量文本后会补全句子；你想让它只把“订单邮件”分类成“退换货/咨询/投诉”，就在小批标注邮件上微调。预训练数据大但通用；微调数据小但定向。\n\n核心关系：预训练得到 base model；微调得到 fine-tuned model；部署加载模型权重，不再更新参数，只做前向推理。",
+        "deep_direction": "可探索全量微调与参数高效微调（如 LoRA）的区别，以及部署时量化和推理成本。"
       },
       {
         "id": "k3",
-        "name": "GPT 架构深入剖析",
-        "depends_on": [
-          "k2"
-        ],
-        "book_ref": "1.6 深入剖析GPT架构",
-        "time_minutes": 15,
-        "mastery": "能实现",
-        "quick_explain": "GPT 是“只使用解码器”的 Transformer，输入 token 经嵌入层、多层 Transformer 块后，通过线性层输出每个位置的下一个 token 预测。整个过程是自回归的。",
-        "full_explain": "GPT 架构的数据流：文本经分词转化为 token ID 序列；每个 token ID 映射为嵌入向量，并加上位置编码；这些向量被送入多个堆叠的 Transformer 解码器层，每层包含带因果掩码的自注意力和前馈网络；最后一层输出经过一个线性变换（无激活函数），得到维度等于词汇表大小的 logits；对 logits 应用 softmax 得到下一个 token 的概率分布。训练时使用交叉熵损失，最大化真实下一个 token 的概率。GPT 之所以只用解码器，是因为语言生成任务本质上是序列生成，不需要单独编码源序列，因果自注意力天然适合从左到右的生成范式，简化架构且效果优异。",
-        "deep_direction": "探索不同 GPT 变体（如 GPT-2, GPT-3, GPT-4）之间的架构差异和规模提升；研究如何对 GPT 进行指令微调以提升对话能力（InstructGPT）。"
+        "name": "Transformer 原始架构：Encoder-Decoder 与注意力",
+        "depends_on": [],
+        "book_ref": "1.4 介绍 Transformer 架构",
+        "why_now": "GPT 是从 Transformer 简化来的，先看原始图纸才能理解它为什么只要一半。",
+        "time_minutes": 12,
+        "mastery": "理解",
+        "quick_explain": "原始 Transformer 像翻译流水线：编码器把整句源语言读完并打包成上下文向量；解码器拿着这个包逐字生成目标语言。",
+        "full_explain": "直觉：Encoder 像“阅读员”，把整段输入读完，输出一串带有上下文信息的向量。Decoder 像“写作员”，参考 Encoder 输出的上下文，逐字写出译文。两者都由多层 self-attention 和 feed-forward 组成。\n\n极小例子：把英文“I love you”翻译成德文“Ich liebe dich”。Encoder 读完三个词，生成三个上下文相关向量；Decoder 生成第一个词“Ich”时，会重点关注“I”，生成“liebe”时重点关注“love”。\n\n核心概念：self-attention 让每个 token 都能参考同一序列里的其他 token，从而捕捉长距离依赖。",
+        "deep_direction": "可深入 self-attention 的 Q/K/V 计算和注意力权重可视化。"
       },
       {
         "id": "k4",
-        "name": "构建和使用 LLM 的三大阶段",
+        "name": "GPT 只用 Decoder：自回归生成",
         "depends_on": [
           "k3"
         ],
-        "book_ref": "1.3 构建和使用 LLM 的步骤",
-        "time_minutes": 12,
+        "book_ref": "1.6 深入剖析GPT架构 / 1.4 介绍 Transformer 架构",
+        "why_now": "理解 GPT 为什么不是完整 Transformer，而是只保留解码器，这是 GPT 架构的灵魂。",
+        "time_minutes": 10,
         "mastery": "理解",
-        "quick_explain": "阶段1：预训练——在海量文本数据上学习语言规律；阶段2：微调——在领域数据上调整模型以适应特定任务；阶段3：部署——将模型应用于实际服务。",
-        "full_explain": "预训练：使用大规模未标注文本语料，以 next-token prediction 为目标进行训练。此阶段计算成本极高，但赋予模型通用的语言理解与生成能力。微调：在预训练模型基础上，使用较小但标注精良的数据集（如问答对、指令数据）进行监督学习或强化学习，使模型遵循人类意图，执行特定任务。部署：将微调后的模型投入生产环境，处理用户输入，通过 API 等形式提供服务，并可进行后续的持续优化和安全对齐。整个流程可以循环进行，例如通过用户反馈继续微调。",
-        "deep_direction": "研究高效微调方法（如 LoRA, Adapter），在减少算力需求的同时保持性能；探索 RLHF（人类反馈强化学习）对齐技术。"
+        "quick_explain": "GPT 的任务不是翻译，而是“给上句接下句”，所以不需要先读完目标再翻译，只需要一个自回归解码器逐 token 生成。",
+        "full_explain": "直觉：GPT 像写作接龙，只能看已经写出的前文，不能偷看未来。它的 Decoder 里有一个关键约束：因果注意力（causal attention），保证预测第 t 个 token 时只能看到第 1 到 t-1 个 token。\n\n极小例子：输入“The cat”，GPT 第一步只能看到这两个词，预测“sat”；第二步看到“The cat sat”，预测“on”；第三步看到“The cat sat on the”，预测“mat”。每次把新词拼回去，形成自回归循环。\n\n核心概念：GPT 的模块是 decoder-only，每一层带 masked self-attention；没有单独的 Encoder。",
+        "deep_direction": "可深入 causal mask 矩阵如何屏蔽未来 token，以及为什么这样能高效训练。"
       },
       {
         "id": "k5",
-        "name": "自回归生成与 Next-Token Prediction",
+        "name": "GPT 数据流与维度：token → embedding → transformer blocks → logits",
         "depends_on": [
-          "k3"
+          "k4",
+          "k1"
         ],
-        "book_ref": "1.1 LLM 是什么？， 1.8 本章摘要",
-        "time_minutes": 8,
-        "mastery": "理解",
-        "quick_explain": "训练时，模型学习根据前文预测下一个词；推理时，模型每次生成一个词，并将该词添加到输入序列中继续生成，逐步形成完整文本。",
-        "full_explain": "自回归意味着模型在时间步 t 的输出依赖于之前所有时间步的输出。训练阶段，整个序列同时输入，但使用因果掩码确保每个位置只能看到左侧上下文，损失函数计算每个位置预测下一个 token 的误差。推理（生成）时，模型首先接收一个起始提示（prompt），预测下一个 token，然后将该 token 拼接到序列末尾，重复上述过程，直到遇到结束标记或达到最大长度。这种逐 token 生成方式使得模型能够输出任意长度的文本。next-token prediction 是驱动整个学习过程的核心任务，看似简单却赋予了模型强大的泛化能力。",
-        "deep_direction": "研究不同的生成策略，如温度采样、top-k 采样、核采样（top-p），以控制生成文本的多样性和质量；了解如何通过约束解码实现可控生成。"
+        "book_ref": "1.6 深入剖析GPT架构 / 5.1.1 使用 GPT 生成文本",
+        "why_now": "这是交付概念图的核心，把抽象模块串成一条可标注维度的流水线。",
+        "time_minutes": 12,
+        "mastery": "能实现",
+        "quick_explain": "词先变成向量，经过多层车间加工，最后输出一个长度为词表大小的分数向量，取最高分作为下一个词。",
+        "full_explain": "直觉：token 是原料；embedding 把 token id 变成稠密向量；transformer blocks 反复加工上下文表示；最后线性层把向量映射成词汇表大小的 logits，softmax 转成概率。\n\n极小数字：假设 vocab_size=10, context_length=4, emb_dim=16。输入 token id 形状 [1,4]；embedding 输出 [1,4,16]；transformer blocks 保持 [1,4,16]；最后对最后一个位置映射到 logits，形状 [1,4,10]，取 -1 位置得到 [1,10]，表示 10 个候选词的分数。\n\n```python\nGPT_CONFIG_124M = {\n    'vocab_size': 50257,\n    'context_length': 256,\n    'emb_dim': 768,\n    'n_heads': 12,\n    'n_layers': 12,\n    'drop_rate': 0.1,\n    'qkv_bias': False\n}\n```",
+        "deep_direction": "可深入 embedding 与 positional embedding 的加法、transformer block 内部的 attention + FFN 结构。"
+      },
+      {
+        "id": "k6",
+        "name": "为什么要定制 LLM：预训练 + 领域微调的优势",
+        "depends_on": [
+          "k2"
+        ],
+        "book_ref": "1.3 构建和使用 LLM 的步骤 / 1.8 本章摘要",
+        "why_now": "帮助你理解书中“从零构建”的动机，不是为了替代 ChatGPT，而是为了理解与定制。",
+        "time_minutes": 6,
+        "mastery": "了解",
+        "quick_explain": "通用模型虽强，但专用模型在特定领域更准、更可控、更隐私友好。",
+        "full_explain": "直觉：大医院全科医生很强，但社区诊所的专科医生更懂本地病人。LLM 在金融、医疗等专业领域，用领域数据预训练或微调后，往往比通用模型表现更好。\n\n极小例子：BloombergGPT 在金融任务上胜过通用 ChatGPT；医疗问答定制模型更懂医学术语和问诊逻辑。\n\n核心点：定制带来三个好处：性能更贴任务、数据隐私可控、部署在端侧可降低延迟与成本。",
+        "deep_direction": "可阅读 BloombergGPT 论文或附录 B 中医疗/金融 LLM 案例。"
       }
     ],
     "action_steps": [
       {
         "order": 1,
-        "action": "阅读 LLM 基本概念",
-        "detail": "阅读书籍 1.1 节，理解 LLM 的定义、参数规模和核心训练目标（next-token prediction）。用自己的话总结 LLM 为什么能够生成连贯文本。",
+        "action": "画出三阶段流水线图（预训练→微调→部署）",
+        "detail": "拿纸或笔记软件画一条从左到右的流水线。左端是海量未标注文本，中间是预训练基础模型，右侧分三格：预训练→微调→部署。每个阶段标注：输入、输出、是否更新权重、数据标签来源。\n\n示例标注：\n- 预训练：输入=互联网文本；输出=基础模型；权重=训练更新；标签=next token（自监督）\n- 微调：输入=领域/指令样本；输出=微调模型；权重=训练更新；标签=人工或任务标签\n- 部署：输入=用户提示；输出=生成回复；权重=冻结不更新；标签=无\n\n不要实现代码，只画图和写关键词。",
         "related_knowledge": [
-          "k1"
-        ]
+          "k2",
+          "k6"
+        ],
+        "book_tip": "对应原书 1.3 节图 1.3 与 1.7 节图 1.9"
       },
       {
         "order": 2,
-        "action": "梳理 Transformer 架构的基本组成",
-        "detail": "阅读 1.4 节，画出原始 Transformer 的编码器-解码器结构草图，标注每个模块的名称：编码器输入、解码器输出、自注意力、前馈网络。注意数据流向。",
+        "action": "画出原始 Transformer Encoder-Decoder 结构简图",
+        "detail": "在同一张纸或文档另一块，画两个大矩形：左边 Encoder，右边 Decoder。Encoder 标注“读取完整输入，输出上下文向量”；Decoder 标注“参考 Encoder 输出，逐词生成”。\n\n用翻译任务举例：英文“I love you” → Encoder 打包 → Decoder 生成“Ich liebe dich”。在两个矩形之间画箭头，从 Encoder 指向 Decoder。\n\n这一步只要求理解‘编码器读整句、解码器逐字写’的分工。",
         "related_knowledge": [
-          "k2"
-        ]
+          "k3"
+        ],
+        "book_tip": "对应原书 1.4 节图 1.4 的简化版"
       },
       {
         "order": 3,
-        "action": "聚焦 GPT 只使用解码器的原因",
-        "detail": "阅读 1.6 节开头及 GPT 架构描述部分，思考：为什么 GPT 可以去掉编码器？结合自回归生成的需要，写出至少两个理由。",
+        "action": "改造简图为 GPT 的 decoder-only 架构",
+        "detail": "复制上一张图，把 Encoder 那半划掉或删除，只保留 Decoder。给 Decoder 添加一条‘自回归回边’：输出的 token 会拼回输入，用于生成下一个 token。\n\n在图上写一句关键话：\n> GPT 只需要 Decoder，因为它的任务不是翻译，而是‘给前文接下一词’；它通过因果注意力只看已经生成的 token。\n\n对照原始 Transformer：Encoder 用于理解完整输入，GPT 只有前文可看，所以不能也不需要使用 Encoder。",
         "related_knowledge": [
-          "k2",
-          "k3"
-        ]
+          "k4"
+        ],
+        "book_tip": "对应原书 1.6 节对 GPT 架构的描述，以及 1.4 节结尾对 decoder-only 的说明"
       },
       {
         "order": 4,
-        "action": "绘制 GPT 数据流图（初稿）",
-        "detail": "在一张纸上画出简化版 GPT 数据处理流程：从 token 输入开始，经过 embedding、多层 transformer block，最后输出 logits。每个模块用方框表示，箭头上注明数据维度（例如 token ID 序列的维度、嵌入维度 d_model、每层输出维度等）。",
+        "action": "画出 GPT 内部数据流并标注维度",
+        "detail": "在 decoder-only 模块内部，画一条细长流水线：\n\ntoken ids → token embedding → positional embedding → transformer blocks ×12 → final layer norm → linear head → logits → softmax → next token id\n\n用 GPT_CONFIG_124M 标注维度：\n- 输入 token ids: [batch, context_length] 例如 [1, 256]\n- token embedding 后: [batch, context_length, emb_dim] 即 [1, 256, 768]\n- transformer blocks 后: [batch, context_length, emb_dim] 即 [1, 256, 768]\n- linear head 输出 logits: [batch, context_length, vocab_size] 即 [1, 256, 50257]\n- 生成时取最后一个位置: [batch, vocab_size] 即 [1, 50257]\n\n可写一段配置打印代码，只打印维度，不搭建模型：\n```python\nGPT_CONFIG_124M = {\n    'vocab_size': 50257,\n    'context_length': 256,\n    'emb_dim': 768,\n    'n_heads': 12,\n    'n_layers': 12,\n    'drop_rate': 0.1,\n    'qkv_bias': False\n}\nprint('输入 token 形状示例:', (1, GPT_CONFIG_124M['context_length']))\nprint('embedding 输出:', (1, GPT_CONFIG_124M['context_length'], GPT_CONFIG_124M['emb_dim']))\nprint('logits 输出:', (1, GPT_CONFIG_124M['context_length'], GPT_CONFIG_124M['vocab_size']))\n```",
         "related_knowledge": [
-          "k3"
-        ]
+          "k5",
+          "k1"
+        ],
+        "book_tip": "对应原书 1.6 节图 1.7 与 5.1.1 节 GPT_CONFIG_124M 配置"
       },
       {
         "order": 5,
-        "action": "理解 Tokenization 和 Embedding 的作用",
-        "detail": "回顾 2.2-2.4 节中关于分词和 token ID 的内容。明确：原始文本如何转换为 token ID，token ID 如何通过嵌入层得到向量。在架构图上补充 token -> token ID -> embedding 的细节。",
+        "action": "用极简三词表模拟 next-token prediction 的标签生成",
+        "detail": "写一个小 Python 片段，模拟自监督标签如何从文本中自动产生。不涉及训练，只演示“滑动窗口”切样本。\n\n```python\n# 极小语料：把 'I love dogs' 看作 token 序列\ntokens = ['I', 'love', 'dogs']\nfor i in range(1, len(tokens)):\n    context = tokens[:i]\n    target = tokens[i]\n    print(f'上下文: {context} -> 下一个词目标: {target}')\n```\n\n运行后会看到：\n上下文: ['I'] -> 下一个词目标: 'love'\n上下文: ['I', 'love'] -> 下一个词目标: 'dogs'\n\n这就是预训练数据的来源：不需要人工打标签，下一个词就是标签。",
         "related_knowledge": [
-          "k3"
-        ]
+          "k1",
+          "k2"
+        ],
+        "book_tip": "对应原书 1.6 节对 next-token prediction 自监督的说明"
       },
       {
         "order": 6,
-        "action": "理解 Transformer Block 内部结构",
-        "detail": "进一步细化架构图中每个 transformer block 的内部：包含多头自注意力（带因果掩码）、残差连接、层归一化和前馈网络。用嵌套方框画出这一子结构，并标注数据维度不变（例如 d_model 维度输入和输出形状相同）。",
+        "action": "为你的概念图写一段 150 字解说词",
+        "detail": "围绕验收标准，写一段连贯解说词，必须包含：\n- 三大阶段：预训练→微调→部署\n- GPT 只用 Decoder 的原因\n- 数据流：token→embedding→transformer blocks→logits\n- next-token prediction 训练目标\n\n示例开头：\n> 大语言模型是一座文字接龙工厂。它先在预训练阶段阅读海量文本，学会预测下一个 token；然后在微调阶段用领域数据做岗前培训；部署后只读前文、逐 token 生成回复。GPT 采用 decoder-only 架构，因为它的任务就是自回归生成，不需要先读完整目标再翻译……\n\n把这段解说词放在图旁边，作为交付物的一部分。",
         "related_knowledge": [
-          "k3"
-        ]
+          "k2",
+          "k4",
+          "k5",
+          "k1"
+        ],
+        "book_tip": "对应原书 1.8 节本章摘要的四点总结"
       },
       {
         "order": 7,
-        "action": "理解输出层与 next-token prediction",
-        "detail": "在数据流图末尾添加：最后一层 transformer 输出经过一个线性层（无激活函数）映射到词汇表大小，得到 logits。对 logits 应用 softmax 得到概率分布。标注此过程，并说明训练时如何计算交叉熵损失，推理时如何采样 token。",
-        "related_knowledge": [
-          "k3",
-          "k5"
-        ]
-      },
-      {
-        "order": 8,
-        "action": "标注 GPT 架构的核心参数",
-        "detail": "在架构图上添加几个关键的超参数和维度标注，例如：tokenized 序列长度 T，嵌入维度 d_model，transformer blocks 的数量 L，注意力头的数量，词汇表大小 vocab_size。这些数值因模型规模而异，可标注 GPT-2 小型的典型值（T=1024, d_model=768, L=12, heads=12, vocab_size=50257）。",
-        "related_knowledge": [
-          "k3"
-        ]
-      },
-      {
-        "order": 9,
-        "action": "描述构建流程三大阶段",
-        "detail": "阅读 1.3 节和 1.7 节开头，用文字描述预训练、微调、部署三个阶段的目标、输入数据形式和输出结果。将这些阶段作为概念标注在数据流图旁边，说明各阶段与 GPT 架构的关系。",
-        "related_knowledge": [
-          "k4"
-        ]
-      },
-      {
-        "order": 10,
-        "action": "完成最终概念图与文字说明",
-        "detail": "将之前绘制的所有部分整合成一份最终的概念图。图上包含：完整数据流（token -> embedding -> transformer blocks -> logits -> probabilities），三大阶段标注，因果掩码和 next-token prediction 的提示。附上一段文字，用自己的语言解释整个 GPT 工作流程。",
+        "action": "对照验收标准做一次自我标记",
+        "detail": "逐条检查：\n1. 能说出三大阶段？看图复述一遍。\n2. 能描述 Transformer Encoder-Decoder 并解释 GPT 只用 Decoder？给朋友讲一遍。\n3. 能画出 token→embedding→transformer blocks→logits 数据流并标注维度？补全图上维度。\n4. 能解释 next-token prediction？用 order 5 的三词表例子说明。\n\n若有一项卡住，回到对应 order 修改图或解说词。最后导出图片/文字版交付物。",
         "related_knowledge": [
           "k1",
           "k2",
           "k3",
           "k4",
-          "k5"
-        ]
+          "k5",
+          "k6"
+        ],
+        "book_tip": "对应原书 1.8 节本章摘要作为检查清单"
+      }
+    ],
+    "visual_todos": [
+      {
+        "id": "vis_1",
+        "title": "三阶段流水线动画：预训练 → 微调 → 部署",
+        "type": "interactive",
+        "trigger_after_action": 1,
+        "what_to_show": "画面显示一条工厂流水线，三阶段依次点亮。预训练阶段投入大量文档，机器吐出基础模型；微调阶段投入少量标注卡，机器输出专业模型；部署阶段用户输入提示，模型逐词生成回复。每个阶段旁边显示‘权重更新/冻结’开关。",
+        "interactive_controls": [
+          "点击阶段切换",
+          "悬停查看各阶段输入输出",
+          "开关‘是否微调’对比基础模型与微调模型行为"
+        ],
+        "why_it_helps": "让非科班直观看到三阶段不是三个名词，而是顺序相依的流水线。",
+        "status": "todo"
       },
       {
-        "order": 11,
-        "action": "验证验收标准",
-        "detail": "对照验收标准逐项检查：能否说出三大阶段？能否描述 Encoder-Decoder 并解释 GPT 只用 Decoder 的原因？能否手绘或描述数据流？能否解释 next-token prediction 训练目标？若不足，回头修正概念图或说明。",
-        "related_knowledge": [
-          "k1",
-          "k2",
-          "k3",
-          "k4",
-          "k5"
-        ]
+        "id": "vis_2",
+        "title": "GPT 数据流维度变化动画",
+        "type": "animation",
+        "trigger_after_action": 4,
+        "what_to_show": "一个 token id 进入管道，先变成 embedding 向量（展示成 768 个小方格），穿过 12 层 transformer blocks，最后映射成 50257 个 logits 分数条，最高条高亮对应下一 token。",
+        "interactive_controls": [
+          "单步推进 token",
+          "切换查看不同层输出形状",
+          "拖拽 vocab_size 看 logits 条数变化"
+        ],
+        "why_it_helps": "帮非科班把‘向量’‘维度’这些抽象词转化为看得见的形状变化。",
+        "status": "todo"
+      },
+      {
+        "id": "vis_3",
+        "title": "next-token prediction 滑动窗口标签生成演示",
+        "type": "interactive",
+        "trigger_after_action": 5,
+        "what_to_show": "句子上有一个滑动窗口，窗口内是上下文，窗口右侧高亮的是目标词。点一次滑一格，目标词自动变为下一个词，说明标签是数据自带的。",
+        "interactive_controls": [
+          "点击滑动窗口",
+          "输入自定义短句",
+          "切换是否显示目标词标签"
+        ],
+        "why_it_helps": "让非科班秒懂‘自监督’不是魔法，只是把原文中的下一个词当标签。",
+        "status": "todo"
+      }
+    ],
+    "micro_experiments": [
+      {
+        "title": "把 context_length 从 256 改到 4，看‘工厂视野’变小",
+        "change_what": "在 order 4 的配置打印代码中，把 context_length 改为 4。",
+        "expected_effect": "输入 token 形状变成 [1, 4]，模型只能看最近 4 个 token，生成时更容易丢失远距离上下文。",
+        "why_it_matters": "context_length 决定‘文字接龙工人’每次能看多长的上文；太小会忘事，太大会算得慢。"
+      },
+      {
+        "title": "把 vocab_size 从 50257 改到 10，看候选词评分表变短",
+        "change_what": "把 order 4 中的 vocab_size 改为 10。",
+        "expected_effect": "logits 输出从 [1, 256, 50257] 变成 [1, 256, 10]，最终 softmax 只在 10 个候选词里选。",
+        "why_it_matters": "logits 的最后一维永远是词表大小，它决定模型要从多少个可能 token 中做选择。"
+      },
+      {
+        "title": "故意调换三阶段顺序：先微调再预训练",
+        "change_what": "在 order 1 图上把‘预训练’和‘微调’箭头对调。",
+        "expected_effect": "会发现微调阶段没有‘具备通用语言能力的基础模型’可训练，等于让新员工直接做专科手术，效果差。",
+        "why_it_matters": "预训练提供通用语言能力，微调只做定向适配；顺序不能反。"
       }
     ],
     "practice": [
       {
         "level": "复现",
-        "task": "在白纸上画出 GPT 架构的完整数据流图，包括 token 输入、嵌入、多个 transformer block、输出层，并标注每个步骤的数据维度。",
-        "hint": "参考书籍 1.6 节及图 1.7 的描述，使用 GPT-2 small 的参数作为维度示例。"
+        "task": "照着 action_steps 画出一份完整 GPT 架构概念图，至少标注 token→embedding→transformer blocks→logits 和三大阶段。",
+        "hint": "用 order 4 的维度标注，不要漏掉 vocab_size 和 context_length。"
       },
       {
         "level": "探索",
-        "task": "修改你绘制的架构图，加入“预训练”、“微调（指令微调）”两个阶段对模型参数的不同影响路径。用不同颜色标注哪些部分在微调时可能被冻结。",
-        "hint": "考虑在微调阶段，通常只更新部分参数（如全参数微调或适配器），标注出数据流图中哪些层可能被重新训练。"
+        "task": "找两个真实任务：一个适合 encoder-decoder（如翻译），一个适合 decoder-only（如文本续写），并写一句原因。",
+        "hint": "思考是否需要先理解完整输入再生成，还是只需根据前文逐词生成。"
       },
       {
         "level": "巩固",
-        "task": "编写一段伪代码（或 Python 伪代码）模拟 GPT 的一次前向传播，从 token IDs 开始，经过嵌入、Transformer 块、线性层，输出 logits。",
-        "hint": "可以定义几个函数：embed(token_ids) -> (batch, seq_len, d_model)，transformer_block(x) -> x，linear(x) -> logits。不需要实际计算注意力细节，只需示意流程。"
+        "task": "把 GPT_CONFIG_124M 中每个参数名字用大白话解释一遍，并写到概念图旁边。",
+        "hint": "例如 vocab_size 是词表大小，决定最后 logits 的宽度。"
       },
       {
         "level": "检验",
-        "task": "使用一张图表（或文字解释）比较原始 Transformer 的 Encoder-Decoder 架构与 GPT 的 Decoder-only 架构，分析各自的优势和适用场景。",
-        "hint": "从任务类型（机器翻译 vs. 文本生成）、并行训练效率、上下文理解方式等方面进行对比。"
+        "task": "不看资料，向一个完全没学过 AI 的朋友解释 next-token prediction，并用三词表例子演示。",
+        "hint": "用 order 5 的 ['I','love','dogs'] 例子，展示标签是自动产生的。"
       },
       {
         "level": "创新",
-        "task": "设计一个基于 GPT 架构的简单应用概念（例如医疗问答或法律文书摘要），并描述如何应用预训练和微调来构建该系统。画出从数据到部署的完整流水线图。",
-        "hint": "思考数据收集、预训练模型选择、微调数据集构建、部署方式（本地或云端）。"
+        "task": "设计一个纸牌版‘文字接龙工厂’：用几张牌表示 token、向量、transformer blocks、logits，模拟一次生成。",
+        "hint": "让每张牌流动起来，logits 用骰子或分数条表示最高概率。"
       }
     ],
     "self_test": {
       "concept": [
         {
-          "question": "大语言模型的“大”主要指什么？为什么预测下一个词这样简单的任务能训练出强大的模型？",
-          "answer": "“大”指参数规模庞大（数十亿以上）和训练数据量巨大。预测下一个词迫使模型学习语法、语义、事实知识和长距离依赖，因为只有理解上下文才能准确预测，所以简单的训练目标蕴含了丰富的语言理解任务。"
+          "question": "为什么说 LLM 预训练是自监督学习？用大白话解释。",
+          "answer": "因为训练数据的标签不需要人手动标，句子或文档里的下一个词就是天然标签。模型用前文预测下一个词，再用真实下一个词当标准答案，这个过程叫自监督。"
         },
         {
-          "question": "原始 Transformer 包含 Encoder 和 Decoder，分别起什么作用？GPT 为什么只使用 Decoder？",
-          "answer": "Encoder 将输入序列编码为上下文向量表示，Decoder 基于该编码生成输出序列。GPT 只使用 Decoder 是因为文本生成任务本身就是从左到右的自回归过程，因果自注意力让 Decoder 能独立学习序列生成，无需额外的 Encoder 编码源序列，架构更简单且适合语言模型建模。"
+          "question": "原始 Transformer 的 Encoder 和 Decoder 分别负责什么？GPT 为什么只用 Decoder？",
+          "answer": "Encoder 负责读取并编码完整输入序列，得到上下文向量；Decoder 负责参考这些向量逐词生成输出。GPT 的任务是文本续写/生成，只有前文可看，不需要先读完整目标，所以采用 decoder-only 架构，通过因果注意力限制只看已生成 token。"
         },
         {
-          "question": "构建现代 LLM 的三个阶段分别是什么？每个阶段的核心目标是什么？",
-          "answer": "三个阶段：预训练、微调、部署。预训练在海量通用文本上使模型学习语言基础；微调在特定任务数据上调整模型以适应指令或领域需求；部署将模型集成到应用中，处理用户请求并提供服务。"
+          "question": "GPT 数据流中 logits 的含义是什么？它的形状由哪个配置决定？",
+          "answer": "logits 是模型对下一个 token 的候选词评分，未经过 softmax。它的最后一维等于词表大小（vocab_size），例如 GPT_CONFIG_124M 中是 50257。"
         }
       ],
       "code": [
         {
-          "question": "给定 token IDs 序列 [101, 200, 300]，假设词汇表大小为 10000，嵌入维度为 768，transformer block 输出维度同样为 768。请用伪代码计算最终 logits 张量的形状。",
-          "answer": "假设 batch_size=1，seq_len=3。token_ids (shape [1,3]) 经嵌入层得到 [1,3,768]；经过 L 层 transformer block 后形状仍为 [1,3,768]；最后线性层权重 [768, 10000] 将输出转换得到 logits 形状 [1,3,10000]。伪代码：logits = linear(transformer(embed(token_ids)))  # shape (batch, seq_len, vocab_size)"
+          "question": "用 GPT_CONFIG_124M 配置，写出输入 token ids 形状、embedding 后形状、transformer blocks 后形状、logits 形状。",
+          "answer": "输入 token ids: [batch, 256]；embedding 后: [batch, 256, 768]；transformer blocks 后: [batch, 256, 768]；logits: [batch, 256, 50257]；生成下一个 token 时取最后位置得到 [batch, 50257]。"
         },
         {
-          "question": "训练时，GPT 使用因果掩码确保每个位置只能注意到之前的 token。如果当前序列长度为 T=5，请写出一个 5x5 的因果掩码矩阵（用 0 表示允许注意，1 表示屏蔽）。",
-          "answer": "矩阵（下三角全0，上三角（不含对角线）全1）：[[0,1,1,1,1], [0,0,1,1,1], [0,0,0,1,1], [0,0,0,0,1], [0,0,0,0,0]]。注意通常用 0 表示允许注意力，用 -inf 实际实现时在 softmax 前加掩码。"
+          "question": "写一个 Python 片段，给定 tokens = ['I','love','dogs']，生成所有 (context, next_token) 训练样本。",
+          "answer": "```python\ntokens = ['I', 'love', 'dogs']\nfor i in range(1, len(tokens)):\n    print(tokens[:i], '->', tokens[i])\n# 输出：\n# ['I'] -> love\n# ['I', 'love'] -> dogs\n```"
         }
       ],
-      "open": [
-        {
-          "question": "你如何向一位非技术背景的朋友解释 GPT 是如何生成连续文字的？尝试用生活中的类比说明“next-token prediction”和“自回归生成”。",
-          "thinking_direction": "可以类比为“接龙游戏”，但每一次接龙都考虑了整个上文。或想象你看到半句话，根据经验补上最可能的下一个词，再把补完的句子当作新上文继续补词。解释模型怎么“知道”概率大的词。还可讨论温度的比喻（创造性 vs 严谨性）。"
-        }
-      ]
+      "open": {
+        "question": "如果让你给一个 10 岁小孩解释‘预训练→微调→部署’，你会用什么比喻？",
+        "thinking_direction": "可以从‘学校学习→岗位实习→上岗工作’或‘学做菜→学做川菜→餐厅炒菜’等角度出发，突出通用能力、特定任务训练和只执行不学习。"
+      }
     },
     "debug_guide": {
       "common_bugs": [
         {
-          "symptom": "理解错误：认为 GPT 同时使用了 Encoder 和 Decoder。",
-          "cause": "混淆了原始 Transformer 和 GPT 的架构描述。",
-          "fix": "仔细阅读 1.4 和 1.6 节，明确 GPT 是 Decoder-only 模型。画出结构图时只保留解码器部分，并加上因果掩码说明。"
+          "symptom": "概念图上把 logits 标成和 emb_dim 一样的 768 维。",
+          "cause": "混淆了 transformer 内部表示维度 emb_dim 和最终输出维度 vocab_size。",
+          "fix": "logits 是词表候选词评分，维度必须等于 vocab_size；emb_dim 是内部向量宽度，可以不同。"
         },
         {
-          "symptom": "数据流图维度标注错误：认为 embedding 会改变序列长度。",
-          "cause": "没有理解字嵌入和位置编码只是对每个 token 的向量表示，不改变序列长度。",
-          "fix": "记住嵌入层将 token ID (batch, seq_len) 映射为 (batch, seq_len, d_model)，序列长度保持不变，仅增加了特征维度。"
+          "symptom": "认为 GPT 需要 Encoder 才能理解输入。",
+          "cause": "把翻译任务的完整输入理解需求和文本续写的因果生成需求混为一谈。",
+          "fix": "记住 GPT 是 decoder-only，自回归生成只依赖前文；Encoder 只在需要完整输入理解的任务中作为另一个模块。"
         },
         {
-          "symptom": "混淆预训练和微调的数据：认为微调时仍然使用海量无标签文本。",
-          "cause": "对“预训练→微调”流程的理解不够。",
-          "fix": "预训练使用无标签（或自监督）的大规模数据，微调使用带标签的小规模任务数据。微调阶段通常需要人工标注的指令或问答对。"
+          "symptom": "把预训练和微调都当成‘给模型看更多数据’。",
+          "cause": "忽略了阶段目标和数据标签的不同。",
+          "fix": "预训练用海量无标注文本做 next-token prediction；微调用小规模领域/指令样本做特定任务适配。"
         },
         {
-          "symptom": "误以为微调是从头训练一部分参数，而不是在预训练权重基础上更新。",
-          "cause": "对迁移学习概念模糊。",
-          "fix": "微调是基于预训练权重进行继续训练，而不是重新初始化部分层。所有参数都由预训练进行初始化，然后在小数据集上微调更新部分或全部参数。"
-        },
-        {
-          "symptom": "next-token prediction 训练目标理解偏差：认为模型只学习下一个词的拼写。",
-          "cause": "将 next-token prediction 简单等同于填词游戏，忽略了上下文语义模型的学习。",
-          "fix": "解释：模型需要理解整个输入序列的语义、语法和知识才能准确预测下一个词，所以学习到的表示蕴含了语言理解。"
+          "symptom": "把 token 直接理解为字符串，认为模型内部直接处理单词。",
+          "cause": "跳过了 tokenizer 和 embedding 的步骤。",
+          "fix": "数据流中是 token id → embedding 向量；token 先变成整数 id，再映射成稠密向量。"
         }
       ],
       "performance_checklist": [
-        "能否正确说出 GPT 数据流中的先后顺序？",
-        "能否指出 GPT 架构中哪些模块负责长程依赖？",
-        "能否区分预训练和微调在数据、目标、计算成本上的主要差别？",
-        "能否解释因果掩码的作用，并说明如果不加掩码会发生什么？",
-        "能否用自己的话复述 next-token prediction 如何驱动模型学习语言？"
+        "能不看资料说出三大阶段：预训练→微调→部署",
+        "能画出原始 Transformer Encoder-Decoder 并解释 GPT 只用 Decoder",
+        "能画出 GPT 数据流并标注形状：token→embedding→transformer blocks→logits",
+        "能用自己的话解释 next-token prediction 为什么是自监督",
+        "概念图中至少包含 vocab_size、context_length、emb_dim 三个维度标注"
       ]
     },
     "related_reading": {
       "must_read": [
         {
           "chapter": "1.1 LLM 是什么？",
-          "title": "LLM 的定义与核心概念",
-          "why": "建立对大语言模型本质的基本理解，理解 next-token prediction 的训练范式。"
+          "title": "LLM 的基本概念与 Transformer 架构",
+          "why": "直接回答 LLM 是什么、为什么预测下一个词能学出语言能力。"
         },
         {
           "chapter": "1.4 介绍 Transformer 架构",
-          "title": "Transformer 的原始结构",
-          "why": "必须理解 Encoder-Decoder 基础，才能明白 GPT 选择 Decoder-only 的对比意义。"
+          "title": "Transformer 的 Encoder-Decoder 结构",
+          "why": "本步需要描述 Encoder-Decoder，这是理解 GPT 只用 Decoder 的对照基础。"
         },
         {
-          "chapter": "1.6 深入剖析 GPT 架构",
-          "title": "GPT 的具体设计",
-          "why": "学习 GPT 数据流和模块细节，是绘制概念图的基础。"
+          "chapter": "1.6 深入剖析GPT架构",
+          "title": "GPT 的 decoder-only 架构与 next-token prediction",
+          "why": "本步核心内容，直接提供 GPT 数据流和自监督训练目标。"
         }
       ],
       "optional": [
         {
           "chapter": "1.3 构建和使用 LLM 的步骤",
-          "title": "LLM 生命周期",
-          "why": "理解预训练、微调、部署的实际意义，为后续动手实现做准备。"
+          "title": "预训练、微调两阶段训练",
+          "why": "帮助区分三大阶段，理解定制 LLM 的动机。"
         },
         {
-          "chapter": "2.2-2.4 文本分词",
-          "title": "从文本到 token",
-          "why": "了解数据预处理的第一步，有助于更准确地在架构图中标注 token 维度。"
-        },
-        {
-          "chapter": "3.3.1 简化自注意力机制",
-          "title": "注意力机制直观理解",
-          "why": "简单的实现示例帮助建立对 Transformer 核心操作的直觉，但不作为本次学习的必须部分。"
+          "chapter": "1.7 构建大语言模型",
+          "title": "本书三个构建阶段",
+          "why": "把本步概念图映射到后续章节实现计划。"
         }
       ],
       "extend": [
         {
-          "chapter": "1.5 利用大型数据集",
-          "title": "预训练数据规模",
-          "why": "了解 GPT-3 等模型使用的海量数据集构成，开阔对“大”字的认识。"
+          "chapter": "5.1.1 使用 GPT 生成文本",
+          "title": "用 GPT_CONFIG_124M 初始化 GPT 模型",
+          "why": "为你后续实际加载 GPTModel 提供配置字典原型。"
         },
         {
-          "chapter": "3.7 本章摘要",
-          "title": "自注意力变体总结",
-          "why": "如有余力，可提前了解缩放点积注意力和因果掩码的实现要点，为后续编程打基础。"
-        },
-        {
-          "chapter": "1.7 构建大语言模型",
-          "title": "本书实现路线图",
-          "why": "看到从零构建 LLM 的全景规划，激励后续学习。"
+          "chapter": "1.8 本章摘要",
+          "title": "本章核心要点回顾",
+          "why": "作为本步验收标准的浓缩检查清单。"
         }
       ]
     },
+    "book_excerpts": [
+      {
+        "id": "chunk_008",
+        "heading": "1.6 深入剖析GPT架构",
+        "chapter_path": [
+          "1.理解大语言模型"
+        ],
+        "content_type": "reference",
+        "excerpt": "在本章之前，我们提到了GPT类模型、GPT-3和ChatGPT。现在让我们更深入地了解通用的GPT架构。首先，GPT 是“生成预训练变换器”（Generative Pretrained Transformer）的缩写，最初是在以下论文中提出的：\n\n+ 《通过生成预训练改善语言理解（2018）》是由 OpenAI 的 Radford 等人撰写的，链接：http://cdn.openai.com/researchcovers/language-unsupervised/language_understanding_paper.pdf\n\nGPT-3 是该模型的增强版，具有更多参数，并在更大的数据集上进行训练。而在 ChatGPT 中提供的原始模型是通过在一个大型指令数据集上微调 GPT-3 而创建的，这一过程使用了 OpenAI 的 InstructGPT 论文中的方法，我们将在第 7 章“使用人类反馈进行微调以遵循指令”中详细介绍。如图 1.6 所示，这些模型在文本完成方面表现出色，并且还能够进行拼写纠正、分类和语言翻译等其他任务。考虑到 GPT 模型是在相对简单的下一个单词预测任务上进行预训练的，这一点确实非常惊人，如图 1.7 所示。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter1/figure1.7.png\" width=\"75%\" />\n</div>\n\n下一个单词预测任务是一种自监督学习的方法，这是一种自我标注的形式。这意味着我们不需要专门收集训练数据的标签，而是可以利用数据本身的结构：我们可以..."
+      },
+      {
+        "id": "chunk_006",
+        "heading": "1.4 介绍 Transformer 架构",
+        "chapter_path": [
+          "1.理解大语言模型"
+        ],
+        "content_type": "concept",
+        "excerpt": "大多数现代 LLM 基于 transformer 架构，这是一种深度神经网络架构，首次在 2017 年的论文《Attention Is All You Need》中提出。为了理解 LLM，我们需要简要回顾一下最初为机器翻译开发的原始 Transformer，该架构用于将英文文本翻译成德文和法文。图 1.4 显示了 Transformer 架构的简化版本。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter1/figure1.4.png\" width=\"75%\" />\n</div>\n\n图 1.4 中的 Transformer 架构由两个子模块组成：编码器和解码器。编码器模块处理文本输入，将其编码为一系列数值表示或向量，以捕捉输入的上下文信息。然后，解码器模块利用这些编码向量生成输出文本。例如，在翻译任务中，编码器将源语言文本编码为向量，而解码器则将这些向量解码为目标语言的文本。编码器和解码器都由多个层通过自注意力机制相连。您可能会对输入的预处理和编码过程有许多疑问，这些将在后续章节的逐步实现中详细解答。\n\nTransformers 和 LLM 的一个关键组成部分是自注意力机制（图中未显示），它使模型能够相对地权衡序列中不同单词或标记的重要性。这个机制帮助模型捕捉输入数据中的远程依赖关系和上下文关系，从而提高生成连贯且与上下文相关的输出的能力。不过，由于自注意力机制的复杂性，我们将在第三章中逐步讨论和实现它。此外，第二章《处理文本数据》中，我们也将讨论并实现创建模型输入所需的数据预处理步骤。\n\n> [!TIP..."
+      },
+      {
+        "id": "chunk_005",
+        "heading": "1.3 构建和使用 LLM 的步骤",
+        "chapter_path": [
+          "1.理解大语言模型"
+        ],
+        "content_type": "concept",
+        "excerpt": "为什么我们应该构建自己的 LLM？从头开始编码一个 LLM 是理解其工作机制和局限性的绝佳练习。同时，这也使我们具备了对现有开源 LLM 架构进行预训练或微调的知识，以便将其应用于我们特定领域的数据集或任务。\n\n研究表明，在建模性能方面，专为特定任务或领域定制的 LLM 通常能超过通用的 LLM，比如 ChatGPT，这些通用模型设计用于多种应用场景。例如，BloombergGPT 是一个专门针对金融领域的模型，还有针对医学问答定制的 LLM（有关更多细节，请参阅附录 B 的进一步阅读和参考文献部分）\n\n使用定制的 LLM 有多个优势，尤其是在数据隐私方面。例如，公司可能因为保密问题而不愿与像 OpenAI 这样的第三方 LLM 提供商分享敏感数据。此外，开发定制的 LLM 可以直接在客户的设备上部署，比如笔记本电脑和智能手机，这是像 Apple 这样的公司当前正在探索的方向。这种针对LLM的本地部署实现能够显著降低响应延迟和服务器相关的成本。同时，定制的 LLM 使开发者拥有完全的自主权，能够根据需要控制模型的更新和修改。\n\n创建 LLM 的一般过程包括预训练和微调。术语 \"pre\" 在 \"pretraining\" 中指的是初始阶段，此时模型（如 LLM）在一个大型且多样化的数据集上进行训练，以便获得对语言的广泛理解。预训练模型随后作为基础资源，可以通过微调进一步优化。微调是指模型在一个更针对特定任务或领域的数据集上进行专门训练。包含预训练和微调的这种两阶段训练方法在图 1.3 中进行了说明。\n\n> [!TIP]\n>\n> **个人思考：** 预训练的数据集已经学习好了语言模型..."
+      },
+      {
+        "id": "chunk_003",
+        "heading": "1.1 LLM 是什么？",
+        "chapter_path": [
+          "1.理解大语言模型"
+        ],
+        "content_type": "concept",
+        "excerpt": "LLM（大语言模型）是一个旨在理解、生成和响应人类文本的神经网络。这些模型是深度神经网络，在海量文本数据上训练，基本涵盖了互联网上大部分公开可用的文本数据集。\n\n“大语言模型”中的“大”指的是模型的参数规模和用于训练的庞大数据集。这类模型通常包含数十亿甚至数百亿的参数，这些参数是网络中的可调节权重，训练过程中通过优化来预测序列中的下一个单词。预测下一个单词是合理的，因为这利用了语言的序列特性，帮助模型理解文本中的上下文、结构和关系。然而，这只是一项非常简单的任务，因此许多研究人员对其能够产生如此强大的模型感到惊讶。我们将在后面的章节中逐步讨论并实现下一个单词的训练过程。\n\nLLM 采用了一种称为 Transformer 的架构（在第 1.4 节中将详细讨论），这使得它们在做预测时能够对输入的不同部分进行选择性关注，因此特别擅长处理人类语言的细微差别和复杂性。\n\n由于 LLM 能够生成文本，因此它们通常被称为一种生成式人工智能 (AI)，常缩写为生成 AI 或 GenAI。如图 1.1 所示，人工智能涵盖了创造能执行类似人类智能任务的更广泛领域，包括理解语言、识别模式和做出决策，并包括机器学习和深度学习等子领域。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter1/figure1.1.png\" width=\"75%\" />\n</div>\n\n用于实现人工智能的算法是机器学习领域的核心。机器学习往往不需要明确的编程实现，而是涉及可以从数据中学习并基于数据做出预测或决策的算法研究。举例来说，垃圾邮件过滤器就是机..."
+      }
+    ],
     "learning_radar": {
       "experts": [
         {
@@ -438,17 +517,13 @@
   },
   "aiCache": {
     "autopilot": {
-      "0": "好的，我们这就开始，把这段学习任务拆成一块一块，像在白板上一边画图一边讲。\n\n---\n\n## 1. 生活化类比：一个“超级接话机器人”\n\n想象你有一个朋友，她特别会“接话”，而且看过几乎所有的书、文章、对话记录。你只要跟她说上半句，她就能顺着你的话，一个字一个字地往下接，而且接得又自然又合理。\n\n比如你说：“我今天去超市买了……”\n\n她脑子里立刻闪过无数种可能性：“菜”、“水果”、“一瓶水”、“一些零食”……但她会根据你平时说话的习惯、当前的场景，选出最可能接在“买了”后面的那个字。你再说一个“苹”，她马上接“果”。你说“苹果和”，她接“香蕉”。一直这样接下去，她就能帮你把一整段话“续写”出来。\n\n**大语言模型（Large Language Model，简称 LLM）** 就是这样一个超级接话机器人。它并不是真的“理解”你在说什么，而是经过了海量文字的训练，学会了：“在看到了前面这些字之后，下一个字最可能是什么？”\n\n## 2. 最少专业词，把这一步到底要做什么讲清楚\n\n这一步我们要弄懂三件事：\n\n- **LLM 到底是什么？**\n- **参数规模是什么意思？**\n- **核心训练目标（next-token prediction）为什么能让它生成连贯文本？**\n\n### 2.1 LLM 是什么？\n\n把 LLM 想象成一个巨大的**函数**，或者一个黑盒子：\n\n输入 → [ LLM ] → 输出\n\n你给它的输入是一串文字，比如：“今天天气真”。它给出的输出，是它对**下一个字（token）** 的猜测概率。比如：\n\n- “好” 的概率：80%\n- “热” 的概率：10%\n- “差” 的概率：5%\n- 其它字的概率：5%\n\n然后它就选概率最大的那个字（或者根据概率抽查一个），接上去，变成“今天天气真好”。接着它会把“今天天气真好”当成新的输入，再猜下一个字……如此循环，就能生成一大段文本。\n\n### 2.2 参数规模是什么？\n\n“参数”可以理解为这个机器人脑子里的**小旋钮**。你朋友看过那么多书之后，脑子里形成了无数个微妙的倾向，比如“看到‘苹’后面更常跟着‘果’，而不是‘水’”。这种倾向就是由参数来控制的。\n\n- 参数越多 ≈ 脑子里的旋钮越多 ≈ 能记住的模式越精细、越复杂。\n- GPT-3 有 1750 亿个参数，就是说它有 1750亿个这样的小旋钮，通过大量阅读文字，被精心调节到最佳位置。\n\n我们说的 **“参数规模”** 就是指这个模型的参数量大小。规模越大，模型通常越聪明，但也越吃计算资源。\n\n### 2.3 核心训练目标：next-token prediction（下一个 token 预测）\n\n这一个概念是理解 LLM 为什么能生成连贯文本的关键。\n\n**训练过程**就像这样：\n我们找来一大段真实的文字，比如：“猫坐在垫子上”。\n我们把这句话盖住最后一个字，让模型猜：“猫坐在垫子___”\n模型一开始瞎猜，因为它的小旋钮都是随机扭的。它可能猜“飞”、“跑”、“吃”。\n但我们知道正确答案是“上”。我们就拿正确答案和它的瞎猜去对比，算出它错得有多离谱（这个算出来的值就叫**误差**或**损失**）。然后我们沿着“让误差变小”的方向，把所有小旋钮都微微扭动一点点。\n我们对海量的句子，重复这个“盖住末尾—猜字—对比—扭旋钮”的过程，几亿次之后，模型就慢慢学会了文字的统计规律。\n\n**为什么用这种“猜下一个字”的方法，就能让模型生成连贯的文本呢？**\n\n因为要猜对下一个字，模型**被迫**要学习前面的所有关系：\n- 要猜“苹”后面的字，它得学会常见词语搭配“苹果”。\n- 要猜更长的依赖，它得学会句法、主谓宾。\n- 要猜一段故事的下一个字，它不得不“理解”一点上下文，甚至学会一点点推理。\n\n它不是真正地思考，而是通过这种极简的训练目标，被逼着掌握了一切能让文本看起来“通顺连贯”的统计模式。当你让它自由生成时，它只是按这个模式，一字一字地往下延续。\n\n**核心总结**：LLM 是在海量文本上，通过“不断猜下一个字，然后修正自己”的方式训练出来的超级模式识别器。它能生成连贯文本，是因为它被迫内化了文字之间的所有统计规律。\n\n## 3. 类比和专业术语的一一对应\n\n| 你在生活中的想象 | 对应的 LLM 专业概念 |\n| :--- | :--- |\n| 超会接话的朋友 | **大语言模型 (LLM)** |\n| 你起的头 / 上文 | **输入序列 / 上下文 (context)** |\n| 朋友脑子里的倾向和记忆 | **参数 (parameters)** |\n| 脑袋里有多少小旋钮 | **参数规模 (parameter scale)**，例如 1750 亿 |\n| 朋友看过无数书来练习接话 | **预训练 (pre-training)** 阶段 |\n| 练习时的方法：盖住后面，猜下一个字，猜错了就调整 | **训练目标：next-token prediction** |\n| 猜错了，根据正确答案去修正脑子里的小旋钮 | **反向传播 (backpropagation)** 和 **参数更新** |\n| 猜对的把握有多大 | **预测概率 (probability)** |\n| 一个接一个地“接字”直到说完 | **自回归生成 (autoregressive generation)** |\n\n## 4. 一个极小数字例子，逐步算出结果\n\n假设我们这个迷你 LLM 的任务是：给定前一个字，猜下一个字。它的整个世界只有三句话：\n\n1. 我 爱 你\n2. 我 爱 学习\n3. 你 爱 我\n\n我们把句子拆成单个的字，每个字叫一个 **token**（令牌，可以理解为一个最小的意义单元）。在这个例子中，一个 token 就是一个汉字。\n\n### 4.1 准备训练数据（盖住末尾让模型猜）\n\n从这三句话中，我们抽出所有“前一个字 —> 下一个字”的组合：\n\n- 当看到“我”时，下一个字是“爱”（出现了2次）\n- 当看到“爱”时，下一个字是“你”（1次）\n- 当看到“爱”时，下一个字是“学习”（1次）\n- 当看到“你”时，下一个字是“爱”（1次）\n- 当看到“学习”时，后面没了，不管。\n- 当看到“我”时，下一个字是结尾，不管。\n\n### 4.2 最简单的“模型”：一个计数表格\n\n我们的模型，就是一个统计表，记录每个“前一个字”后面出现各个字的次数。\n\n| 前一个字 (输入) | 下一个字 | 出现次数 |\n| :--- | :--- | :--- |\n| 我 | 爱 | 2 |\n| 爱 | 你 | 1 |\n| 爱 | 学习 | 1 |\n| 你 | 爱 | 1 |\n\n### 4.3 用概率来“生成”\n\n现在模型要生成文本了。我们给它第一个字“我”。\n\n它会查表：“我”后面的字里，“爱”出现了2次。没有别的字。所以下一个字 100% 是“爱”。\n\n现在序列变成了：“我 爱”\n\n把“爱”作为新的前一个字，去查表：\n- 下一个字是“你”：1次\n- 下一个字是“学习”：1次\n\n所以模型有两个选择，各50%的概率。它可以随机选一个，或者永远选概率最高的。假设随机选到了“学习”。\n\n序列变成：“我 爱 学习”\n再以“学习”查表，发现没有后续。生成结束。\n\n看，这个极度简化的模型，通过简单的“下一个字计数和概率”，就能产生“我 爱 学习”这样一句在训练数据里真实存在、并且通顺的话。真正的 LLM 原理与此完全相同，只是：\n\n- 它看的不是前1个字，而是前面几千个字。\n- 它不查表格，而是用一个包含几十亿、几千亿个参数的复杂神经网络来计算概率。\n- 它的“字”表（词表）有几万个 token。\n\n## 5. 可运行的 Python 代码示例，用中文注释解释每一行\n\n下面这段代码，创建了一个上述“2-gram”（只看前一个字）的极小语言模型，并用它来生成文本。你可以直接运行，零基础也能看懂。\n\n```python\n# 我们实现一个最简化的“下一个字预测”语言模型\n\n# 训练数据：三句话，每句话是一个字列表\nsentences = [\n    [\"我\", \"爱\", \"你\"],\n    [\"我\", \"爱\", \"学习\"],\n    [\"你\", \"爱\", \"我\"]\n]\n\n# 用来计数的字典，结构：{\"前一个字\": {\"后一个字\": 出现次数}}\ncount_dict = {}\n\n# 1. 从句子中学习统计规律\nfor sentence in sentences:\n    # 我们用每对相邻的字，作为“前一个字 -> 下一个字”的样本\n    for i in range(len(sentence) - 1):\n        prev_word = sentence[i]      # 前一个字 (输入)\n        next_word = sentence[i+1]    # 下一个字 (要预测的目标)\n\n        # 如果“前一个字”还没在字典里，先给它创建一个空的内部字典\n        if prev_word not in count_dict:\n            count_dict[prev_word] = {}\n\n        # 把“下一个字”的出现次数加1\n        if next_word not in count_dict[prev_word]:\n            count_dict[prev_word][next_word] = 0\n        count_dict[prev_word][next_word] += 1\n\n# 此时，count_dict 里就存好了统计次数。我们打印出来看看\nprint(\"学到的统计规律：\")\nfor prev, next_counts in count_dict.items():\n    print(f\"当看到 『{prev}』 时，后面接的字及次数：{next_counts}\")\n\n# 2. 用学到的规律来“生成”文本\ndef generate_text(start_word, length=5):\n    \"\"\"给定第一个字，生成指定长度的文本\"\"\"\n    current_word = start_word\n    generated = [current_word]\n\n    for _ in range(length - 1):\n        # 如果当前字没有任何后续记录，就停止生成\n        if current_word not in count_dict:\n            break\n        \n        # 取出当前字后面的所有可能字及其次数\n        next_word_counts = count_dict[current_word]\n        \n        # 计算总次数，用于求概率\n        total = sum(next_word_counts.values())\n        \n        # 按照次数比例随机选择下一个字（次数越多越容易被选中）\n        # 这里用最简单的方法：构造一个加权列表\n        weighted_pool = []\n        for word, count in next_word_counts.items():\n            weighted_pool.extend([word] * count)  # 出现几次就放几个进去\n        \n        import random\n        next_word = random.choice(weighted_pool)\n        \n        generated.append(next_word)\n        current_word = next_word  # 把这个字作为新的“前一个字”继续生成\n\n    return \"\".join(generated)  # 拼成字符串返回\n\n# 3. 测试一下，从“我”开始生成\nprint(\"\\n生成示例：\")\nfor i in range(5):\n    print(f\"第{i+1}次生成: {generate_text('我', length=4)}\")\n\n# 你会看到生成的可能是“我爱学习”，也可能是“我爱你爱我...”\n```\n\n运行这段代码，你会看到类似这样的输出：\n```\n学到的统计规律：\n当看到 『我』 时，后面接的字及次数：{'爱': 2}\n当看到 『爱』 时，后面接的字及次数：{'你': 1, '学习': 1}\n当看到 『你』 时，后面接的字及次数：{'爱': 1}\n\n生成示例：\n第1次生成: 我爱你爱\n第2次生成: 我爱学习\n第3次生成: 我爱你爱\n第4次生成: 我爱学习\n第5次生成: 我爱学习\n```\n\n**这个代码就是 LLM 核心思想的原子版本**。真实的 GPT 架构，就是用极其复杂的神经网络，代替了这里的 `count_dict` 计数表，但终极目标完全一样：给定上文，算出下一个 token 的概率，然后按概率挑选一个，循环下去，生成连贯文本。\n\n通过这个最简模型，你就能直观地理解 **LLM 为什么能生成连贯文本**：因为它记住了“在这个词后面，人类通常会用哪些词”，然后按这个规律延续下去。规模扩大几十亿倍，就产生了我们看见的智能。",
-      "1": "咱们这次聚焦于 Transformer 的完整骨架——编码器‑解码器结构，这是 GPT 的老祖宗，只有把这张“地图”印在脑子里，你才能真正看懂为什么后来的 LLM（像 ChatGPT）可以只取它的一半来用。\n\n我会像在白板上画图一样，一步步把这张草图画出来，绝不先甩公式。\n\n---\n\n## 1. 生活化类比：一个高级翻译团队\n\n想象你是一家中英翻译公司的主管，手头有一封英文信要翻成中文。你组建了一个**两人团队**：\n\n- **小 E（Encoding，编码员）**：英语极好，负责把原信读懂、吃透，写成一份内部摘要报告。\n- **小 D（Decoding，解码员）**：中文极佳，拿着小 E 的摘要，一个词一个词地把中文版写出来。\n\n他们俩工作时有几个关键动作：\n\n- **组内讨论（自注意力）**：小 E 读信时，会反复对照上下文——比如看到 “it”，会回头找哪个词是它指代的对象。她不是在孤零零地看每个词，而是让词与词之间互相交流、互相解释。\n- **个人思考整理（前馈网络）**：讨论完后，小 E 要对每个词做一次“深度思考”，把讨论的结果进一步加工，形成更抽象的笔记。\n- **写作时参考原稿（交叉注意力）**：小 D 每次动笔写下一个中文词时，既要看自己已经写了什么（自己的上下文），又会重新翻看一下小 E 留下的摘要，确保不遗漏重要信息。\n- **只向前看（mask，掩码）**：小 D 写句子时，不能偷看未来的词，只能根据已经写出的部分决定下一个字，这样才能模拟真实的顺序生成过程。\n\n整个流程的数据流是：英文信 → 小 E 的反复讨论与思考 → 摘要 → 小 D 边看摘要边写中文 → 最终译文。\n\n这就是 Transformer 的核心思想，下面我们把它对应到真实的模块名称上。\n\n---\n\n## 2. 这一步到底要做什么：画出架构草图\n\n原始 Transformer 是一篇 2017 年的论文《Attention Is All You Need》提出的模型，用于机器翻译。它的结构像一座桥，左边是编码器，右边是解码器。我们需要记住这六大模块的位置，以及数据流动的箭头。\n\n请跟着我在脑海里或纸上画这样一张图：\n\n```\n原文输入 (英文单词 ID)\n  |\n  [嵌入层 + 位置编码]   <-- 把单词变成向量，并带上位置信息\n  |\n  ╔═══════════════════════════════╗\n  ║    编码器 (Encoder)           ║\n  ║  ┌───────────────────────┐   ║\n  ║  │  多头自注意力         │   ║  单词之间互相看,生成新向量\n  ║  │  + 残差连接 & 层归一化 │   ║\n  ║  └───────────────────────┘   ║\n  ║            ↓                  ║\n  ║  ┌───────────────────────┐   ║\n  ║  │  前馈网络             │   ║  对每个词单独做非线性变换\n  ║  │  + 残差连接 & 层归一化 │   ║\n  ║  └───────────────────────┘   ║\n  ╚═══════════════════════════════╝\n  |  输出：编码后的特征向量（摘要）\n  |\n  ╔════════════════════════════════════╗\n  ║      解码器 (Decoder)              ║\n  ║  目标输入 (已生成的词，开始时是 <s>) ║\n  ║  [嵌入层 + 位置编码]               ║\n  ║       ↓                            ║\n  ║  ┌──────────────────────────┐     ║\n  ║  │  带掩码的多头自注意力     │     ║  只看左边已生成的词(用mask)\n  ║  │  + 残差连接 & 层归一化    │     ║\n  ║  └──────────────────────────┘     ║\n  ║       ↓                            ║\n  ║  ┌──────────────────────────┐     ║\n  ║  │  交叉注意力               │     ║  Q=解码器输出, K/V=编码器输出\n  ║  │  + 残差连接 & 层归一化    │     ║  找原文相关部分\n  ║  └──────────────────────────┘     ║\n  ║       ↓                            ║\n  ║  ┌──────────────────────────┐     ║\n  ║  │  前馈网络                │     ║\n  ║  │  + 残差连接 & 层归一化    │     ║\n  ║  └──────────────────────────┘     ║\n  ║       ↓                            ║\n  ║  [线性层 + Softmax] → 预测下一个词  ║\n  ╚════════════════════════════════════╝\n```\n\n**数据流**：  \n原文 → 嵌入+位置编码 → 编码器(自注意力→前馈) → 输出编码特征  \n目标序列 → 嵌入+位置编码 → 解码器(掩码自注意力→交叉注意力→前馈) → 线性层→Softmax 得到每个位置可能词的分布。\n\n这只是单层结构，实际论文中 N 个编码器层 + N 个解码器层堆叠在一起。\n\n---\n\n## 3. 类比特块 ↔ 专业术语对应表\n\n| 生活化比喻 | 专业术语 | 解释（括号里是直观含义） |\n|------------|----------|--------------------------|\n| 小 E 读信并互相讨论 | **编码器自注意力 (Encoder Self‑Attention)** | 让每个词和同一句子里所有其他词计算关联度（注意力分数），然后加权融合信息，理解上下文。 |\n| 小 E 单独深入思考 | **前馈网络 (Feed‑Forward Network)** | 对每个词（经过注意力加工后的向量）做一个独立的、同样的非线性变换，增强表达能力。 |\n| 小 D 写中文时只看已写的部分 | **带掩码的自注意力 (Masked Self‑Attention)** | 自注意力中加入 **mask（掩码）**：一个上三角矩阵，把未来位置的信息强行设为负无穷，使 Softmax 后权重为 0，这样每个词只能看到它前面的词。 |\n| 小 D 写每个词时再翻看小 E 的摘要 | **交叉注意力 (Cross‑Attention)** | 解码器用它当前的表示（Query，查询）去查询编码器的输出（Key 和 Value），从而从原文中提取相关信息。 |\n| 包装和总结 | **残差连接 (Residual Connection) & 层归一化 (Layer Normalization)** | 把层的输入直接加到输出上（残差），防止深层网络退化；然后归一化数值，让训练更稳定。 |\n| 结尾生成词 | **线性层 + Softmax** | 把一个向量映射到词表大小，再用 **Softmax**（把一组数值转换为概率分布）得到每个词的预测概率，选择最大概率的词输出。 |\n\n其中，**Q（Query，查询）、K（Key，键）、V（Value，值）** 是注意力机制的核心三要素：  \n- Q：想查询什么的特征（“我想找和‘它’相关的东西”）  \n- K：用于匹配的标签（“我是前文提到的‘那只猫’”）  \n- V：实际要读出的内容（“我的含义、向量表示”）  \nQ 与 K 的相似度决定了注意力权重，再拿权重去加权 V，得到新的向量。自注意力里，Q、K、V 都从同一个输入变换而来；交叉注意力里，Q 来自解码器，K、V 来自编码器。\n\n---\n\n## 4. 小数字例子：走一遍注意力计算\n\n我们用一个极简的句子：原文是 “I love”，翻译成 “我 爱”。假设词表只有这四个词，嵌入维度设为 3（仅作为演示数值）。\n\n**步骤 1：编码器自注意力**  \n输入：`[I, love]` 两个词，每个词有一个 3 维向量（这里随便编几个整数，方便计算）:  \n- `I`  → `[1, 0, 0]`  \n- `love` → `[0, 1, 0]`\n\n经过线性变换得到各自的 Q, K, V（为了简单，假设变换后的数值直接等于原始向量）。计算 `I` 的注意力输出：  \n1. `I` 的 Q 和所有词的 K 点积：与自己的点积 = 1×1+0×0+0×0=1；与 `love` 的点积 = 0。  \n2. 经 Softmax（点积结果 → 概率）：`[1, 0]` → `softmax` 后大约 `[0.73, 0.27]`。  \n3. 用这个权重对 V 加权：0.73×`[1,0,0]` + 0.27×`[0,1,0]` = `[0.73, 0.27, 0]`。  \n\n同理计算 `love` 的新向量。经过前馈网络后，每个词得到更抽象的向量，编码器输出这两个向量。\n\n**步骤 2：解码器掩码自注意力**  \n解码器目标输入是 `[<s>, 我]`，已生成一个起始符 “\\<s>” 和 “我”。  \n- “\\<s>” 只能看到自己（因为 mask 挡住了后面所有词）。\n- “我” 能看到 “\\<s>” 和 “我” 自己，但看不到未来的词（比如 “爱” 还没生成）。  \n经过掩码自注意力后，这两个词各自获得融合过往信息的向量。\n\n**步骤 3：交叉注意力**  \n现在解码器要用它自己加工过的小 D 状态为 Q，编码器的输出为 K 和 V。例如在生成 “我” 之后，解码器当前状态（设为 `q`）去和两个编码器输出的 K 做点积，得到对 `I` 和 `love` 的注意力权重，再用权重混合 V，得到一个融合了源语言信息的向量。这个向量送入前馈网络，最后映射到词表，预测下一个词——应该输出 “爱”。\n\n整个流程中，数据在编码器和解码器之间以向量形式流动，注意力机制负责灵活地“挑选”相关信息。\n\n---\n\n## 5. 可运行代码：一个极简的 Transformer 骨架\n\n我们用 PyTorch 内置的 `nn.Transformer` 搭建一个完整的编码器‑解码器模型，并用随机数演示一次前向传播，看每个模块的形状变化。\n\n```python\nimport torch\nimport torch.nn as nn\nimport math\n\n# 超参数（很小的数值，仅用于演示）\nseq_len_src = 4   # 原文单词数，比如 \"I love NLP today\"\nseq_len_tgt = 3   # 目标译文单词数，比如 \"<s> 我 爱\"\nbatch_size = 1\nd_model = 8       # 每个词的向量维数\nnhead = 2         # 多头注意力的头数（分成2个小空间并行）\nnum_layers = 2    # 编码器和解码器各堆叠2层\n\n# ---- 1. 定义模型：Transformer 完整架构 ----\ntransformer = nn.Transformer(\n    d_model=d_model,\n    nhead=nhead,\n    num_encoder_layers=num_layers,\n    num_decoder_layers=num_layers,\n    dim_feedforward=32,    # 前馈网络内部隐藏层大小\n    batch_first=True       # 让输入形状为 (batch, seq, feature)，更直观\n)\n\n# 嵌入层：把单词索引转为稠密向量（这里随机初始化）\nembedding_src = nn.Embedding(num_embeddings=10, embedding_dim=d_model)  # 假设源语言词表大小10\nembedding_tgt = nn.Embedding(num_embeddings=10, embedding_dim=d_model)  # 目标语言词表大小10\n\n# 输出层：把 d_model 向量映射到目标词表大小，预测下一个词\noutput_linear = nn.Linear(d_model, 10)  # 10 是目标词表大小\n\n# ---- 2. 构造虚拟输入 ----\nsrc_ids = torch.randint(0, 10, (batch_size, seq_len_src))  # 随机原文单词ID\ntgt_ids = torch.randint(0, 10, (batch_size, seq_len_tgt))  # 随机目标序列（训练时是真实标签）\n\n# 嵌入 + 位置编码（PyTorch 的 Transformer 内部已包含位置编码）\nsrc_emb = embedding_src(src_ids)    # 形状: (1, 4, 8)\ntgt_emb = embedding_tgt(tgt_ids)    # 形状: (1, 3, 8)\n\n# 注意：实际位置编码是通过三角函数添加到 src_emb 和 tgt_emb 上的，\n# nn.Transformer 没有内置位置编码，需自己加。我们简化为示例，先不加。\n\n# ---- 3. 构建 mask（掩码） ----\n# 编码器自注意力不需要 mask（或可用 src_key_padding_mask 屏蔽填充符，这里先忽略）\n# 解码器自注意力的 mask：一个上三角矩阵，防止看到未来信息\ntgt_mask = nn.Transformer.generate_square_subsequent_mask(seq_len_tgt)  # 形状 (3,3)\nprint(\"解码器自注意力 mask 矩阵：\\n\", tgt_mask)\n# 矩阵内容：上三角为 -inf (禁止)，下三角为 0 (允许)\n# tensor([[0., -inf, -inf],\n#         [0.,  0., -inf],\n#         [0.,  0.,  0.]])\n\n# ---- 4. 前向传播：数据流过编码器和解码器 ----\n# 编码器输出：memory\nmemory = transformer.encoder(src_emb)  # 形状 (1, 4, 8)，对应原文每个词的深层表示\nprint(\"编码器输出形状 (batch, src_len, d_model):\", memory.shape)\n\n# 解码器输出\ndecoder_output = transformer.decoder(\n    tgt=tgt_emb,      # 目标端输入嵌入\n    memory=memory,    # 编码器输出，供交叉注意力使用\n    tgt_mask=tgt_mask # 掩码自注意力的 mask\n)\n# 形状 (1, 3, 8)\nprint(\"解码器输出形状 (batch, tgt_len, d_model):\", decoder_output.shape)\n\n# ---- 5. 最终预测 ----\nlogits = output_linear(decoder_output)  # 映射到词表大小，形状 (1, 3, 10)\nprint(\"最终输出 logits 形状 (batch, tgt_len, vocab_size):\", logits.shape)\n\n# 最后一个时刻的概率分布\nprobs = torch.softmax(logits[0, -1, :], dim=-1)  # 最后一个词的预测概率\nprint(\"最后一个位置（预测下一个词）的概率分布（前5个）:\", probs[:5])\n```\n\n**代码解释要点**：\n- `nn.Transformer` 一次性包含了编码器堆和解码器堆，内部每个层就是先前草图中“自注意力 → 前馈”的组合。\n- 我们专门生成了一个 **解码器的自注意力 mask**：`generate_square_subsequent_mask` 返回一个上三角为 `-inf` 的矩阵，这样在 Softmax 计算时，未来位置权重会变成 0，完美模拟“不能偷看未来”。\n- 数据流是：`src_emb` → `encoder` → `memory`；`tgt_emb + memory + tgt_mask` → `decoder` → `decoder_output` → 线性层 → 词概率。\n\n如果你把这段代码跑起来，会发现形状完全吻合草图描述的流程。这就是原始 Transformer 最核心的骨架，也是我们理解后续一切变体（BERT 只用编码器，GPT 只用解码器）的基石。\n\n---\n\n到这里，你应该能在白纸上画出编码器‑解码器的金字塔式草图，并说出每个方框的名字和作用。下一步，我们就会拆开“自注意力”这个黑盒子，看 Q, K, V 到底怎么算出来的。",
-      "2": "咱们开始这一步：**聚焦 GPT 只使用解码器的原因**。你已经知道 Transformer 本来有编码器和解码器两部分，也见过自注意力、前馈网络这些模块。现在我们要弄清楚，为什么后来出现的 GPT 可以把整个编码器丢掉，只留解码器，而且效果还更好。\n\n我会先用一个生活化的类比帮你建立直观感受，再一点点对接到专业术语，最后还给数字例子和可运行的代码，把整个过程跑通。\n\n---\n\n## 1. 生活化类比：续写故事 vs 翻译外文书\n\n想象两种写作任务：\n\n- **任务A：翻译外文书**  \n  你手上有一本英文小说，要把它翻译成中文。你需要先读懂英文原文（理解情节、人物），然后一边看原文，一边写出中文句子。这个过程需要两步：**阅读理解原文** → **逐词输出译文**。这就是原始 Transformer 的编码器–解码器架构：编码器负责“读懂”输入，解码器一边看编码器的理解结果，一边生成输出。\n\n- **任务B：续写自己正在写的故事**  \n  现在你不需要翻译任何东西，只是在写一个中文故事。你已经写了前三句，现在要写第四句。你只需要根据自己已经写过的东西，思考接下来最合适的内容。而且，写第四句的时候，你不能偷看还没写的第五句——你只能看过去，不能看未来。  \n  这就是 GPT 的“只用解码器”模式：**不存在另一个需要先理解的源文本，任务本身就是根据已经生成的文本，不断往后接续**。\n\nGPT 做的就是任务B，所以它不需要那个专门负责“读懂别人”的编码器。只要有一个能“读自己已经写的，并写出下一个字”的模块就够了——这个模块正是 Transformer 的解码器，只不过要加上一个限制：**不许偷看未来的字**。这个限制叫“因果掩码”，你在解码器的 masked self-attention 里其实已经接触过。\n\n---\n\n## 2. 这一步到底要做什么：用最小专业词讲清楚\n\n我们这一步的目标：**理解 GPT 为何可以、以及为何应该去掉编码器，只保留解码器**，并且明白这个选择是怎么支撑“自回归生成”的。\n\nGPT 的核心训练目标是“next-token prediction”（你已经知道），也就是给定前面所有 token，猜下一个 token。这个任务本质上只需要一种信息流：**从过去 token 流向当前位置，再预测下一个**。而 Transformer 的完整编码器–解码器架构是为“序列到序列”任务（比如翻译）设计的，它假设有两个不同的序列：一个要“理解”（编码器输入），一个要“生成”（解码器输出）。当任务变成“根据前文生成下一个字”时，**根本没有需要单独理解的源序列**——前文本身就是解码器自己的输入。所以编码器就成了多余的。\n\n而且，为了保证生成时不会看到未来信息，解码器里的自注意力必须用**因果掩码**（也叫序列掩码），把未来位置的注意力分数强行设为 0。这样，即使只有解码器自己，也能完美实现“只能看左边，不能看右边”的约束。\n\n去掉编码器至少带来两个直接好处：\n1. **架构更简单，参数更少**：没有编码器，也没有编码器–解码器之间的交叉注意力层，整个模型变的更规整，更容易扩展到千亿参数。\n2. **训练和推理更一致**：GPT 在训练时就是每次输入前缀来预测下一个 token，推理时也是同样流程，完全一致。而带编码器的模型在推理时需要把整个源序列编码一次，再逐个生成目标 token，流程更复杂。\n\n所以，GPT 只用解码器的原因，归根结底就是：**自回归语言模型的任务性质，决定了不需要单独的编码器，解码器加上因果掩码就能独立完成，且这样做更简单、更高效**。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比 | 专业术语 | 补充解释 |\n|------------|----------|----------|\n| 翻译外文书 | 序列到序列任务（如机器翻译） | 需要先把源语言编码成高维表示，再由解码器生成目标语言 |\n| 阅读理解原文的步骤 | 编码器（Encoder） | 负责把整个输入序列转化为深层特征（理解） |\n| 根据原文和已写部分写出下一个词 | 解码器（Decoder）+ 编码器–解码器注意力 | 需要同时看编码器输出和已生成的 token |\n| 续写自己正在写的故事 | 自回归生成（Autoregressive Generation） | 根据已生成序列，逐个预测后续 token |\n| 不能偷看还没写的字 | 因果掩码（Causal Mask / Masked Self-Attention） | 把当前位置之后的所有注意力权重置为负无穷，softmax 后变 0 |\n| 只靠一个人续写 | 只用解码器（Decoder-only）架构 | GPT 只堆叠多个解码器块，不使用编码器 |\n| 写得越长，下一步猜得越准 | 上下文学习（In-context Learning） | 模型窗口内的所有前文都参与计算，影响下一个 token 的概率 |\n\n---\n\n## 4. 一个很小的数字例子：模拟只有一个解码器块的 GPT\n\n假设我们有一个极小的词汇表，只有三个词：`[“我”, “爱”, “学习”]`，对应的索引分别是 0, 1, 2。  \n现在输入是 `[“我”, “爱”]`（索引 [0, 1]），我们要预测下一个词。  \n模型只有一个解码器块，包含一个 **masked 自注意力** 和一个前馈网络。\n\n我们会手工走一遍过程，看看为什么不用编码器也能预测出来，以及因果掩码如何起作用。\n\n### 4.1 嵌入和位置编码（简化为直接赋值）\n为了简单，假设每个 token 已经映射到一个 2 维向量（实际中可能是几百维）：\n- 我 → `[1.0, 0.0]`\n- 爱 → `[0.0, 1.0]`\n- 学习 → `[0.5, 0.5]`（但这个例子里我们的输入只有前两个）\n\n位置编码也简化，对于位置 0 和 1，加上一点偏移：\n- 位置0 的“我”：`[1.0, 0.0] + [0.1, 0.1] = [1.1, 0.1]`\n- 位置1 的“爱”：`[0.0, 1.0] + [0.2, -0.1] = [0.2, 0.9]`\n\n所以输入矩阵 X（2个位置 × 2维）是：\n```\n位置0: [1.1, 0.1]\n位置1: [0.2, 0.9]\n```\n\n### 4.2 计算 Q、K、V（你已经学过，这里只是应用）\n我们随便给一个小矩阵（权重）来模拟 Q、K、V 的线性变换。假设权重为：\n- WQ = [[0.5, 0.0], [0.0, 0.5]]\n- WK 和 WV 也一样（简化为单位阵变体）\n\n那么 Q = X * WQ，K = X * WK，V = X * WV 都会一样（因为权重一样）：\n```\nQ = K = V = X = [[1.1, 0.1],\n                 [0.2, 0.9]]\n```\n\n### 4.3 无掩码的注意力分数（先看一个位置怎么偷看未来）\n注意力分数 = Q @ K^T，计算出来（保留一位小数）：\n- 第一行：位置0对位置0的点积 = 1.1*1.1 + 0.1*0.1 = 1.22 ；位置0对位置1 = 1.1*0.2 + 0.1*0.9 = 0.22+0.09=0.31\n- 第二行：位置1对位置0 = 0.2*1.1 + 0.9*0.1 = 0.22+0.09=0.31 ；位置1对位置1 = 0.2*0.2 + 0.9*0.9 = 0.04+0.81=0.85\n\n分数矩阵：\n[[1.22, 0.31],\n [0.31, 0.85]]\n\n如果不用 mask，位置0 就能看到位置1（未来信息），这违反了自回归的规则——生成“爱”的时候不应该看到还没生成的词。\n\n### 4.4 因果掩码的作用\n加因果掩码：把未来位置（上三角）设为 -inf，再 softmax。\n掩码矩阵（0 表示保留，-inf 表示屏蔽）：\n```\n[[0, -inf],\n [0,   0]]\n```\n应用后分数变为：\n```\n[[1.22, -inf],\n [0.31, 0.85]]\n```\n对每一行做 softmax：\n- 位置0：只有自己，softmax([1.22, -inf]) = [1.0, 0.0]（因为 e^{-inf}=0）\n- 位置1：softmax([0.31, 0.85]) ≈ [0.369, 0.631]   （具体计算：e^0.31≈1.363, e^0.85≈2.339, 总和≈3.702；第一个 1.363/3.702≈0.368，另一个0.632）\n\n得到的注意力权重：\n```\n位置0: [1.0, 0.0]     # 只关注自己\n位置1: [0.368, 0.632] # 关注自己（0.632）和位置0（0.368）\n```\n\n用这些权重去加权 V 值（V 跟 X 一样），得到每个位置的输出：\n- 位置0输出：1.0 * [1.1, 0.1] + 0.0 * [0.2, 0.9] = [1.1, 0.1]\n- 位置1输出：0.368 * [1.1, 0.1] + 0.632 * [0.2, 0.9] = [0.4048, 0.0368] + [0.1264, 0.5688] = [0.5312, 0.6056]\n\n可以看到，位置0的输出没变，位置1的输出融合了前面的信息，但没有看到任何未来信息。\n\n### 4.5 预测下一个 token\n最终，我们只关心在位置1的基础上预测下一个词（索引位置2）。把位置1的输出向量 `[0.5312, 0.6056]` 通过一个线性层映射到词汇表大小（3），假设权重为：\n```\n输出权重 = [[0.2, 0.8],   # 对应“我”\n            [0.7, 0.3],   # 对应“爱”\n            [0.4, 0.6]]   # 对应“学习”\n```\n计算分数：\n- “我”: 0.5312*0.2 + 0.6056*0.8 = 0.10624 + 0.48448 = 0.59072\n- “爱”: 0.5312*0.7 + 0.6056*0.3 = 0.37184 + 0.18168 = 0.55352\n- “学习”: 0.5312*0.4 + 0.6056*0.6 = 0.21248 + 0.36336 = 0.57584\n\n然后 softmax 得到概率（粗略）：\n- e^0.59 ≈ 1.804, e^0.5535≈1.739, e^0.5758≈1.778, 总和≈5.321\n- 概率：我 ≈0.339, 爱 ≈0.327, 学习 ≈0.334\n\n模型觉得下一个词可能是“我”或“学习”概率差不多（实际训练好的模型会有更合理的分布）。整个过程没有用到编码器，完全由解码器独立完成，并且由于因果掩码，保证了生成顺序。\n\n---\n\n## 5. 可运行代码（极简 GPT 风格解码器块）\n\n下面用 PyTorch 写一个只有解码器块的小模型，展示它如何完成“去掉编码器”后的预测。代码可以直接运行，注释详细说明。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\n# 假设词汇表很小\nvocab_size = 3   # 0:我, 1:爱, 2:学习\nd_model = 2      # 嵌入维度，和上面例子一致\nseq_len = 2      # 输入长度\"我 爱\"\n\n# 1. 简单的词嵌入和位置嵌入\nembedding = nn.Embedding(vocab_size, d_model)\npos_embedding = nn.Embedding(seq_len, d_model)\n\n# 手动设置权重，复现上面的数字例子（所以关闭梯度）\nembedding.weight = nn.Parameter(torch.tensor([[1.0, 0.0],   # 我\n                                              [0.0, 1.0],   # 爱\n                                              [0.5, 0.5]]), # 学习\n                                requires_grad=False)\npos_embedding.weight = nn.Parameter(torch.tensor([[0.1, 0.1],\n                                                  [0.2, -0.1]]),\n                                    requires_grad=False)\n\n# 2. 输入序列\ninput_ids = torch.tensor([[0, 1]])  # 形状 [1, 2]，批量大小1，序列长度2\n\n# 获取嵌入\nx = embedding(input_ids) + pos_embedding(torch.arange(seq_len))  # [1,2,2]\n# 手动拆成 [2,2]（去掉 batch 维）\nx = x.squeeze(0)  # 形状 [2,2]\nprint(\"输入嵌入+位置编码:\\n\", x)\n# 输出: tensor([[1.1000, 0.1000],\n#               [0.2000, 0.9000]])\n\n# 3. 定义 Q、K、V 权重（跟例子一样）\nWq = torch.tensor([[0.5, 0.0], [0.0, 0.5]], requires_grad=False)\nWk = torch.tensor([[0.5, 0.0], [0.0, 0.5]], requires_grad=False)\nWv = torch.tensor([[0.5, 0.0], [0.0, 0.5]], requires_grad=False)\n\nQ = x @ Wq   # [2,2]\nK = x @ Wk\nV = x @ Wv\nprint(\"Q:\\n\", Q)\n\n# 4. 计算注意力分数\nscores = Q @ K.T   # [2,2]\nprint(\"原始分数:\\n\", scores)\n\n# 5. 构建因果掩码：上三角为 -inf，下三角和对角线为 0\nmask = torch.triu(torch.ones(seq_len, seq_len), diagonal=1).bool()\n# 将 True 的位置设为 -inf\nscores = scores.masked_fill(mask, float('-inf'))\nprint(\"掩码后分数:\\n\", scores)\n\n# 6. Softmax 得到注意力权重\nattn_weights = F.softmax(scores, dim=-1)\nprint(\"注意力权重:\\n\", attn_weights)\n# 位置0: [1.0, 0.0]，位置1: [0.368, 0.632]（近似）\n\n# 7. 加权求和得到注意力输出\nattn_output = attn_weights @ V  # [2,2]\nprint(\"注意力输出:\\n\", attn_output)\n\n# 8. 预测下一个 token：取最后一个位置的输出，通过线性层\noutput_weight = torch.tensor([[0.2, 0.8],  # 我\n                              [0.7, 0.3],  # 爱\n                              [0.4, 0.6]], # 学习\n                             requires_grad=False)\nlogits = attn_output[-1] @ output_weight.T   # 只用位置1的输出\nprint(\"Logits:\\n\", logits)\nprobs = F.softmax(logits, dim=0)\nprint(\"预测概率:\\n\", probs)\n```\n\n运行这段代码，你会看到输出与手算一致。重点观察掩码后的注意力权重：第一个位置只关注自己，第二个位置关注自己和前一个位置，但永远不关注后面。这说明**解码器自己就能完成自回归建模，完全不需要编码器帮忙**。\n\n---\n\n## 小结\n\n通过这一步，你应该能清楚地解释：  \n- GPT 把 Transformer 的解码器拿出来单独用，因为**自回归语言模型不需要对另一个序列进行编码**。  \n- 解码器内部的**因果掩码自注意力**保证了每个位置只能看到之前的 token，这恰好满足 next-token prediction 的要求。  \n- 去掉编码器使结构更简洁、参数更高效，训练和推理流程也更统一。\n\n接下来，你可以把 GPT 的架构画成一个堆叠的“解码器块”栈，每个块包含 masked 自注意力 → 前馈网络，而没有编码器分支和交叉注意力。这样，你已经抓住了 GPT 宏观架构的核心设计逻辑。",
-      "3": "我们先从生活里找个样子，然后慢慢把它“变成”GPT 的数据流图。\n\n---\n\n## 1. 生活化类比：快递分拣流水线\n\n想象一条快递分拣流水线：\n\n- **第 0 步**：你手里有一张“快递单号列表”，比如 `[A003, B102, C205, D031]`。  \n  这些单号本身只是一串数字，没有具体含义。\n\n- **第 1 步**：每个单号被送进一个大仓库（**嵌入层**），库工根据单号从货架上取下一个“包裹信息卡”，上面写着包裹的重量、体积、目的地等详细特征。  \n  原本只是一个编号，现在变成了一个多维度的描述向量（比如 8 个特征）。  \n  于是，`4` 个单号变成了 `4` 张信息卡，每张卡有 `8` 个特征。这就是 `(1, 4, 8)` 的形状，意思是“1 个批次，4 个包裹，每个包裹用 8 个特征描述”。\n\n- **第 2 步**：这些信息卡依次经过几道分拣关卡（**多层 Transformer 块**），每道关卡都会读每张卡，同时参考其他卡上的信息（比如相邻包裹是不是同城的），然后更新每张卡上的特征。  \n  更新后，卡片的形状不变，还是 `(1, 4, 8)`，但特征变得更“聪明”了——比如原来模糊的“目的地城市”现在被精细化为“北京某小区”。\n\n- **第 3 步**：最后一道关卡结束后，所有卡片来到一个“贴标签台”（**输出层，也就是一个线性变换**）。  \n  工人手里有全国所有可能目的地的标签目录（容量等于**词汇表大小**），他给每张卡算出“最可能是哪个目的地”的分数。  \n  于是 `4` 张卡片变成了 `4` 个分数表，每个分数表都有 `vocab_size` 这么多个目的地候选，例如 `10` 个城市。最终数据形状变成 `(1, 4, 10)`。\n\n这个流水线，从头到尾只朝一个方向走，不回头——这就是 GPT 的自回归生成结构。\n\n---\n\n## 2. 这一步到底要做什么（用最少专业词）\n\n你要在纸上画一幅图，把上面这条流水线画出来：\n\n- 画四个方块：**输入 token ID** → **嵌入层** → **多层 Transformer 块** → **输出 logits**。\n- 箭头方向从左到右。\n- 每个箭头上标注 **数据的形状**（维度）。\n- 这是你理解 GPT “完整一条龙”数据流的第一步，后面还会补充细节（比如 mask、残差连接等），但现在先把主骨架搭起来。\n\n**画图时的维度规则**（很重要）：\n\n- **输入 token ID**：形状 `(B, L)`，`B` 是批大小（一次处理几句话），`L` 是序列长度（这句话有几个词/token）。一般先设 `B=1` 方便理解。\n- **嵌入层输出**：形状 `(B, L, d_model)`，每个 token 被展开成一个 `d_model` 维的稠密向量。\n- **每个 Transformer 块输出**：形状同上 `(B, L, d_model)`，因为 Transformer 设计成“形状不变”的方块。\n- **输出 logits**：形状 `(B, L, vocab_size)`，即每个位置对应词汇表大小的分数。\n\n用箭头和维度标注把这些方块连起来，就是 GPT 数据流初稿。\n\n---\n\n## 3. 类比与专业术语一一对应表\n\n| 生活化概念 | 专业术语 | 解释 |\n|------------|----------|------|\n| 快递单号列表 | **输入 token ID 序列** | 把文本切分成子词后，每个子词对应词汇表中的一个整数编号，构成一串整数数组。 |\n| 大仓库 + 信息卡 | **嵌入层（Embedding）** | 一个查找表，输入整数 token ID，输出对应的高维向量（比如 768 维）。这个向量是模型学习到的 token 数值表示。 |\n| 每张卡上多个特征（如重量、体积） | **嵌入维度 `d_model`** | 向量长度，例如 768，是模型的核心宽度，贯穿整个 Transformer。 |\n| 分拣关卡，能看其他卡片 | **Transformer 块（Decoder block）** | 包含自注意力（让每个 token 看到其他 token）和前馈网络（非线性变换）。它不改变输入形状。 |\n| 关卡数量 | **层数 `N`** | 例如 GPT-2 有 12/24/36/48 层不等。 |\n| 全国所有目的地的目录 | **词汇表 `vocab_size`** | 模型能预测的所有可能 token 种类，比如 GPT-2 大约有 50257 个。 |\n| 贴标签台给出每个卡的目的地分数 | **输出投影层（通常是线性层）** | 把每个位置的 `d_model` 向量映射到 `vocab_size` 维，得到的数值称为 **logits**（未归一化的概率分数）。 |\n| 一个批次 | **批大小 `B`** | 一次处理几个样本，方便并行加速。 |\n\n---\n\n## 4. 一个小数字例子，逐步算出结果\n\n假设我们有一个极小的 GPT，参数设置如下：\n\n- 批大小 `B = 1`（一次处理一句话）\n- 序列长度 `L = 4`（这句话有 4 个 token）\n- 嵌入维度 `d_model = 8`\n- 词汇表大小 `vocab_size = 10`\n- Transformer 层数 `N = 2`\n\n**输入**：  \n一个 batch 的 token ID 序列，形状 `(1, 4)`，假设内容是 `[2, 5, 3, 8]`。\n\n**第 1 步：嵌入层**  \n把每个整数 ID 转成一个长度为 8 的向量。  \n例如 token ID `2` 变成 `[0.1, -0.2, 0.5, 0.0, ..., 0.7]`（一共 8 个小数，实际是模型学出来的）。  \n4 个 token 得到 4 个向量，堆叠成一个矩阵，形状 `(1, 4, 8)`。  \n（为方便理解，你可以想象成 `4 × 8` 的二维表格，批大小为 1 时就是一张表。）\n\n**第 2 步：通过 2 层 Transformer 块**  \n第一层 Transformer 块输入形状 `(1, 4, 8)`，输出形状依然是 `(1, 4, 8)`。  \n第二层 Transformer 块同样输入 `(1, 4, 8)`，输出 `(1, 4, 8)`。  \n这些块内部有自注意力（`Q/K/V` 你已经熟悉，就是让每个 token 关注序列内其他 token），还有前馈网络。维度始终是 8。\n\n**第 3 步：输出投影**  \n最后经过一个线性层（全连接），把 8 维向量映射到 10 维向量。  \n对于每个位置的 8 维向量，都会输出一个 10 维的分数向量，即 logits。  \n所以输出形状变成 `(1, 4, 10)`。  \n例如，第 0 个位置的 logits 可能是 `[0.1, 1.2, -0.3, ..., 2.1]`，分数越大的那个 index，模型越觉得是下一个 token。\n\n这样我们就从数字上推了一遍形状变化，和图上标注的箭头一致。\n\n---\n\n## 5. 可运行代码（PyTorch，模拟 GPT 数据流）\n\n下面代码不是真正的 GPT 实现，而是按照数据流图搭建一个最小骨架，让形状变化一目了然。  \n注释用中文解释每一行关键操作。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 0. 设置超参数（你可以修改这些数字）\nB = 1                 # 批大小\nL = 4                 # 序列长度\nd_model = 8           # 嵌入维度（Transformer 内部宽度）\nvocab_size = 10       # 词汇表大小\nN = 2                 # Transformer 块层数\n\n# 1. 生成模拟输入 token IDs（随机整数，范围 0-9）\n#    形状 (B, L) = (1, 4)\ntoken_ids = torch.randint(0, vocab_size, (B, L))\nprint(\"输入 token IDs 形状:\", token_ids.shape)   # (1, 4)\nprint(\"token IDs:\", token_ids)\n\n# 2. 嵌入层：把整数 ID 变成稠密向量\n#    nn.Embedding 相当于一个巨大的查找表\nembedding = nn.Embedding(num_embeddings=vocab_size, embedding_dim=d_model)\nx = embedding(token_ids)                       # 形状 (B, L, d_model)\nprint(\"\\n嵌入后输出形状:\", x.shape)           # (1, 4, 8)\n\n# 3. 定义 Transformer 块（解码器风格，但这里仅关注形状）\n#    使用 PyTorch 自带的 TransformerEncoderLayer 做例子，\n#    它与 GPT 的 decoder layer 共享相同的输入输出形状。\n#    实际 GPT 用的是带 masked self-attention 的 decoder layer，\n#    但维度上完全一致。\ntransformer_block = nn.TransformerEncoderLayer(\n    d_model=d_model,       # 输入输出维度\n    nhead=2,               # 多头注意力头数（d_model 必须能被 nhead 整除）\n    dim_feedforward=32,    # 前馈网络内部维度\n    batch_first=True       # 让输入形状为 (B, L, d_model)\n)\n# 用循环模拟多层，每层都是同一个形状的方块\nlayers = nn.ModuleList([transformer_block for _ in range(N)])\n\n# 4. 通过 N 层 Transformer 块\nfor idx, layer in enumerate(layers):\n    x = layer(x)   # 每层输入输出形状不变，都是 (B, L, d_model)\n    print(f\"经过第 {idx+1} 层 Transformer 块后形状: {x.shape}\")\n\n# 5. 输出投影：从 d_model 映射到 vocab_size，得到 logits\noutput_proj = nn.Linear(d_model, vocab_size)\nlogits = output_proj(x)                         # 形状 (B, L, vocab_size)\nprint(\"\\n最终 logits 形状:\", logits.shape)      # (1, 4, 10)\n\n# 6. 查看某个位置的 logits 样例\nprint(\"第 0 个 token 位置的 logits (分数):\", logits[0, 0, :])\n```\n\n**运行结果示例**（数字会不同）：\n\n```\n输入 token IDs 形状: torch.Size([1, 4])\ntoken IDs: tensor([[2, 5, 3, 8]])\n\n嵌入后输出形状: torch.Size([1, 4, 8])\n经过第 1 层 Transformer 块后形状: torch.Size([1, 4, 8])\n经过第 2 层 Transformer 块后形状: torch.Size([1, 4, 8])\n\n最终 logits 形状: torch.Size([1, 4, 10])\n第 0 个 token 位置的 logits (分数): tensor([ 0.1234, -0.5678, ...], grad_fn=...)\n```\n\n你可以修改 `B`、`L`、`d_model`、`vocab_size`、`N` 再运行，看看形状怎么变。这个流就是从 token ID 到 logits 的完整数据通路，和你在纸上画的图完全对应。\n\n---\n\n**画图小提示**：  \n- 纸的最左边写 “Token IDs (B, L)”，画一个箭头指到 “Embedding (B, L, d_model)”。  \n- 再画一个大方框，里面可以画 N 个竖着的小方块，标上 Transformer Block × N，箭头上写 `(B, L, d_model)` 进，`(B, L, d_model)` 出。  \n- 最后箭头指向 “Linear + Logits (B, L, vocab_size)”。  \n\n这样，你就有了 GPT 宏观数据流的第一版完整图示。",
-      "4": "# 第5步：理解 Tokenization 和 Embedding 的作用\n\n## 1. 生活化类比：餐厅里的点餐流程\n\n想象你走进一家外国人开的餐厅。你不会说外语，服务员也不懂中文。你们之间需要一个“翻译+转化”的桥梁。\n\n整个流程是这样的：\n\n- **第一步（Tokenization，分词）**：你翻开菜单，每道菜后面都有一个编号——比如“宫保鸡丁”是第42号，“酸辣汤”是第17号。你不需要念出菜名，只要报出数字编号，服务员就能懂。这个过程就是把一句完整的话，拆成一个一个的“菜品编号”。\n\n- **第二步（Token ID）**：你写下一串数字：`[42, 17, 8, 55]`。这就是你的点单，一串纯粹的整数。\n\n- **第三步（Embedding，嵌入）**：后厨的厨师看到编号`42`，他脑子里的不是“42”这个干巴巴的数字，而是一整套关于这道菜的信息：它是辣的、是鸡肉、需要大火爆炒、配花生米、用酱油调味……这些信息是一个多维度的“印象”。厨师会根据编号，从自己的经验库中提取出对应的“味道向量”。然后他把所有菜的“味道向量”综合起来，理解你这一桌菜的整体风格。\n\n**大语言模型做的事情完全一样**：\n1. 它不能直接“读懂”文字，必须先把文字切成小碎片（token），每个小碎片对应一个数字编号（token ID）。\n2. 但仅仅是数字编号还不够，模型需要知道每个小碎片的“含义”和“用法”。所以它用一张巨大的“含义表”（嵌入矩阵），把每个编号变成一个长长的数字向量（embedding）。\n3. 这个向量就像厨师的“味道印象”，里面包含了这个词的语义、语法角色、常见搭配等信息。\n4. 最后，这些向量被送进你已经学过的Transformer模块中去“烹饪”，生成下一个词。\n\n---\n\n## 2. 这一步到底要做什么\n\n你已经画过从“token输入”到“embedding”再到“多层transformer block”的草图了（步骤4画的）。但之前只是粗略标注“embedding”。今天我们要把 **token输入 → token ID → embedding向量** 这一段彻底拆开看清楚。\n\n具体要搞明白三件事：\n\n1. **Tokenization（分词）**是怎么回事——模型看到的不是一个个汉字，而是更小的单元，可能是整个词，也可能是半个词、甚至是一个标点符号。我们需要知道这个拆分规则。\n\n2. **Token ID**——每个token被分配一个唯一的数字编号。比如“我”可能是1532，“喜欢”可能是8917，“猫”可能是426。整句话就变成一串数字。\n\n3. **Embedding（嵌入层）**——这其实就是一个巨大的查找表。输入一个token ID，它就输出一个对应的向量（就是一串小数，比如768个小数）。这个向量是模型在训练中学出来的，语义相近的词会有相似的向量。\n\n然后，我们要在图里把这三个环节补充清楚：\n```\n原始文本 → [分词器] → token序列 → [查token字典] → token ID序列 → [嵌入层] → 嵌入向量序列 → [进入Transformer block]\n```\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活类比 | 专业术语 | 解释 |\n|---------|---------|------|\n| 把整句话拆成一个个“菜品” | **Tokenization（分词）** | 把原始文本按一定规则切成最小的处理单元 |\n| 每道菜对应的编号 | **Token ID** | 每个token在词表中唯一的整数索引 |\n| 厨师脑子里对菜的多维度印象 | **Embedding（嵌入向量）** | 一个高维的实数向量（比如768维），代表这个token的语义特征 |\n| 菜单上的编号→印象的对应关系 | **嵌入矩阵（Embedding Matrix）** | 一个巨大的表格，行数是词表大小（比如5万行），每行是一个向量。输入ID，就取出对应那一行。 |\n| 一桌菜的整体风格理解 | **整个句子的向量表示** | 把所有token的嵌入向量堆叠起来，送入后续网络处理 |\n\n**核心要点**：嵌入层本身**不包含任何复杂的计算**，它只是一次“查表”操作。真正神奇的不是查表这个动作，而是**表里的那些数字是怎么学出来的**（这会在后面的训练步骤里学到）。现在你只需要把它理解成一个智能的“含义转换器”。\n\n---\n\n## 4. 用小数字例子逐步算出结果\n\n假设我们有一个超级迷你的模型，词表只有5个词：\n```\n{ \"[PAD]\": 0, \"我\": 1, \"爱\": 2, \"吃\": 3, \"苹果\": 4 }\n```\n- `[PAD]`是填充符，用来把不同长度的句子补齐，这个你后面会学到。\n- 句子：`\"我爱吃苹果\"`\n\n### 4.1 Tokenization → Token ID序列\n\n分词器把句子拆成：`[\"我\", \"爱\", \"吃\", \"苹果\"]`，然后查词表得到token ID序列：\n```\n[1, 2, 3, 4]\n```\n\n### 4.2 嵌入层\n\n假设我们设定的嵌入维度 `d_model = 3`（真实模型一般是768或4096，这里用3只是为了能看清每个数字）。\n\n嵌入矩阵就是一个 `[5行 × 3列]` 的表格。训练好的矩阵可能是这样的（这些数字是模型学出来的，我随便写一些）：\n\n```\n词表ID | 维度1 | 维度2 | 维度3\n------------------------------\n0(PAD) |  0.0  |  0.0  |  0.0\n1(我)  |  0.2  |  0.8  | -0.1\n2(爱)  |  0.7  |  0.3  |  0.5\n3(吃)  |  0.4  |  0.1  |  0.9\n4(苹果)| -0.3  |  0.6  |  0.7\n```\n\n查询过程：\n- 输入 token ID = 1 → 取出第1行：`[0.2, 0.8, -0.1]`\n- 输入 token ID = 2 → 取出第2行：`[0.7, 0.3, 0.5]`\n- 输入 token ID = 3 → 取出第3行：`[0.4, 0.1, 0.9]`\n- 输入 token ID = 4 → 取出第4行：`[-0.3, 0.6, 0.7]`\n\n最终得到的嵌入向量序列（形状为`[4个token × 3维]`）：\n```\n我   → [ 0.2,  0.8, -0.1]\n爱   → [ 0.7,  0.3,  0.5]\n吃   → [ 0.4,  0.1,  0.9]\n苹果  → [-0.3,  0.6,  0.7]\n```\n\n这个结果会再加上位置编码（位置编码你已经在前几步接触过，就是告诉模型每个词在句子中的第几个位置），然后送入Transformer Block。\n\n### 4.3 为什么需要这么高维度？\n\n三维只是演示，实际用的是768维或更高。你可以把每个维度想象成代表一种“语义特征”：\n- 维度1可能捕捉“动作性”（吃0.4、爱0.7、苹果-0.3，动作词数值高）\n- 维度2可能捕捉“情感倾向”\n- 维度3可能捕捉“可食用性”\n\n当这么多维度合在一起，就能精细刻画每个词的各种属性。语义相近的词，这768个数字的整体模式会靠近。\n\n---\n\n## 5. 可运行的代码例子\n\n下面用Python模拟这个完整流程。你可以复制到Jupyter notebook里运行。\n\n```python\n# 第一步：模拟一个极简的 Tokenization 过程\n# 在现实中，分词器由 tiktoken、sentencepiece 等库实现，\n# 这里我们手动构造一个小词表来理解原理。\n\n# 1.1 定义词表：给每个token分配一个ID\nvocab = {\n    \"[PAD]\": 0,\n    \"[UNK]\": 1,   # 未知词\n    \"我\":   2,\n    \"爱\":   3,\n    \"吃\":   4,\n    \"苹果\": 5,\n}\n# 反向映射：ID → token\nid_to_token = {v: k for k, v in vocab.items()}\n\nprint(\"词表:\", vocab)\nprint(\"词表大小:\", len(vocab))\n\n# 1.2 手工分词（现实中用完整的分词算法，这里简单按字符切）\ntext = \"我爱吃苹果\"\n\ndef simple_tokenize(text, vocab):\n    \"\"\"一个极简分词器：按完整词匹配，匹配不到就拆成单字\"\"\"\n    tokens = []\n    i = 0\n    while i < len(text):\n        matched = False\n        # 尝试匹配最长的词（从剩余文本开头开始）\n        for length in range(len(text) - i, 0, -1):\n            candidate = text[i:i+length]\n            if candidate in vocab:\n                tokens.append(candidate)\n                i += length\n                matched = True\n                break\n        if not matched:\n            # 如果单个字也不在词表，用[UNK]代替\n            char = text[i]\n            tokens.append(char if char in vocab else \"[UNK]\")\n            i += 1\n    return tokens\n\ntokens = simple_tokenize(text, vocab)\nprint(f\"分词结果: {tokens}\")\n\n# 1.3 Token → Token ID\ntoken_ids = [vocab.get(t, vocab[\"[UNK]\"]) for t in tokens]\nprint(f\"Token ID序列: {token_ids}\")\n\n# ------------------------------------------------\n# 第二步：Embedding 嵌入层\n\nimport numpy as np\n\n# 设定参数\nvocab_size = len(vocab)   # 词表大小: 6\nd_model = 4               # 嵌入维度，设为4方便打印\n\n# 2.1 初始化嵌入矩阵（真实训练中，这些数值是学习得到的）\n# 这里用随机值模拟一张“查表用的含义表”\nnp.random.seed(42)  # 固定随机种子，保证结果可复现\nembedding_matrix = np.random.randn(vocab_size, d_model) * 0.5\n# 让PAD的全0，符合惯例\nembedding_matrix[0] = 0.0\n\nprint(\"\\n嵌入矩阵 (第0行是PAD):\")\nprint(embedding_matrix)\nprint(f\"形状: {embedding_matrix.shape}\")  # (6, 4)\n\n# 2.2 查表：根据token_id取出对应的向量\n# token_ids = [2, 3, 4, 5]  对应 \"我\",\"爱\",\"吃\",\"苹果\"\ninput_ids = np.array(token_ids)  # 转成numpy数组，形状 (4,)\nembeddings = embedding_matrix[input_ids]  # 高级索引：一次取出4行\nprint(f\"\\n输入Token IDs: {input_ids}\")\nprint(f\"对应的嵌入向量（每行是一个token的向量）:\\n{embeddings}\")\nprint(f\"输出形状: {embeddings.shape}\")  # (4, 4) → [序列长度, d_model]\n\n# 2.3 对应关系验证\nfor i, tid in enumerate(token_ids):\n    print(f\"Token '{tokens[i]}' (ID={tid}) → 向量 {embeddings[i]}\")\n\n# ------------------------------------------------\n# 第三步：（可选）用PyTorch演示真实的embedding层\n# 这是大模型框架中真正使用的实现方式，原理和上面一样，只是用GPU加速\n\nimport torch\nimport torch.nn as nn\n\ntorch.manual_seed(42)\n# 创建嵌入层\nembedding_layer = nn.Embedding(num_embeddings=vocab_size, embedding_dim=d_model)\n# 查看初始化的部分权重（训练前是随机的，和你上面手写的矩阵类似）\nprint(\"\\nPyTorch 嵌入层的权重矩阵（前3行）:\")\nprint(embedding_layer.weight.data[:3])\n\n# 输入token IDs（需要是tensor）\ninput_tensor = torch.tensor(token_ids)  # shape: [4]\n# 查表\noutput_tensor = embedding_layer(input_tensor)\nprint(f\"\\nPyTorch Embedding输出:\\n{output_tensor}\")\nprint(f\"输出形状: {output_tensor.shape}\")  # [4, 4]\n```\n\n运行这段代码，你会看到：\n- 分词器把\"我爱吃苹果\"拆成4个token\n- 每个token得到一个整数ID\n- 嵌入层通过查表，把每个整数ID扩展成了4个浮点数组成的向量\n- PyTorch的`nn.Embedding`做的就是这个查表操作\n\n---\n\n## 6. 在架构图上补充细节\n\n现在，你之前画的“token → embedding → transformer block”这个粗线框应该细化成这样：\n\n```\n   原始文本: \"我爱吃苹果\"\n        |\n        v\n  ┌──────────────┐\n  │  分词器        │  使用BPE等算法切分\n  │ Tokenizer     │\n  └──────┬───────┘\n         |  [\"我\",\"爱\",\"吃\",\"苹果\"]\n         v\n  ┌──────────────┐\n  │  词表映射      │  查字典转为整数\n  │ Token→ID     │\n  └──────┬───────┘\n         |  [2, 3, 4, 5]   形状: [seq_len=4]\n         v\n  ┌──────────────┐\n  │  嵌入层        │  查嵌入矩阵，每行d_model维\n  │ Embedding    │\n  └──────┬───────┘\n         |  [[0.2, 0.8,...], ...]  形状: [4, d_model=4]\n         v\n  ┌──────────────┐\n  │  位置编码      │  (告诉模型词序) 形状不变: [4, d_model]\n  └──────┬───────┘\n         |\n         v\n    [送入第1个Transformer Block]  →  …… →  输出logits\n```\n\n**这一步新增的关键理解**：在数据进入Transformer之前，文本经历了“文本→小碎片→整数编号→实数向量”的三级跳。嵌入向量不再是单纯的符号，而是携带了初步语义信息的数字表示，Transformer的任务就是基于这些数字，通过自注意力等机制，层层提炼出更深刻的含义，最终预测下一个token。",
-      "5": "好，我们这一步就像在拆解一个精密的小引擎。你已经知道 GPT 是由很多层“Transformer Block”堆起来的，现在我们要走进其中一个 Block，看看它里面到底长什么样，每一块零件是干什么的。\n\n---\n\n## 1. 生活化类比：流水线上的质检员与修补匠\n\n想象你在一个高级玩具工厂，一条流水线上每个工位叫做一个 **Transformer Block**。这个工位只做一件事：**把送进来的半成品玩具（代表一个词的向量）检查一遍，理解它和其他玩具的关系，再做一些修补，最后输出一个“更聪明”的玩具，但形状大小完全不变**。这样，下一个工位才能继续加工。\n\n这个工位里有两个重要的小组：\n\n- **关系分析组（多头自注意力）**：每个玩具走到这里，都要问一下流水线上所有其他玩具：“你是谁？你在这个句子里的角色是什么？我需要关注你多少？” 但因为我们在 GPT 里是自回归生成，只能看到**左边已经造好的玩具**，不能偷看右边还没出现的（因果掩码）。最后，每个玩具得到一个“关系升级版”，融合了左右邻居（实际上只有左边）的信息。\n\n- **精炼加工组（前馈网络）**：关系升级完的玩具，会被送到一个小型加工机里，进行一些内部加工（就像用几种固定的工具打磨、上色），让它本身的意思更清晰、更有层次。\n\n但工厂有个严格规定：**每一个工位都配了一个“质检员+修补匠”装置**。\n- **质检员（层归一化）**：在关系分析组和精炼加工组开始前，质检员先把送来的玩具数值标准化一下，让它们在一个稳定的范围内，避免一会儿太大一会儿太小，影响分析准确性。\n- **修补匠（残差连接）**：为了避免加工过程中丢失原来的有用信息，修补匠会把**加工前的玩具和加工后的玩具**加在一起，相当于说：“保留原样，再把新学到的变化叠加上去”。这样就防止越改越歪，而且能让深度流水线更容易训练。\n\n最终，玩具走出这个工位时，形状大小和进来时完全一样（维度不变），但变得更“聪明”，更能懂得上下文了。\n\n---\n\n## 2. 这一步到底要做什么？\n\n你已经画好了简化版 GPT 数据流：token → embedding → 多个 Transformer Block → 输出 logits。现在要把其中一个 Block 打开，变成如下嵌套子结构：\n\n```\n输入 (d_model)\n  │\n  ├─→ 层归一化 1 ─→ 多头自注意力(带因果掩码) ─→ 残差连接(+) ─┐\n  │                                                    │\n  │                                                    ↓\n  └─→ 层归一化 2 ─→ 前馈网络 ────────────────→ 残差连接(+) ─→ 输出 (d_model)\n```\n\n**关键点**：\n- 输入和输出的形状完全一样，都是 `(序列长度, d_model)`。\n- 数据先分两路：一路进**注意力子层**，加残差；另一路进**前馈子层**，加残差。\n- 每个子层之前都做一次**层归一化**（现在主流 GPT 用的是 Pre-LN，即先归一化再计算）。\n- 注意力的掩码只允许每个位置看到它自己和它左边的 token（因果掩码），这是为自回归生成服务。\n\n这一步新增了三个你之前可能不熟悉的概念：**层归一化、残差连接、因果掩码的具体作用方式**。下面一一对应。\n\n---\n\n## 3. 类比与专业术语对应表\n\n| 类比                     | 专业术语                 | 通俗解释（零基础）                                                                 |\n|--------------------------|--------------------------|------------------------------------------------------------------------------------|\n| 关系分析组               | 多头自注意力             | 让每个词向量参考其他词，算出“我应该多关注哪些词”的加权和。                             |\n| 只能看左边已造好的玩具   | 因果掩码                 | 在计算注意力分数时，把未来位置的分数压到极小（-∞），让它们经过 softmax 后权重为0。       |\n| 精炼加工组               | 前馈网络                 | 通常是一个两层全连接网络（先放大四倍再缩小），对每个位置独立做非线性变换。               |\n| 质检员                   | 层归一化                 | 把每个样本（每个 token 向量）的数值压到均值为0、方差为1，然后做可学习的缩放和平移。     |\n| 修补匠（加回原样）       | 残差连接                 | 公式就是 `output = input + sublayer(input)`，将输入直接加到子层输出上。               |\n| 玩具形状大小不变         | 维度不变性               | 每个 Block 的输入和输出都是 (seq_len, d_model)，方便堆叠。                            |\n\n---\n\n## 4. 一个小数字例子（逐步骤计算）\n\n假设我们要处理一个长度为 2 的序列，`d_model = 4`（实际可能是 768，这里为了手算）。输入矩阵 X 的形状是 `(2, 4)`：\n\n```\nX = [[0.2, 0.5, -0.1, 0.8],   # token A\n     [0.9, -0.3, 0.4, -0.5]]  # token B\n```\n\n**子层 1：多头自注意力 + 残差**\n\n1. **层归一化**（Pre-LN）：对每一行（每个 token 的向量）独立归一化。\n   - 对于 token A：均值 `(0.2+0.5-0.1+0.8)/4 = 0.35`，方差 `((0.2-0.35)^2+...)/4 ≈ 0.0875`，标准差 `sqrt(0.0875) ≈ 0.2958`。\n   - 归一化后 `(0.2-0.35)/0.2958 ≈ -0.507`，同样算其他的，得到 LN(X) = 大概 `[-0.507, 0.507, -1.521, 1.521]`（可能还有可学参数 gamma, beta，但例子忽略）。\n   - token B 同理。\n\n2. **多头自注意力（带因果掩码）**：假设单头注意力以简化。\n   - 从 LN(X) 线性投影得到 Q, K, V。假设简单令 `Q = K = V = LN(X)`。\n   - 计算注意力分数：`scores = Q @ K^T`，形状 `(2,2)`。\n     ```\n     scores = [[s11, s12],\n               [s21, s22]]\n     ```\n   - 因果掩码：未来 token B 不能看到 A？不对，自回归中 token 只能看到前面的。token A（第0步）只能看到自己；token B（第1步）能看到 A 和 B。所以我们会把 `s21`（B看A）保留，而 `s12`（A看B）要屏蔽（设为 -∞）。\n   - 具体：`mask = [[0, -∞], [0, 0]]`，`masked_scores = scores + mask`。\n   - softmax 按行归一化：对于第一行 `[s11, -∞]`，softmax 后权重为 `[1, 0]`；第二行 `[s21, s22]` 得到 `[a, b]`。\n   - 加权求和得到输出 `Attn = weights @ V`，形状 `(2,4)`。\n\n3. **第一次残差连接**：`output1 = X + Attn`。因为 X 和 Attn 形状相同，直接相加。这样网络可以学习“在原始表示上做微调”。\n\n**子层 2：前馈网络 + 残差**\n\n4. **层归一化**（Pre-LN）：对 `output1` 再次归一化，得到 `LN2`。\n\n5. **前馈网络**（FFN）：通常 `FFN(x) = ReLU(x@W1 + b1)@W2 + b2`，内部维度通常放大到 4*d_model，即 16。假设 W1 `(4,16)`, W2 `(16,4)`，计算后得到形状 `(2,4)`。\n\n6. **第二次残差连接**：`output2 = output1 + FFN(LN2)`。\n\n最终输出形状仍为 `(2,4)`，但融入了注意力和非线性加工。\n\n---\n\n## 5. 可运行代码（PyTorch）\n\n下面是一个最小化的 Transformer Block 实现，包含所有新概念，注释非常详细。我们用随机数据跑通它。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\nclass TinyTransformerBlock(nn.Module):\n    def __init__(self, d_model=4, num_heads=1, d_ffn=16, dropout=0.1):\n        super().__init__()\n        # 多头自注意力组件\n        self.attention = nn.MultiheadAttention(d_model, num_heads, dropout=dropout, batch_first=True)\n        # 前馈网络：两层全连接，内部维度 d_ffn\n        self.ffn = nn.Sequential(\n            nn.Linear(d_model, d_ffn),\n            nn.ReLU(),\n            nn.Linear(d_ffn, d_model)\n        )\n        # 两个层归一化（Pre-LN 顺序，先归一化再计算）\n        self.norm1 = nn.LayerNorm(d_model)\n        self.norm2 = nn.LayerNorm(d_model)\n        self.dropout = nn.Dropout(dropout)\n\n    def forward(self, x, causal_mask=None):\n        # x 形状: (batch, seq_len, d_model)\n        # ----- 子层1: 多头自注意力 + 残差 -----\n        residual = x                          # 保存原始输入，用于残差连接\n        x_normed = self.norm1(x)             # 层归一化（Pre-LN）\n        # 注意力计算，传入因果掩码\n        attn_out, _ = self.attention(x_normed, x_normed, x_normed, attn_mask=causal_mask)\n        x = residual + self.dropout(attn_out) # 残差连接并加上 dropout 输出\n\n        # ----- 子层2: 前馈网络 + 残差 -----\n        residual = x\n        x_normed = self.norm2(x)\n        ffn_out = self.ffn(x_normed)\n        x = residual + self.dropout(ffn_out)\n\n        return x   # 输出形状与输入相同\n\n# ---------- 简单测试 ----------\nd_model = 4\nseq_len = 3   # 三个 token\nblock = TinyTransformerBlock(d_model=d_model, num_heads=1, d_ffn=16)\n\n# 随机输入一批数据：batch=1, seq_len=3, d_model=4\nx = torch.randn(1, seq_len, d_model)\n\n# 构造因果掩码：一个下三角全0，上三角为 -inf 的方阵（seq_len x seq_len）\ncausal_mask = torch.triu(torch.ones(seq_len, seq_len) * float('-inf'), diagonal=1)\n\nprint(\"输入形状:\", x.shape)\ny = block(x, causal_mask=causal_mask)\nprint(\"输出形状:\", y.shape)  # 应该也是 (1, 3, 4)\nprint(\"输入输出是否相同形状:\", x.shape == y.shape)\n```\n\n**运行这段代码，你会看到输出形状和输入一模一样**，这就是 Block 维度不变性的体现。\n\n至此，你已经把一个 Transformer Block 拆解得明明白白，从因果掩码、残差连接到层归一化和前馈网络，全部都有清晰的位置和作用。下一步你就可以把这些 Block 像积木一样叠起来，搭出真正的 GPT 模型。",
-      "6": "我们像搭积木一样，已经搭好了 GPT 模型的主体——从文本到 token ID，再到 embedding（嵌入向量），然后经过多层 transformer block（变换模块），现在走到了最后一个环节：**把模型内部算出的向量，变回我们能读懂的文字**。这一步就把“黑箱”的最后一面墙拆掉，让你看清模型到底是如何选出下一个词的。\n\n---\n\n## 1. 生活化类比：餐厅后厨的“出菜概率表”\n\n想象你经营一家智能餐厅，后厨有一个大厨（整个 transformer 模型）。客人说了一句话（前文），大厨听完后，在脑子里把这句话加工成一种“味道特征”（最后一层 transformer 输出的向量）。但大厨不能直接把“味道特征”端给客人，他需要从菜单（词汇表）里选出一道菜（下一个 token）做出来。\n\n大厨怎么做决定？他会拿出一张巨大的“风味对照表”（**线性层**，也叫全连接层，没有激活函数），把自己脑子里的味道特征，映射到菜单上每一道菜的“契合度分数”，这个分数就叫 **logits**（原始分数）。分数越高，说明这道菜越符合当前语境。\n\n但客人不能直接看到这些分数（因为会有负数、大小乱跳），所以大厨把分数输入一台“概率制造机”（**softmax** 函数），把分数变成**概率**：每道菜被选中的可能性，所有概率加起来等于 1。\n\n- **训练时**：餐厅知道正确答案是哪道菜（目标 token）。就像师傅在旁边监督，把大厨预测的概率和正确答案比较，用一个叫**交叉熵损失**的公式算出“错误有多大”，然后反向调整大厨的脑子（模型参数），让他下次更准。\n- **推理时**：没有标准答案了，大厨只凭自己预测的概率分布来掷骰子（**采样**），概率高的菜被点中的几率大，但偶尔也会冒险选个概率低的菜，这样菜品（生成文本）才会丰富不单调。\n\n---\n\n## 2. 这一步到底要做什么\n\n在 GPT 的数据流图末尾，你需要加上以下三个操作：\n\n1. **线性映射（Linear layer，无激活函数）**\n   - 输入：最后一层 transformer block 输出的一个向量，形状是 `(batch, seq_len, d_model)`，也就是每个位置都有一个长度为 `d_model`（比如 768）的隐藏状态向量。\n   - 操作：用一个形状为 `(d_model, vocab_size)` 的权重矩阵乘上去（再加一个偏置），把每个位置的向量投影到“词汇表大小”的维度上。\n   - 输出：**logits**（原始分数），形状变成 `(batch, seq_len, vocab_size)`。例如词汇表有 50257 个词，每个位置就得到 50257 个分数，分别代表每个词是“下一个词”的原始契合度。\n\n2. **Softmax 变成概率**\n   - 对 logits 的最后一维（每个位置的 vocab_size 个分数）做 softmax 运算，让每个分数变成 0~1 之间的概率，且所有概率之和为 1。\n   - 输出：概率分布 `probs`，形状和 logits 一样。\n\n3. **根据场景不同，后续处理不同**\n   - **训练时**：我们已经知道这个位置的真实下一个 token 是哪个（比如在“我爱”之后应该是“学习”）。就拿这个真实 token 的 ID，去概率分布里找到对应的预测概率，代入交叉熵损失公式：\n     ```\n     loss = -log(模型预测“学习”的概率)\n     ```\n     如果模型预测“学习”的概率是 0.8，那么损失就是 -log(0.8) ≈ 0.223。如果概率只有 0.1，损失就是 -log(0.1) ≈ 2.3，损失大得多。把所有位置的损失平均起来，就是这轮训练的损失值，用来反向传播更新参数。\n   - **推理时（生成文本）**：我们只关心最后一个位置的预测概率分布（因为要预测下一个词），从这个分布里按概率采样一个 token ID，拼到输入序列后面，再重复整个过程，直到生成结束符。\n\n> 用一句话总结：**线性层将 transformer 输出的“语义向量”翻译成“每个词可能被选中的原始分数”，softmax 把分数变成概率，训练时用交叉熵衡量预测与真相的差距，推理时按概率掷骰子选词。**\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化概念 | 专业术语 | 在本步中的具体含义 |\n|------------|----------|-------------------|\n| 后厨大厨 | Transformer 模型主体 | 输入 token 序列，经过多层 block，输出每个位置的隐藏向量 h |\n| 菜单上所有菜 | 词汇表（vocabulary） | 所有可能被选为下一个词的 token 集合，大小 = vocab_size |\n| 风味对照表 | 线性层（nn.Linear，无激活函数） | 权重矩阵 W (d_model × vocab_size) + 偏置 b，把 h 映射为 logits |\n| 每道菜的契合度分数 | logits | 线性层输出的原始分数，未归一化，可能正可能负 |\n| 概率制造机 | softmax 函数 | 把 logits 转化为概率，所有词的概率之和为1 |\n| 师傅尝菜打分数 | 交叉熵损失 (cross-entropy loss) | 模型预测概率与真实 one-hot 分布的差异，越小越好 |\n| 掷骰子选菜 | 采样 (sampling) | 按概率分布随机挑一个 token ID，作为生成的下一个词 |\n| 客人那句话 | 输入序列 (input sequence) | 到当前位置为止的所有 token，作为模型的输入 |\n\n---\n\n## 4. 一个极小的数字例子（手工算一遍）\n\n假设我们的词汇表只有 5 个词，ID 分别是：\n```\n0: \"我\", 1: \"爱\", 2: \"学习\", 3: \"机器\", 4: \"<|endoftext|>\"\n```\n现在我们要预测句子 **“我爱”** 之后的下一个词。\n\n### 4.1 输入和最后一层输出\n\n前面的步骤已经将“我爱”处理成两个 token，经过 embedding 和多层 transformer block，得到每个位置的输出向量（这里极度简化，d_model=4，不是真实的 768）：\n\n假设最后一层输出是：\n```\n位置1 (\"我\") : h1 = [0.2, 0.5, -0.3, 0.8]\n位置2 (\"爱\") : h2 = [0.7, -0.1, 0.4, 0.2]   # 我们要用这个来预测下一个词\n```\n\n由于 GPT 是自回归，每个位置只能看到它及之前的词。预测下一个词时，我们取**最后一个位置的输出向量 h2**（因为“爱”是当前最后一个词），投影到词汇表大小。\n\n### 4.2 线性层得到 logits\n\n定义线性层的权重矩阵 W (4×5) 和偏置 b (长度5)，这里用随机数演示：\n\n```\nW = [[0.1, 0.3, -0.2, 0.5, 0.0],\n     [0.4, -0.1, 0.2, 0.3, -0.2],\n     [-0.3, 0.6, 0.1, 0.0, 0.4],\n     [0.2, 0.0, 0.5, -0.3, 0.1]]\n\nb = [0.0, 0.0, 0.0, 0.0, 0.0]   # 实际偏置非零，这里简化为0方便计算\n```\n\n计算 h2 @ W + b （矩阵乘法，4维向量点乘每列得到5个分数）：\n\n```\nlogits[0] = 0.7*0.1 + (-0.1)*0.4 + 0.4*(-0.3) + 0.2*0.2 = 0.07 -0.04 -0.12 +0.04 = -0.05\nlogits[1] = 0.7*0.3 + (-0.1)*(-0.1) + 0.4*0.6 + 0.2*0.0 = 0.21 +0.01 +0.24 +0 = 0.46\nlogits[2] = 0.7*(-0.2) + (-0.1)*0.2 + 0.4*0.1 + 0.2*0.5 = -0.14 -0.02 +0.04 +0.10 = -0.02\nlogits[3] = 0.7*0.5 + (-0.1)*0.3 + 0.4*0.0 + 0.2*(-0.3) = 0.35 -0.03 +0 -0.06 = 0.26\nlogits[4] = 0.7*0.0 + (-0.1)*(-0.2) + 0.4*0.4 + 0.2*0.1 = 0 +0.02 +0.16 +0.02 = 0.20\n```\n\n所以 logits = `[-0.05, 0.46, -0.02, 0.26, 0.20]`。可以理解成“学习”(id=2) 的分数是 -0.02，不算最高；“爱”(id=1) 的分数竟然最高 0.46，这不太合理，但只是随机权重的结果，正好暴露训练前模型很傻。\n\n### 4.3 Softmax 得概率\n\n对 logits 做 softmax（计算公式：p_i = exp(logit_i) / sum(exp(所有logit))）\n\n先算指数：\n```\nexp(-0.05) ≈ 0.951\nexp(0.46) ≈ 1.584\nexp(-0.02) ≈ 0.980\nexp(0.26) ≈ 1.297\nexp(0.20) ≈ 1.221\n总和 ≈ 0.951+1.584+0.980+1.297+1.221 = 6.033\n```\n概率：\n```\np(\"我\") = 0.951/6.033 ≈ 0.158\np(\"爱\") = 1.584/6.033 ≈ 0.263\np(\"学习\") = 0.980/6.033 ≈ 0.162\np(\"机器\") = 1.297/6.033 ≈ 0.215\np(\"<|endoftext|>\") = 1.221/6.033 ≈ 0.202\n```\n\n现在，模型认为下一个词是“爱”的概率最高(26.3%)，但正确的下一个词其实是“学习”(id=2)。训练时，就会用交叉熵惩罚它。\n\n### 4.4 训练时计算交叉熵损失\n\n真实目标是 token ID = 2 (“学习”)，它的预测概率是 0.162。交叉熵损失 = `-log(0.162) ≈ 1.82`（log 默认自然对数）。如果模型预测“学习”的概率很高（比如 0.9），损失就是 `-log(0.9) ≈ 0.105`，这就小很多。反向传播会沿着网络逐步调整权重，让下次遇到类似上下文时，“学习”对应的 logit 变高。\n\n### 4.5 推理时采样\n\n假设我们训练好了，现在推理。还是输入“我爱”，这次可能得到正确的概率分布：\n```\np(\"学习\") = 0.72, p(\"机器\") = 0.18, p(\"我\") = 0.05, p(\"爱\") = 0.03, p(\"end\") = 0.02\n```\n采样时，我们按这个概率挑一个词。有 72% 几率选“学习”，但也有小概率选别的词，这样生成就不死板。\n\n常用的采样策略还有“温度”控制（temperature）：把 logits 除以温度 T，再 softmax。T 越大，概率分布越平滑（随机性越大）；T<1 时分布更尖锐（倾向于选高分词）。还有 top-k 采样（只从概率最高的 k 个词里采样）等技巧，都基于同一个输出层结构。\n\n---\n\n## 5. 可运行的最小代码示例（PyTorch）\n\n我们模拟上面极小的例子，用代码实现整个“最后一层输出 → 线性层 → softmax → 损失/采样”流程，并解释每一步。\n\n```python\nimport torch\nimport torch.nn.functional as F\n\n# ---------- 1. 假设的设定 ----------\nd_model = 4            # 隐藏层维度（极度简化）\nvocab_size = 5         # 词汇表大小\nseq_len = 2            # 输入序列长度 \"我 爱\"\n\n# 模拟最后一层 transformer 输出，形状 (batch=1, seq_len, d_model)\nhidden_states = torch.tensor([[\n    [0.2, 0.5, -0.3, 0.8],   # 位置1 \"我\" 的输出向量\n    [0.7, -0.1, 0.4, 0.2]    # 位置2 \"爱\" 的输出向量（预测下一个词的依据）\n]], dtype=torch.float32)\n\n# 线性层权重和偏置（模拟）\nW = torch.tensor([\n    [0.1, 0.3, -0.2, 0.5, 0.0],\n    [0.4, -0.1, 0.2, 0.3, -0.2],\n    [-0.3, 0.6, 0.1, 0.0, 0.4],\n    [0.2, 0.0, 0.5, -0.3, 0.1]\n], dtype=torch.float32)  # 形状 (d_model, vocab_size)\nb = torch.zeros(vocab_size)   # 偏置全0以便手工对齐\n\n# ---------- 2. 得到 logits ----------\n# 只取最后一个位置的向量 (shape: (1, d_model))，用矩阵乘法得到 logits\nlast_hidden = hidden_states[0, -1, :]  # 形状 (4,)\nlogits = torch.matmul(last_hidden, W) + b  # 形状 (5,)\nprint(\"Logits (原始分数):\", logits)\n\n# ---------- 3. softmax 得到概率 ----------\nprobs = F.softmax(logits, dim=-1)  # 最后一维做 softmax\nprint(\"概率分布:\", probs)\nprint(\"概率之和:\", probs.sum().item())  # 应该是 1.0\n\n# ---------- 4. 训练时：计算交叉熵损失 ----------\n# 假设真实的下一个 token ID 是 2 (\"学习\")\ntarget_id = torch.tensor([2])  # 形状 (1,)，因为我们只有一个样本\n\n# 交叉熵损失公式：需要输入 logits (未归一化) 和目标标签\n# PyTorch 的 cross_entropy 自动做 softmax，所以我们直接把 logits 给它即可\nloss = F.cross_entropy(logits.unsqueeze(0), target_id)  # unsqueeze 增加 batch 维 (1,5)\nprint(f\"真实目标 id={target_id.item()} 的交叉熵损失: {loss.item():.4f}\")\n\n# 验证手动计算：-log(prob_of_target)\nprob_of_target = probs[target_id.item()]\nmanual_loss = -torch.log(prob_of_target)\nprint(f\"手动计算的损失: {manual_loss.item():.4f}\")\n\n# ---------- 5. 推理时：采样下一个 token ----------\ntemperature = 1.0  # 先保持正常温度\nscaled_logits = logits / temperature\nprobs_sampled = F.softmax(scaled_logits, dim=-1)\n\n# 按概率采样一次\nnext_token_id = torch.multinomial(probs_sampled, num_samples=1).item()\nprint(f\"采样得到的下一个 token ID: {next_token_id}\")\n# 我们可以重复采样多次，观察概率大致符合分布\n```\n\n**代码解释：**\n- 第 1 块构造了一个虚拟的 transformer 最后一层输出，形状是 (1,2,4)，表示批次=1，两个时间步，每个向量4维。\n- 第 2 块模拟线性层：取序列最后一个位置的向量 `last_hidden`（因为我们只关心“下一个词”），与权重矩阵相乘得到 logits。\n- 第 3 块用 PyTorch 的 `softmax` 将 logits 变成概率，同时验证总和为1。\n- 第 4 块展示训练损失：`F.cross_entropy` 接收的是原始 logits，它会内部做 softmax 再与真实标签比较。我们也可以手动取出目标概率然后求负对数，验证两者一致。\n- 第 5 块展示推理采样：`torch.multinomial` 根据概率分布随机抽取一个索引，这就是下一个 token。你可以试着把温度调成 0.1 或 10，观察概率分布的变化。\n\n---\n\n## 6. 在你的架构图上补充什么\n\n现在请拿出已经画好的数据流图，在最后一层 transformer block 的输出箭头上，继续画出以下流程：\n\n```\n[最后一层 Transformer Block 输出]\n   形状: (batch, seq_len, d_model)\n        |\n        | (取最后一个位置的向量，或者整个序列都过线性层，但预测时只关心最后位置)\n        |\n    [线性层 (nn.Linear, 无激活函数)]\n       输入: (batch, d_model) 或 (batch, seq_len, d_model)\n       输出: (batch, vocab_size) 或 (batch, seq_len, vocab_size)  --> 这些数值就是 logits\n        |\n        |----> [训练时] 直接计算交叉熵损失 (cross-entropy loss)\n        |            对比真实下一个 token ID，反向传播更新参数\n        |\n        |----> [推理时] softmax → 概率分布 → 采样得到下一个 token ID\n                      |\n                      V\n                拼接到输入序列后面，重复自回归生成\n```\n\n关键标注：\n- 线性层的权重矩阵维度为 `(d_model, vocab_size)`。\n- logits 的形状必须清晰，注明它是每个词对应的原始分数。\n- 区分训练和推理两条分支：训练分支有真实标签计算损失；推理分支有 softmax 和采样。\n\n这一步完成后，GPT 的完整数据流就闭环了：**文本 → token ID → embedding → 多层 masked self-attention + FFN → 线性层 → logits → softmax → 采样/损失**。你已经看清了模型从输入到输出的全貌。",
-      "7": "好，这一步我们要做的事，就像给一座你搭建好的乐高城堡模型贴上“尺寸标签”——标明用了多少块积木、每层有多宽、有多少层。你已经把 GPT 的数据流图画出来了，现在我们要在关键位置标上几个最重要的数字，这些数字决定了模型的大小和能力，我们叫它**超参数**（训练前由人设定，而不是从数据中学出的参数）。\n\n---\n\n## 1. 生活化类比：制造工厂的产线规格\n\n想象你开了一家“句子制造工厂”，产线上有一条传送带，上面摆着一排零件盒。每个零件盒里起初装的不是实物，而是一张**有 768 个格子**的配方表（用来描述某个词的多维度“味道”）。传送带上一共能摆 **1024 个盒子**（意味着一次最多处理 1024 个词）。配方表依次经过 **12 个**加工车间（transformer block），每个车间里都有 **12 个**同时工作的检验员（注意力头），他们从不同角度检查配方之间的关系。最后，所有盒子被送到一个超级分类架上，架子上有 **50257 个**标签（对应词汇表里每个可能的词），工厂根据最后一个盒子里的信息，选出一个标签作为下一个要生产的词。\n\n这些数字（1024、768、12、12、50257）就是这条产线的“规格参数”。规格不同，产线能处理的任务复杂度、消耗的原料（算力）也完全不同。我们要做的，就是把这类数字清晰标在你的架构图旁边。\n\n---\n\n## 2. 这一步到底要做什么\n\n把下面这五个关键超参数，添加到你已经画好的 GPT 架构图上对应位置：\n\n1. **序列长度 T**：一次输入多少个 token（已分词的文本单元），GPT-2 小型用 `T=1024`。\n2. **嵌入维度 d_model**：每个 token 被表示成多少维的向量，也就是“配方表的格子数”，`d_model=768`。\n3. **Transformer Block 数量 L**：模型重复堆叠了多少个解码器块，`L=12`。\n4. **注意力头数量**：每个多头自注意力模块里并行做多少次注意力计算，`heads=12`。\n5. **词汇表大小 vocab_size**：输出层需要从多少个候选词里预测下一个词，`vocab_size=50257`。\n\n标注位置建议：  \n- T 标注在输入序列上（例如 “token ID 序列” 箭头旁）。  \n- d_model 标注在 embedding 输出、每个 block 的输入输出、以及最后一层输出到线性层之前的数据流上（这些地方的向量长度都是 d_model）。  \n- L 标注在堆叠的 transformer block 图块旁，写 “×L”。  \n- heads 标注在多头自注意力子框内。  \n- vocab_size 标注在最后的线性层和 softmax 输出上。\n\n这一步不增加新概念，只是让架构图的“量级感”清晰起来，帮助你未来理解为什么同样一张图，换成 GPT-3 时数值大到惊人。\n\n---\n\n## 3. 类比与专业术语对照\n\n| 生活化概念 | 专业超参数 | 通俗解释 |\n|-----------|------------|----------|\n| 传送带一次能放多少个盒子 | 序列长度 T | 模型能“一眼看到”的上下文 token 数量上限。超过此长度的文本会被截断或无法一次处理。 |\n| 每个配方的格子数 | 嵌入维度 d_model | 向量维度。越高，模型能编码越细腻的词义、句法特征，但也更耗计算。 |\n| 加工车间的个数 | Transformer Block 数量 L | 层数。越多层，模型越深，能学习更抽象的语义关系。 |\n| 车间里同时工作的检验员人数 | 注意力头数 | 多头注意力并行“关注”不同位置关系的通道数。总维度 d_model 会被均分给这些头（例如 768÷12=64 维/头）。 |\n| 货架上的总标签数 | 词汇表大小 vocab_size | 输出层要给出一个概率分布的所有候选词数量。GPT-2 用 50257，是 BPE 分词后的词表大小。 |\n\n---\n\n## 4. 小小数字例子：走一遍数据维度的变化\n\n假设我们输入一句 “I love transformers” 给 GPT-2 小型。\n\n- **分词后**得到 token ID 序列，例如长度 `T=4`（实际不足时补到固定长度或用特殊 token，但这里方便起见用 4）。\n- **Embedding 层**把每个 ID 映射为一个 `d_model=768` 维向量。所以此刻数据形状是 `(4, 768)`，即 4 个 token，每个是 768 维的向量。\n- 这份数据依次穿过 **L=12** 个 transformer block。每进去一个 block，出来还是 `(4, 768)` 形状——因为残差连接和层归一化保持维度不变。\n- 每个 block 内部的多头注意力用了 **12 个头**，768÷12=64 维/头。自注意力算完后拼接回 768 维。\n- 最后一层 transformer 输出的形状仍是 `(4, 768)`。我们通常只取最后一个位置（对应第 4 个 token）的 768 维向量，送进**线性层**，该层的权重矩阵形状是 `(768, 50257)`，再加偏置，计算后得到一个长度为 `50257` 的向量，即 **logits**。\n- 对 logits 做 softmax，得到 `50257` 个概率值，从中按概率采样出下一个 token 的 ID。\n\n这就是一个具体的尺寸流转过程。所有蓝色数字都来自这些超参数。\n\n---\n\n## 5. 可运行最小代码例子\n\n下面的代码不实现完整 GPT，只展示如何定义这些超参数，并演示数据维度如何变化。使用 Python 和 PyTorch（张量工具，可以理解成多维数组的计算库）。你可以直接运行感受一下。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ========== 1. 定义 GPT-2 Small 的超参数 ==========\nT = 1024               # 最大序列长度\nd_model = 768          # 嵌入维度\nL = 12                 # Transformer block 数量\nheads = 12             # 注意力头数量\nvocab_size = 50257     # 词汇表大小\nhead_dim = d_model // heads  # 每个头的维度: 64\n\n# ========== 2. 模拟一次前向传播看维度变化 ==========\n# 构造一个假 batch，batch_size = 2，序列长度设为 6（小于 T）\nbatch_size = 2\nseq_len = 6            # 假设这句有 6 个 token\ninput_ids = torch.randint(0, vocab_size, (batch_size, seq_len))  # 随机 token ID\n\n# 嵌入层：Token Embedding + Position Embedding\ntoken_emb = nn.Embedding(vocab_size, d_model)\npos_emb = nn.Embedding(T, d_model)          # 位置编码最大长度T\npositions = torch.arange(seq_len).unsqueeze(0)  # shape: (1, seq_len)\nx = token_emb(input_ids) + pos_emb(positions)   # shape: (batch_size, seq_len, d_model)\nprint(f\"输入 token ID 形状: {input_ids.shape}\")        # (2, 6)\nprint(f\"经过 Embedding 后形状: {x.shape}\")             # (2, 6, 768)\n\n# 简化版的一个 Transformer Block（仅保持维度，不写完整注意力）\nclass DummyBlock(nn.Module):\n    def __init__(self, d_model):\n        super().__init__()\n        self.ln1 = nn.LayerNorm(d_model)\n        self.ln2 = nn.LayerNorm(d_model)\n        self.ffn = nn.Sequential(\n            nn.Linear(d_model, 4 * d_model),  # FFN 中间扩大4倍\n            nn.GELU(),\n            nn.Linear(4 * d_model, d_model)\n        )\n    def forward(self, x):\n        # 残差 + 层归一化（此处省略实际注意力）\n        # 仅演示维度不变\n        x = x + self.ffn(self.ln2(self.ln1(x)))  # 简化写法，非标准顺序\n        return x\n\n# 堆叠 L 个 block\nblocks = nn.ModuleList([DummyBlock(d_model) for _ in range(L)])\nfor block in blocks:\n    x = block(x)\nprint(f\"经过 {L} 个 Transformer block 后形状: {x.shape}\")  # (2, 6, 768)\n\n# 输出层：线性层映射到词汇表大小\nlm_head = nn.Linear(d_model, vocab_size, bias=False)\nlogits = lm_head(x)   # shape: (batch_size, seq_len, vocab_size)\nprint(f\"输出 logits 形状: {logits.shape}\")                # (2, 6, 50257)\n\n# 取最后一个位置（用于预测下一个 token）\nlast_logits = logits[:, -1, :]  # (batch_size, 50257)\nprobs = torch.softmax(last_logits, dim=-1)  # 概率分布\nnext_token_id = torch.multinomial(probs, num_samples=1)  # 采样\nprint(f\"从 {vocab_size} 个候选词中采样出的下一个 token ID: {next_token_id.squeeze().tolist()}\")\n```\n\n运行这段代码，你会在控制台看到每一步的形状打印。那些数字都是超参数决定的。修改代码开头的 `T, d_model, L, heads, vocab_size`，立即能看到其他规格模型的维度变化，体会到超参数就是模型的“配置单”。\n\n---\n\n这一步完成后，你的 GPT 架构图就不再是模糊的“黑盒”，而是每个位置都标注着具体尺寸的设计蓝图。下次听到“GPT-2 有 12 层，隐藏维度 768”，你能立刻在图上定位这些数字的位置和含义。",
-      "8": "让我们把这堂课想象成建造一座智能厨房。\n\n---\n\n## 1. 生活化类比：从“学做菜”到“开餐厅”\n\n你打算开一家智能餐厅，厨房里需要一个全能厨师（GPT 模型）。整个流程分三大步：\n\n- **预训练**：厨师上烹饪学校。他看了几百万本菜谱、美食杂志和烹饪视频（**海量无标签文本**），学会了一件事：*看到前面的菜式，猜测下一步最可能放什么调料、做什么动作*。毕业时，他什么菜系都略懂，但你直接让他给客人点单，他只会自顾自地往下“接着做”，不懂怎么好好回答问题。\n\n- **微调**：你把厨师招进你的特定餐厅，比如一家川菜馆。你给他看几百份“客人点单 → 厨房应答”的问答记录（**少量高质量标注数据**），教他：当客人说“我要麻婆豆腐”，你应该炒出豆腐，而不是自顾自地背菜谱。这一阶段让他从“能接话”变成“能听话、能完成任务”。\n\n- **部署**：厨师正式上岗。你架好服务系统，客人点单进来，厨师一步接一步做出菜（**逐 token 生成**），直到觉得“这道菜完成了”就停手（输出结束符）。整个过程自动运转，不需要再改动厨师的技艺。\n\n---\n\n## 2. 核心思想：这一步到底要做什么\n\n你前面已经画出了 GPT 架构的数据流图（输入 token → embedding → 多层 transformer block → 输出层 → logits → softmax）。现在我们要在这张图旁边，标注三大阶段分别用这个架构**做了什么**、**吃了什么数据**、**产出什么结果**。\n\n简而言之：**同样的模型结构，在三个不同的人生阶段被喂了不同的数据、设置了不同的训练目标，从而获得不同的能力。**\n\n- 预训练阶段：模型学习“语言的统计规律”，成为**万能接话器**。\n- 微调阶段：模型被驯化为**特定任务的专家**。\n- 部署阶段：模型冻结参数，作为**线上服务**运行，对用户输入逐个生成回复。\n\n这就是 1.3 节和 1.7 节开头的核心内容。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比 | 专业术语 / 概念 |\n|------------|-----------------|\n| 厨师上烹饪学校，看海量菜谱学做菜 | **预训练 (Pre-training)**：在海量无标注文本上，用 next-token prediction 任务训练模型。输入是原始文本序列，输出是该序列被“挪动一位”后的预测目标。 |\n| 学会“看到前面放什么，猜下一步动作” | **自监督学习 (Self-supervised)**：无需人工标注，文本本身就是输入和标签。比如输入“我 爱 吃”，标签是“爱 吃 鱼”。 |\n| 招进特定餐厅，用问答记录教他怎么应答 | **微调 (Fine-tuning)**：在较小的高质量数据集上（通常是（指令，答案）对）继续训练已预训练的模型，让模型学会跟随指令。也常用 RLHF（人类反馈强化学习）进行对齐。 |\n| 正式上岗，接单—做菜—停手 | **部署 (Deployment) / 推理 (Inference)**：加载训练好的模型权重，接收用户输入（prompt），自回归地逐个 token 生成输出，直到产生结束标记（如 `<|endoftext|>`）。 |\n| 不能随意改动厨师技艺 | **模型参数冻结**：推理时不进行反向传播，不更新参数，只进行前向计算。 |\n\n---\n\n## 4. 一个小数字例子：预训练、微调、部署的核心数据样子\n\n我们用极简数字来走一遍。\n\n### 4.1 预训练阶段\n\n**输入数据形式**：从互联网上捞来的原始文本，切分成 token ID 序列。\n比如原始文本：“The cat sat on the mat.”  \n经过分词（BPE）后得到 token ID 序列（假设词汇表很小，ID 随意）：  \n`[ 50, 32, 15, 8, 50, 62, 1 ]`   （对应 \"The\", \"cat\", \"sat\", \"on\", \"the\", \"mat\", \".\"）\n\n**训练目标**：next-token prediction。\n训练时，模型看到 `[50, 32, 15, 8, 50, 62]`，需要预测下一个 token 是 `1`（句号）。在 Transformer Block 输出端，最后一个位置的输出向量经过线性层得到词汇表大小的 logits（比如 `vocab_size=1000` 的一排分数），然后计算交叉熵损失，反向传播更新模型所有参数。\n\n**输出结果**：一个“基础模型”（base model），会续写文本，但不太会遵循人类指令。比如你给它“写一首关于夏天的诗。”，它可能继续写“写一首关于冬天的诗。春天来了...”之类的，因为它见过的数据里经常这样接话。\n\n### 4.2 微调阶段\n\n**输入数据形式**：精心整理的“指令-回答”对，同样转为 token ID。\n示例：\n- 用户指令：“Translate 'Hello' to French.”\n- 标准回答：“Bonjour.”\n微调时，通常把指令和回答拼接成一个序列，并在回答部分计算损失，指令部分往往不计算损失（或给予不同权重）：\n`[〈指令〉: \"Translate...\" 〈分隔符〉: \"Bonjour.\"]` 全部 token 化为 ID。\n\n**训练目标**：仍然是 next-token prediction，但数据分布变了，且只在回答部分更新。这样模型学会：给定这种格式的输入，我应该生成这样的输出。\n\n**输出结果**：一个“指令微调模型”（instruct model），比如 GPT-3.5-turbo 或 Llama-2-chat。它能较好地遵循用户指令。\n\n### 4.3 部署阶段\n\n**输入**：用户的一条 prompt，例如 `\"Explain gravity in simple terms.\"` 被 token 化为 ID 序列。\n\n**运行过程**：加载微调后的模型参数（冻结）。前向传播一次得到第一个预测 token 的分布，采样生成第一个 token，将其拼接到序列末尾，再前向传播一次得到下一个 token，直到生成结束符或达到最大长度。\n\n**输出结果**：一段连贯的文本，逐 token 返回给用户。\n\n**与 GPT 架构的关系**：三个阶段使用的是**完全相同的神经网络结构**（你前面画的 embedding + L个 transformer block + 输出层）。区别仅在于：\n- 预训练：从随机初始化开始，在大数据上更新所有参数。\n- 微调：从预训练权重开始，在小而精的数据上继续更新参数（有时只更新部分参数或使用更小的学习率）。\n- 部署：使用微调后的最终权重，只做前向推理，无反向传播。\n\n---\n\n## 5. 可运行代码（极简模拟）\n\n我们用 Python 写一个小脚本，模拟三个阶段的概念，但不训练真实的大模型，只用随机矩阵演示数据流和训练/推理模式的切换。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# ---------- 模拟超参数（沿用你熟悉的 GPT-2 small 典型值） ----------\nvocab_size = 50257   # 词汇表大小\nd_model = 768        # 嵌入维度\nL = 12               # Transformer block 数量\nheads = 12\nseq_len = 10         # 这条示例的 token 序列长度\n\n# ---------- 定义一个极简“ GPT 架构”类（仅结构，参数随机） ----------\nclass MiniGPT(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.token_embed = nn.Embedding(vocab_size, d_model)   # token ID -> 向量\n        self.pos_embed = nn.Embedding(seq_len, d_model)        # 位置编码\n        # 这里用 TransformerEncoder 层模拟解码器（实际 GPT 用带因果掩码的 decoder）\n        decoder_layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=heads, batch_first=True)\n        self.transformer = nn.TransformerEncoder(decoder_layer, num_layers=L)\n        self.lm_head = nn.Linear(d_model, vocab_size)          # 输出层：映射回词汇表大小\n\n    def forward(self, input_ids):\n        # input_ids: (batch, seq_len)\n        B, T = input_ids.shape\n        token_emb = self.token_embed(input_ids)                # (B, T, d_model)\n        positions = torch.arange(0, T, device=input_ids.device).unsqueeze(0).expand(B, T)\n        pos_emb = self.pos_embed(positions)                    # (B, T, d_model)\n        x = token_emb + pos_emb\n        # 注意：真实 GPT 需要因果掩码（只允许看到前面的 token），这里用 TransformerEncoder 需要手动传入掩码\n        causal_mask = nn.Transformer.generate_square_subsequent_mask(T).to(input_ids.device)\n        x = self.transformer(x, mask=causal_mask)              # 经过 L 层 block，维度不变 (B, T, d_model)\n        logits = self.lm_head(x)                               # (B, T, vocab_size)\n        return logits\n\n# ---------- 实例化模型 ----------\nmodel = MiniGPT()\n\n# ========== 阶段 1：预训练（模拟一步） ==========\nprint(\"=== 预训练阶段 ===\")\nmodel.train()  # 训练模式\n# 模拟一批无标注文本 token ID，形状 (batch=1, seq_len=10)，随机生成\npretrain_input_ids = torch.randint(0, vocab_size, (1, seq_len))\n# 前向传播得到 logits\nlogits = model(pretrain_input_ids)                   # shape: (1, 10, 50257)\n# 目标：把输入序列向右移动一位作为 label\nlabels = pretrain_input_ids[:, 1:]                   # 前9个 token 的目标是后9个 token\nshifted_logits = logits[:, :-1, :].contiguous()      # 对齐：去掉最后一个位置的预测\n# 计算交叉熵损失\nloss_fn = nn.CrossEntropyLoss()\nloss = loss_fn(shifted_logits.view(-1, vocab_size), labels.view(-1))\nprint(f\"预训练损失 (随机初始化, 预期很高): {loss.item():.2f}\")\n# 实际训练中此时会 backward()，更新参数。这里省略。\n\n# ========== 阶段 2：微调（模拟一步） ==========\nprint(\"\\n=== 微调阶段 ===\")\n# 假设我们加载了预训练权重（这里省略，直接用上面的随机模型示例）\nmodel.train()  # 仍处于训练模式，但学习率会降低\n# 模拟一个“指令-回答”对：前5个 token 是指令，后5个是回答\ninstruct_ids = torch.randint(0, vocab_size, (1, 5))   # 指令部分\nanswer_ids = torch.randint(0, vocab_size, (1, 5))     # 标准回答部分\nfull_ids = torch.cat([instruct_ids, answer_ids], dim=1) # (1, 10)\nlogits = model(full_ids)\n# 微调时通常在回答部分计算损失，这里简单起见对全序列求损失（实践中会忽略指令部分）\nlabels_finetune = full_ids[:, 1:]  # 和预训练一样右移\nshifted_logits = logits[:, :-1, :]\nloss_finetune = loss_fn(shifted_logits.reshape(-1, vocab_size), labels_finetune.reshape(-1))\nprint(f\"微调损失 (基于当前参数): {loss_finetune.item():.2f}\")\n# 同样，实际会 backward 更新参数，这里省略。\n\n# ========== 阶段 3：部署/推理 ==========\nprint(\"\\n=== 部署阶段（推理） ===\")\nmodel.eval()  # 切换到评估模式，关闭 dropout 等\n# 假设用户输入了一个 prompt，token ID 化后为序列长度为4\nprompt_ids = torch.randint(0, vocab_size, (1, 4))  # 随机模拟 prompt\ngenerated_ids = prompt_ids.clone()\nmax_new_tokens = 5  # 最多生成5个新 token\nfor _ in range(max_new_tokens):\n    # 注意：真实推理时，因果掩码需要用当前序列长度动态构建\n    with torch.no_grad():  # 不计算梯度\n        logits = model(generated_ids)          # (1, current_len, vocab_size)\n        next_logits = logits[0, -1, :]         # 取最后一个位置的 logits\n        probs = torch.softmax(next_logits, dim=-1)  # softmax 得到概率分布\n        next_token = torch.multinomial(probs, num_samples=1)  # 按概率采样\n        generated_ids = torch.cat([generated_ids, next_token.unsqueeze(0)], dim=1)\n    if next_token.item() == 0:  # 假设 ID 0 是结束符 (<|endoftext|>)\n        break\nprint(f\"生成的 token ID 序列: {generated_ids[0].tolist()}\")\n```\n\n**代码解释**：\n- 同一个 `MiniGPT` 模型实例，在预训练和微调时调用 `model.train()` 并计算 loss 进行反向传播（代码中省略了 `loss.backward()` 以保持简洁）；部署时调用 `model.eval()` 并用 `torch.no_grad()` 包裹，不更新参数。\n- 预训练的数据是随机原始文本（无特殊格式）；微调我们模拟了指令-回答拼接的格式；推理时我们从一段 prompt 开始，自回归地逐 token 生成，直到达到指定长度或遇到结束符。\n- 真实的 GPT-2/3 使用专门的 `GPT2LMHeadModel` 和更复杂的生成 pipeline（束搜索、温度采样等），但核心逻辑与这个极简示例一致。\n\n---\n\n## 总结：在你的数据流图上标注三大阶段\n\n你可以用下面三句话标注在架构图旁边：\n\n- **预训练**：输入海量无标注文本，前向传播计算 next-token prediction 损失，反向传播更新全部参数 → 得到基础模型。\n- **微调**：输入（指令，回答）对，在基础模型权重上继续小幅度训练（低学习率） → 得到指令遵循模型。\n- **部署**：加载微调权重，冻结参数，接收用户输入（prompt），自回归生成每个 token 直到结束 → 输出给用户。\n\n三个阶段共享同一张你画好的 GPT 架构图（嵌入 → N×Transformer Block → 输出层），但数据的“格式”和“目标”不同，训练/推理的状态也不同。这就是构建 LLM 的三大阶段。",
-      "9": "好，现在你已经把 GPT 架构的每个零件都拆开、看懂、画在了纸上。这一步要做的事，就是把它们拼成一张完整的地图，并用你自己的话写出“从一句人话到模型说出下一个字”的完整故事。\n\n我会先陪你理清最终概念图里有哪些东西，然后给你一个可运行的小代码，让你亲眼看到数据如何从 token 变成概率。\n\n---\n\n## 1. 生活化类比：组装一辆自动驾驶玩具车\n\n假设你买了一盒高级积木，它是一辆能“猜下一个路点”的自动驾驶小车。你之前已经分别做好了这些模块：\n\n- **车轮与底盘**：把道路标线变成数字信号（Tokenization + Embedding）\n- **核心推理引擎**：多层传感器 + 路线规划器，只能看到已经走过的路（Transformer Blocks + 因果掩码）\n- **方向盘控制器**：根据当前所有信息，给出下一步最可能的转向角度（输出层 logits → 概率）\n\n你之前是单独测试每个模块的，现在你要把它们全部拼在一起，让车真正跑起来：**输入一张路线图，输出下一步转向的概率分布**。\n\n同时你还要在图纸上标注三个阶段：\n- **造车**（预训练）：用几百万条路线反复练习，让它猜的下一步和真实路线一致。\n- **改装**（微调）：针对特定任务，比如只在小巷子里送货，用少量新路线继续训练。\n- **上路**（部署）：只给前面的路，让它自己一步步往下开。\n\n最终概念图就是要画出这整条流水线，并用文字讲清楚：数据怎么走、阶段怎么对应。\n\n---\n\n## 2. 这一步到底要做什么\n\n你需要画一张**完整的 GPT 数据流与阶段标注图**，并配上一段自己的文字说明。\n\n图上必须包含：\n\n1. **完整数据流**（从左到右或从上到下）\n   - 原始文本 → Token ID 序列 → Embedding 向量 → L 层 Transformer Block（每层内有：多头自注意力+因果掩码、残差连接+层归一化、前馈网络）→ 最后一层输出向量 → 线性层映射到词汇表大小 → logits（未归一化的分数）→ softmax 得到概率分布。\n2. **因果掩码提示**：在注意力处标注“只看左边的 token”。\n3. **next-token prediction 提示**：在最后概率输出处标注“用当前所有 token 预测下一个 token”。\n4. **三大阶段标注**：在数据流图旁边添加说明。\n   - **预训练**：输入海量文本，输出训练好的模型参数。\n   - **微调**：输入任务相关的数据，输出微调后的模型。\n   - **部署（推理）**：输入一个开头，自回归地生成后续文本。\n5. **关键维度标注**：如 T（序列长度）、d_model（嵌入维度）、L（层数）、heads（注意力头数）、vocab_size。\n\n文字说明需要用自己的话讲清楚：GPT 为什么能从一段开头生成连贯文本，整个工作流是怎样的，三大阶段分别做了什么。\n\n这一步新增的核心是 **“整合”** 和 **“完整叙述”**，而不是学习新概念。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 类比（自动驾驶小车）         | GPT 架构                                  |\n|------------------------------|-------------------------------------------|\n| 道路标线转为数字信号         | 文本 → Tokenization → Token ID            |\n| 车身主控接收数字信号         | Embedding 层把 Token ID 变成向量          |\n| 多层传感器 + 路线规划器       | L 层 Transformer Block（自注意力+前馈）   |\n| 只能看到车子走过的路         | 因果掩码（mask），确保只看过去            |\n| 方向盘给出每个可能角度的分数 | 线性层输出 logits                         |\n| 把分数变成概率               | softmax 函数                              |\n| 根据概率采样得到下一个转向   | 推理时从概率分布中采样下一个 token        |\n| 数百万条路线大量练习         | 预训练（next-token prediction + 交叉熵损失）|\n| 在特定路况下改装训练         | 微调（监督学习或 RLHF）                   |\n| 真正上路自动开               | 部署推理（自回归生成）                    |\n\n---\n\n## 4. 一个极小的数字例子：走一遍完整流程\n\n假设我们有一个微型 GPT，参数极小，方便手算理解。\n\n**设定：**\n- 词汇表大小 `vocab_size = 5`，词汇：[\"我\", \"爱\", \"学习\", \"机器\", \"编程\"]，分别对应 ID 0~4。\n- 输入文本：\"我 爱\" → Token IDs: `[0, 2]`（假设“爱” ID 为 2）。\n- 序列长度 T = 2。\n- 嵌入维度 d_model = 3（极小）。\n- 层数 L = 1（只有一层 Transformer Block）。\n- 注意力头数 heads = 1（单头）。\n- 忽略 batch 维度（batch=1）。\n\n**Step 1: Embedding**\n假设 Embedding 矩阵是 5×3 的矩阵 E（随机值）：\n- E[0] = [0.1, 0.2, 0.3]  （“我”的向量）\n- E[2] = [0.5, 0.6, 0.7]  （“爱”的向量）\n\n输入经过嵌入层，得到 (T=2, d_model=3) 的矩阵：\nX = [[0.1, 0.2, 0.3],\n     [0.5, 0.6, 0.7]]\n\n**Step 2: 进入单层 Transformer Block**\n（你已熟悉，这里只简短走一遍，重点是流程整合）\n\n- 多头自注意力（带因果掩码）：\n  因为只有单头，Q/K/V 形状均为 (2, 3)。计算注意力分数，因果掩码确保第2个token不能看到第3个之后的（这里只有2个token，掩码只允许“爱”看到“我”和自己）。假设输出和输入形状一样 (2, 3)，记作 AttnOut。\n- 残差连接 + 层归一化：把 X + AttnOut 做归一化，形状不变 (2, 3)。\n- 前馈网络：通常是一个小 NN（例如线性层扩大再缩小），假设输出形状仍为 (2, 3)，然后再加一次残差连接和层归一化。\n最终这个 Block 输出 H，形状依旧是 (2, 3)。\n\n**Step 3: 输出层**\n取最后一个 token 的向量（因为 next-token prediction 只关心最后一个位置），H_last = H[1]，形状 (3,)。通过线性层（无激活函数）映射到词汇表大小 (5,)。这需要权重 W 形状 (5, 3) 和偏置 b (5,)。\n\n假设：\nW = [[0.1, 0.2, 0.3],\n     [0.3, 0.2, 0.1],\n     [0.5, 0.5, 0.5],\n     [0.0, 0.0, 0.1],\n     [0.1, 0.0, 0.0]]\nb = [0, 0, 0, 0, 0]\n\n计算 logits = W @ H_last + b。\n假设 H_last = [0.5, 0.6, 0.7]（仅示意）。\nlogits = [0.1*0.5+0.2*0.6+0.3*0.7, ...] 得到 5 个分数。\n\n**Step 4: Softmax → 概率**\nsoftmax(logits) 得到 5 个和为 1 的概率。\n\n**训练时：** 用真实下一个 token（假设是“编程”，ID=4）计算交叉熵损失，然后反向传播更新所有参数。\n\n**推理时：** 根据概率采样下一个 token，比如采样到 ID=4（“编程”），把它拼到序列后面，变成“我 爱 编程”，再输入模型生成再下一个 token，直到生成结束符。\n\n这就是完整的流程。\n\n---\n\n## 5. 可运行代码示例（迷你 GPT 前向传播）\n\n下面的代码定义了一个极小的 GPT 模型，并模拟了一次前向传播，展示 logits 和概率输出。你可以直接复制运行，修改里面的数字玩一玩。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\n# ------------------------------\n# 迷你 GPT 模型定义（为了展示完整数据流）\n# ------------------------------\nclass MiniGPT(nn.Module):\n    def __init__(self, vocab_size, d_model, max_seq_len, num_heads, num_layers):\n        super().__init__()\n        self.token_embedding = nn.Embedding(vocab_size, d_model)   # Token ID -> 向量\n        self.position_embedding = nn.Embedding(max_seq_len, d_model) # 位置信息\n        # 这里用一个完整的 Transformer 编码器层来当作解码器层，但需要因果掩码\n        encoder_layer = nn.TransformerEncoderLayer(\n            d_model=d_model,\n            nhead=num_heads,\n            dim_feedforward=d_model*4,\n            activation='gelu',\n            batch_first=True,\n            norm_first=True  # 先层归一化再加残差（Pre-LN 风格）\n        )\n        self.transformer_blocks = nn.TransformerEncoder(\n            encoder_layer, num_layers=num_layers\n        )\n        self.lm_head = nn.Linear(d_model, vocab_size)  # 线性层输出 logits\n\n    def forward(self, input_ids):\n        \"\"\"\n        input_ids: (batch, seq_len) 整数张量\n        返回 logits: (batch, seq_len, vocab_size) 每个位置预测下一个 token 的分数\n        \"\"\"\n        batch, seq_len = input_ids.shape\n        device = input_ids.device\n\n        # 1. 嵌入：Token Embedding + Position Embedding\n        token_emb = self.token_embedding(input_ids)  # (batch, seq_len, d_model)\n        pos_ids = torch.arange(seq_len, device=device).unsqueeze(0)  # (1, seq_len)\n        pos_emb = self.position_embedding(pos_ids)   # (1, seq_len, d_model)\n        x = token_emb + pos_emb                      # (batch, seq_len, d_model)\n\n        # 2. 构建因果掩码（下三角为 0，表示可见，上三角为 -inf 遮住）\n        causal_mask = torch.triu(\n            torch.ones(seq_len, seq_len, device=device) * float('-inf'), diagonal=1\n        )\n        # TransformerEncoder 期望 mask 是 (seq_len, seq_len)，batch 广播\n        # 由于 batch_first=True，src_key_padding_mask 是填充掩码，这里不用\n        # 我们使用 src_mask 参数传入因果掩码\n        # 3. 经过 L 层 Transformer Blocks\n        x = self.transformer_blocks(\n            x, mask=causal_mask\n        )  # (batch, seq_len, d_model)\n\n        # 4. 输出层：线性映射到词汇表大小\n        logits = self.lm_head(x)  # (batch, seq_len, vocab_size)\n        return logits\n\n# ------------------------------\n# 参数设置（极小值，仅为演示）\n# ------------------------------\nvocab_size = 5      # 词汇表大小\nd_model = 3         # 嵌入维度\nmax_seq_len = 10    # 最大序列长度\nnum_heads = 1       # 注意力头数（d_model 必须被头数整除）\nnum_layers = 1      # Transformer 层数\n\n# 实例化模型\nmodel = MiniGPT(vocab_size, d_model, max_seq_len, num_heads, num_layers)\n\n# 构造输入：\"我 爱\" (ID: 0, 2)\ninput_ids = torch.tensor([[0, 2]])  # (batch=1, seq_len=2)\n\n# 前向传播，得到 logits\nlogits = model(input_ids)  # (1, 2, 5)\nprint(\"logits 形状:\", logits.shape)\nprint(\"logits（第一个 token 位置预测下一个 token）:\\n\", logits[0, 0, :])\nprint(\"logits（第二个 token 位置预测下一个 token）:\\n\", logits[0, 1, :])\n\n# 对最后一个位置（第二个 token）的 logits 做 softmax，得到概率分布\nprobs = F.softmax(logits[0, -1, :], dim=-1)  # 最后一个位置\nprint(\"\\n下一个 token 的概率分布:\\n\", probs)\n\n# 采样下一个 token（例如取概率最大的，或按多项式采样）\nnext_token_id = torch.argmax(probs, dim=-1).item()\nprint(\"采样得到的下一个 token ID:\", next_token_id)\n\n# ------------------------------\n# 输出说明：\n# - logits: 每个位置输出 vocab_size 个分数，表示“如果以该位置为上下文，下一个 token 可能有多高分数”。\n# - 训练时我们会用所有位置的 logits 与目标序列（右移一位的真实下一个 token）计算交叉熵损失。\n# - 推理时我们只取最后一个位置的 logits 并采样，然后拼接到输入末尾，循环生成。\n# ------------------------------\n```\n\n**代码关键点注释：**\n- `token_embedding` + `position_embedding` 对应图上“Embedding”步骤。\n- `causal_mask` 是一个上三角为 `-inf` 的矩阵，加到注意力分数上，强制每个 token 只能看到它自己及左边的 token，这就是**因果掩码**的实现。\n- `transformer_blocks` 就是重复 L 层的 Transformer 模块，内部已包含多头自注意力、层归一化、前馈网络和残差连接。\n- `lm_head` 是最后的线性层，把 d_model 向量映射到 vocab_size，输出 logits。\n- softmax 得到**概率分布**，这正是图中从 logits 到 probabilities 的步骤。\n\n你可以改变 `num_layers`、`d_model`、`num_heads` 等参数，观察模型结构变化。但无论参数怎么变，数据流动的骨架是一样的：**Token IDs → Embedding → Transformer Blocks（因果掩码）→ Linear → Logits → Softmax → 概率**。\n\n---\n\n## 6. 最终概念图与文字说明（模板参考）\n\n你可以按下面结构整理自己的手绘图或电子版图：\n\n### 概念图布局建议\n\n```\n[原始文本] \n   ↓ (Tokenization)\n[Token ID 序列]  (长度 T, 例如 1024)\n   ↓ (Embedding)       ← 位置嵌入相加\n[向量序列] (T × d_model)   d_model=768\n   ↓\n┌─────────────────────────────────────┐\n│  Transformer Block × L  (L=12)     │\n│  ┌───────────────────────────────┐  │\n│  │ 多头自注意力（因果掩码）      │  │  ← 标注：只看左侧 token\n│  │   + 残差连接 + 层归一化       │  │\n│  ├───────────────────────────────┤  │\n│  │ 前馈网络                     │  │\n│  │   + 残差连接 + 层归一化       │  │\n│  └───────────────────────────────┘  │\n│  输出形状不变 (T × d_model)         │\n└─────────────────────────────────────┘\n   ↓ (取最后一个 token 或全部位置？)\n[最后一层输出] (T × d_model)\n   ↓ (线性层，无激活)\n[logits] (T × vocab_size)    vocab_size=50257\n   ↓ (softmax)\n[概率分布] (每个位置对应下一个词的概率)\n   ↓ (训练时与真实 token 计算交叉熵损失)\n   ↓ (推理时采样生成下一个 token，并拼回输入)\n[生成的下一个 token] → 循环自回归生成\n\n三个阶段标注在旁边：\n- 预训练：用海量文本训练所有参数（输入文本→预测下一个token→反向传播）\n- 微调：用任务数据继续训练（如对话数据）\n- 部署：给定开头，模型自回归生成后续\n```\n\n### 文字说明（用自己的话写，这里给一个范例）\n\n> GPT 的工作流程可以概括为“根据已经说过的所有话，猜测下一个字最可能是什么”。  \n> 首先，输入的文本会被切成一个个 token（词或子词），并转成数字 ID。这些 ID 经过嵌入层变成了带有语义和位置信息的向量。向量序列依次通过多层 Transformer 模块，每一层都用“带因果掩码的自注意力”机制，让每个词只能看到它前面的词，从而提取出适合预测下文的表示。所有层处理后，最后一步是用一个线性层把向量映射到整个词汇表的大小，得到每个词的分数（logits），再通过 softmax 变成概率。  \n> 训练的时候，我们知道真正的下一个词是什么，所以可以计算模型预测的概率和真实结果的交叉熵损失，然后梯度反向传播，逐渐让模型猜得更准。这个过程在几千亿 token 的文本上反复进行，就是预训练。预训练后，模型已经学会了语言的普遍规律。为了让它在特定任务上表现更好，我们会用针对性的数据继续训练一下，这叫微调。最后，当模型部署使用时，我们给它一个开头，它每生成一个 token，就把这个 token 拼到输入后面，再预测下一个 token，如此循环，就能产生一段连贯的文本。  \n> 整个架构的核心在于：**只看过去的自注意力** 和 **每一步都预测下一个词**。这种简单而统一的设计，使得 GPT 能够凭借巨大的参数量和海量数据，学会复杂的语言模式，实现流畅的文本生成。\n\n这样，你就完成了最终概念图和文字说明的整合。\n\n---\n\n这就是整合步骤的全部内容：把零散的模块拼成完整故事，并用代码验证你的理解。现在你不仅能画出 GPT 的全貌，还能自己动手跑一遍数据流。试试运行上面的代码，调整词汇表或输入，看看 logits 和概率如何变化吧。",
-      "10": "我们将这一步看作“最终检查站”：你不是学习新知识点，而是像飞机起飞前的绕机检查——逐项核对关键部件是否正常、管路连接是否到位。如果发现模糊或遗漏，就回到之前的图或笔记里修补，直到你能流畅地讲出整个故事。\n\n---\n\n### 1. 类比：为什么需要“验收清单”？\n\n想象你组装了一台咖啡机。你看了说明书，也一步步装好了，但头一次开机前，一定会对照一张小清单问自己：水箱装水了吗？咖啡粉放了吗？电源插好了吗？——哪怕少一步，出来的就是白开水或一滩水。 \n你现在脑中的“GPT 工作流程”就是这台咖啡机。清单上的每一项都对应一个必须打通的环节，只有全部打通，你才能自信地说：“我懂了，不是死记硬背。”\n\n### 2. 这一步到底做什么？\n\n你要拿出一张纸（或打开概念图），对着下面四个问题如实回答，用最简单的白话，就像给一个没学过 AI 的朋友解释：\n\n1. **三大阶段**：预训练、微调、部署，每个阶段给模型喂什么？训练完得到什么？  \n2. **Encoder-Decoder 与 GPT 只用 Decoder**：原始 Transformer 像翻译官，一边读整句话（Encoder），一边生成译文（Decoder）。为什么 GPT 可以不要“读整句”的那一半？至少说出两个原因，要结合“自回归生成”的特点。  \n3. **数据流**：从你敲下“今天天气”这四个字，到模型输出下一个字，数据在模型内部长什么样？形状怎么变？你能不看书，在白板上画出方框和箭头，并标出关键维度的数字吗？  \n4. **Next-token prediction 训练目标**：训练时，模型是在“猜谜语”吗？具体猜什么？算错怎么惩罚？推理时怎么把“猜的概率”变成实际输出的字？\n\n如果有任何一项不能用大白话说清楚，立刻回头看步骤1～9的笔记，修正你的概念图，直到能脱口而出。\n\n### 3. 类比与专业术语的对应\n\n| 验收清单问题 | 咖啡机类比 | 对应的核心概念 |\n|------------|------------|----------------|\n| 三大阶段 | 准备咖啡豆（预训练）、调整研磨度适应不同口味（微调）、按下按钮出品（部署） | 预训练在大规模语料上学习语言规律，微调在特定任务数据上适应，部署用模型实时生成结果 |\n| Encoder-Decoder / GPT 只用 Decoder | 翻译官需要先听懂整句再翻译；闲聊不需要“听懂未来”，一句接一句就行 | Encoder 读取双向上下文，Decoder 自回归只能看到前面的 token；GPT 做文本续写，未来信息会“泄露答案”，所以用因果掩码挡住未来 |\n| 数据流 | 水 → 加热管 → 喷淋头 → 咖啡粉 → 滤网 → 杯中；每一步温度、水量都有定数 | token ID → embedding 向量 → 多层 transformer block（每层保持 d_model 维度）→ 线性映射到 vocab_size → softmax 概率 |\n| Next-token prediction 训练目标 | 每次只让你猜下一个咖啡豆的颜色，猜错了就调整配方 | 给定前 t 个 token，预测第 t+1 个 token，计算预测概率与真实 token 的交叉熵损失；推理时从概率分布里采样得到下一个 token |\n\n### 4. 一个小数字例子，逐步验证\n\n假设我们有一个超微型 GPT，用来验证你的理解。参数小到可以心算：\n- 词汇表大小：vocab_size = 5 （词：a, b, c, d, e，对应 ID 0~4）\n- 序列长度 T = 3\n- 嵌入维度 d_model = 2\n- 层数 L = 1（只有一个 transformer block）\n- 注意力头数 heads = 1（简化）\n\n**验证数据流：**  \n输入一句话，比如 \"a b c\"，已经转成 token ID：[0, 1, 2]，形状 (1, 3) （1 个句子，长度 3）。\n\n1. **Embedding**：查表把三个 ID 变成三个 2 维向量，形状变成 (1, 3, 2)。  \n2. **进入 Transformer Block**：带因果掩码的多头自注意力输出形状仍是 (1, 3, 2)；加残差、层归一化；前馈网络输出也是 (1, 3, 2)。整个 block 输入输出形状不变。  \n3. **输出映射**：取最后一个位置的向量（对应 token \"c\" 之后要预测的下一个），形状 (1, 2)，过一个线性层映射到 5 维，得到 logits：（比如 [0.2, -0.1, 0.8, 0.3, -0.5]）。  \n4. **Softmax → 概率**：exp 计算后归一化，得到例如 [0.10, 0.08, 0.45, 0.27, 0.10] （简化数值）。  \n5. **训练时**：假设真实下一个 token 是 \"c\"（ID=2），交叉熵损失 -log(0.45) ≈ 0.8。反向传播更新参数。  \n6. **推理时**：根据概率采样，可能抽到 ID=2，输出 \"c\"。\n\n你可以在纸上画出这组数据流动，每一步标出形状，检查是否真的理解。\n\n### 5. 可运行的最小代码，用中文注释解释\n\n下面用 PyTorch 搭一个“骨架校验器”，模拟微型 GPT 的数据流。不加载预训练权重，只演示形状变化和 next-token 预测的计算。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.nn.functional as F\n\n# -------------------- 超参数 --------------------\nvocab_size = 5        # 词汇表只有 a,b,c,d,e\nd_model = 2           # 嵌入维度\nnum_heads = 1         # 注意力头数\nnum_layers = 1        # transformer block 层数\nT = 3                 # 输入序列长度\n\n# -------------------- 模型部件 --------------------\nembedding = nn.Embedding(vocab_size, d_model)   # 把 token ID 变成向量\n# 一个简化版 transformer 解码器层（自带因果掩码）\ndecoder_layer = nn.TransformerDecoderLayer(d_model=d_model, nhead=num_heads,\n                                           batch_first=True)\n# 输出映射：d_model -> vocab_size\nlm_head = nn.Linear(d_model, vocab_size)\n\n# -------------------- 模拟输入 --------------------\ninput_ids = torch.tensor([[0, 1, 2]])  # 一句话：\"a b c\"，batch=1，长度3\nprint(f\"输入 token ID 形状: {input_ids.shape}\")   # (1, 3)\n\n# -------------------- 前向传播 --------------------\n# 1. 嵌入层：每个 ID 变成一个 d_model 维向量\nx = embedding(input_ids)                # (1, 3, 2)\nprint(f\"嵌入后形状: {x.shape}\")\n\n# 2. 准备因果掩码（不让当前位置看到未来 token）\n#    TransformerDecoderLayer 需要传入 tgt_mask，形状 (T, T)\nmask = torch.triu(torch.ones(T, T) * float('-inf'), diagonal=1)\n#    mask 矩阵：允许看到自己和左边，右边是 -inf（softmax后变0）\n\n# 3. 经过 transformer 层（因为只用 decoder，所以 memory 参数设为 None）\nx = decoder_layer(tgt=x, memory=None, tgt_mask=mask)   # (1, 3, 2)\nprint(f\"经过 transformer block 后形状: {x.shape}\")\n\n# 4. 取最后一个位置的向量用于预测下一个 token\nlast_hidden = x[:, -1, :]              # (1, 2)\nprint(f\"最后一个位置向量形状: {last_hidden.shape}\")\n\n# 5. 线性映射到词汇表大小 → logits\nlogits = lm_head(last_hidden)          # (1, 5)\nprint(f\"logits: {logits}\")\n\n# 6. softmax 得到概率分布\nprobs = F.softmax(logits, dim=-1)      # (1, 5)\nprint(f\"概率分布: {probs}\")\n\n# 7. 训练时计算损失（假设真实下一个 token 是 2，即'c'）\ntarget = torch.tensor([2])\nloss = F.cross_entropy(logits, target)\nprint(f\"交叉熵损失: {loss.item():.4f}\")\n\n# 8. 推理时采样：从概率分布中抽取一个 token\nnext_token = torch.multinomial(probs, num_samples=1)\nprint(f\"采样得到的下一个 token ID: {next_token.item()}\")\n```\n\n**运行这个脚本，你会看到：**\n- 形状变化：输入 (1,3) → 嵌入后 (1,3,2) → transformer 输出 (1,3,2) → 最后位置 (1,2) → logits (1,5)。\n- 因果掩码自动阻止信息从未来位置流向过去。\n- 交叉熵损失量化了“预测概率”与“真实答案”的差距。\n- `torch.multinomial` 根据概率分布抽样，模拟推理时的随机生成。\n\n对照这份代码，再与你的手绘数据流图比对：每一步的方框、箭头上的维度，都应该和打印输出的形状一致。如果某个衔接你讲不明白（比如为什么 transformer 输出形状没变，为什么只需最后位置的向量），那就是需要回头再看的地方。\n\n---\n\n### 最终自检\n\n- **三大阶段**说出来了吗？能不能一句话概括“预训练→微调→部署”的不同？\n- **Encoder-Decoder 与 GPT 只用 Decoder** 的理由，是不是像“做填空题不能偷看答案”那样自然？\n- **数据流**从 token ID 到概率分布，能否不看笔记画出来？\n- **Next-token prediction** 的训练/推理差异，能否用自己的话解释“训练时已知未来，用 loss 惩罚；推理时只能凭概率猜”？\n\n如果都能流畅回答，恭喜你，GPT 宏观架构在你脑中已经是一幅活的蓝图了。如果还有卡顿，这个“验收清单”就是你的导航仪，随时回到步骤笔记中修补。"
+      "0": "### 1. 这小步新增了什么  \n本步在“文字接龙工厂流水线”里新增的是**三阶段工序牌**：预训练（通识教育）、微调（岗前培训）、部署（上岗服务）。删掉它，你会把训练和推理混为一谈，尤其会误以为部署时模型还在更新权重。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子  \n继续用文字接龙工厂：  \n- **预训练**：拿全网句子教工人学会“看到前面几个字，接最合理的下一个字”。  \n- **微调**：用少量领域样本做岗前培训，把“合理”改成“符合这个领域或指令”。  \n- **部署**：让工人上岗接待用户，只接龙不学习。\n\n设词表只有 10 个 token，编码 0–9。输入提示 `[我, 爱] = [5, 2]`：\n\n| 阶段 | 输入 | 模型输出概率（下一个 token） | 标签 | 权重 |\n|---|---|---|---|---|\n| 预训练 | `[5,2]` | `[3:0.4, 4:0.3, 9:0.1]` | 真实 next token = 3 | 更新 |\n| 微调 | `[5,2]` | 更新后：`[9:0.7, 3:0.2, 4:0.1]` | 领域标签 = 9（如“医”） | 更新 |\n| 部署 | `[5,2]` | 直接按当前概率生成 9 | 无 | 冻结 |\n\n预训练学到“我爱”后面常接“猫/狗”；微调后 “我爱”接“医”的概率被大幅抬高；部署时不再算损失、不再反向传播，直接输出。\n\n---\n\n### 3. 本步增量图（无代码，只画图+关键词）  \n把下面这张 ASCII 图抄到纸上或笔记软件：\n\n```text\n海量未标注文本\n      │\n      ▼\n[预训练]  \n输入=互联网文本  \n标签=next token(自监督，模型自己预测下一个字)  \n权重=训练更新  \n输出=基础模型\n      │\n      ▼\n基础模型（通识接龙工人）\n      │\n      ▼\n[微调]  \n输入=领域/指令样本  \n标签=人工或任务标签  \n权重=训练更新  \n输出=微调模型  \n备注：专用模型更准、更可控、更隐私友好\n      │\n      ▼\n微调模型（专用上岗工人）\n      │\n      ▼\n[部署]  \n输入=用户提示  \n输出=生成回复  \n权重=冻结不更新  \n标签=无\n```\n\n**关键点**：部署阶段没有“损失→反向传播”这条回路画回模型，表示权重冻结；预训练和微调阶段都有箭头回模型，表示权重更新。\n\n---\n\n### 4. 原书翻页指引  \n先看原书 **1.3 节图 1.3**，它给出“构建和使用 LLM 的步骤”总览；再看 **1.7 节图 1.9**，它把三阶段嵌入整个构建流程。优先看图上面的箭头和阶段标注，文字部分抓住“部署时权重冻结”和“微调是专用化”这两句即可，不要逐字读。",
+      "1": "### 1. 这小步新增了什么\n\n上一小步画的是工厂外面的「三阶段流水线」（预训练→微调→部署），没进模型内部。这一步在「文字接龙工厂」里新增两个内部零件：  \n- **Encoder（编码器）**：打包员，一次读完整句输入，输出一个「上下文向量」（把整句话压缩成一组数字的语义箱子）。  \n- **Decoder（解码器）**：逐字写手，每步参考这个箱子，只写一个词，写完再接回自己眼前继续写。\n\n如果删掉 Encoder，Decoder 就只能靠已生成的词盲写，翻译“I love you”时可能不知道“you”指谁；那正是后续 GPT 会砍掉 Encoder、只留 Decoder 的原因——但当前要先理解原始分工。\n\n### 2. 通俗直觉 + 极小数字例子\n\n把翻译“I love you → Ich liebe dich”当作接龙工厂：  \n打包员 Encoder 把英文整句读完，封箱成 `context = [0.8, -0.1, 0.4]`；写手 Decoder 每步开箱看一眼，并把自己刚写的词也接回输入。\n\n极小数字例子（假设词表大小 7，`<s>=0` 开始符，`<eos>=7` 结束符）：\n\n- 输入 token ids：`\"I love you\" -> [1, 2, 3]`\n- Encoder 读整句 → 上下文向量 `c = [0.8, -0.1, 0.4]`\n\nDecoder 逐词生成：\n\n| 时刻 | Decoder 输入 | 输出 logits（词表大小 7） | argmax 选词 |\n|---|---|---|---|\n| t=1 | `[0]` + c | `[0.1, 0.2, 0.1, 0.3, 0.5, 0.0, 0.0]` | 4 → “Ich” |\n| t=2 | `[0, 4]` + c | `[0.0, 0.1, 0.1, 0.2, 0.2, 0.6, 0.0]` | 5 → “liebe” |\n| t=3 | `[0, 4, 5]` + c | `[0.0, 0.0, 0.0, 0.1, 0.1, 0.2, 0.7]` | 6 → “dich” |\n\n这就是“编码器读整句、解码器逐字写”的形状：Encoder 只看一次完整源句，Decoder 每一步的输入包含「已生成词 + context」。\n\n### 3. 本步增量代码\n\n本小步是画图理解，不需要新增可执行网络代码；但可以用一段约 12 行伪代码，把这个结构图固化成控制流：\n\n```python\n# 仅示意 Encoder-Decoder 分工，不是真正可训练网络\ndef translate(src_ids, max_len=8):\n    # 新增零件1：Encoder 一次读完整句，产出上下文向量（语义打包箱）\n    context = encoder(src_ids)          # 例：[1,2,3] -> [0.8, -0.1, 0.4]\n\n    # 新增零件2：Decoder 参考 context，逐词生成（写手）\n    generated = [0]                     # 0 表示 <s> 开始符\n    for _ in range(max_len):\n        logits = decoder(generated, context)  # 每步只看已生成词 + context\n        next_id = argmax(logits)              # 从词表里选最大概率词\n        generated.append(next_id)\n        if next_id == 7:                      # 7 表示 <eos> 结束符\n            break\n    return generated  # [0, 4, 5, 6, 7] 对应 <s> Ich liebe dich <eos>\n```\n\n这段代码不需要运行，只要看出两个函数分别对应图上两个大矩形即可。\n\n### 4. 原书翻页指引\n\n现在直接看原书 **1.4 节**，重点找 **图 1.4** 左右两个矩形和中间箭头；先跳过公式，只读图下方解释“Encoder 读取完整输入句，Decoder 逐词生成”的几段。然后跳到 **1.6 节** 看 GPT 如何砍掉左边 Encoder，只保留并堆叠右边 Decoder。",
+      "2": "### 1. 这小步新增了什么\n\n在「文字接龙工厂流水线」里，本步把原来的“翻译车间”改成“纯接龙工位”：**删掉左边负责读完整输入的 Encoder，只留下 Decoder**，并给 Decoder 加一条**自回归回边传送带**——每生成一个 token，就自动拼到输入末尾，作为下一轮前文。\n\n如果删掉这条回边，模型只会吐第一个 token 就停；如果保留 Encoder，训练时它会偷看完整目标文本，部署时却只能看到前文，产生“训练/推理不一致”。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n- **Decoder-only**：只保留“接龙机器人”，不要“翻译校对员”。\n- **自回归**：自己刚写出的字，立刻拼回去当下一轮的输入。\n- **因果注意力**：每次只看当前位置左边的前文，像接龙时不能偷看后面答案。\n\n极小数字例子，词汇表只有 4 个 token：\n\n```text\n0=我, 1=爱, 2=你, 3=<结束>\n```\n\n初始输入前文：\n\n```text\n[0, 1]        # 表示“我 爱”\n```\n\n模型只看最后一个位置，输出下一个 token 的分数：\n\n```text\nlogits = [0.1, 0.2, 0.6, 0.1]\nargmax 得到 2，即“你”\n```\n\n自回归回边把 `2` 拼回输入：\n\n```text\n[0, 1, 2]     # 表示“我 爱 你”\n```\n\n下一轮再输入 `[0, 1, 2]`，模型可能输出 `3`，表示结束。  \n所以输入序列长度从 `2 → 3 → 4`，每一步只看左边前文。\n\n---\n\n### 3. 本步增量代码\n\n前序的 `GPTModel` 已经建好，内部已包含因果注意力、LayerNorm、TransformerBlock，这里只写本步新增的“自回归生成循环”。\n\n```python\nimport torch\nfrom previous.gpt_model import GPTModel  # 前序已建好，直接调用\n\n\ndef generate(model, input_ids, max_new_tokens=5):\n    \"\"\"自回归生成：输出 token 拼回输入，直到达到最大长度\"\"\"\n    model.eval()\n    for _ in range(max_new_tokens):\n        with torch.no_grad():\n            # GPTModel 内部已经用因果注意力 mask，保证只看左边 token\n            logits = model(input_ids)          # 输出形状：[batch, seq, vocab]\n            # 只取最后一个位置的下一个 token 分数\n            next_id = logits[:, -1, :].argmax(dim=-1, keepdim=True)\n            # 自回归回边：把新 token 拼到输入末尾\n            input_ids = torch.cat([input_ids, next_id], dim=1)\n\n    return input_ids\n\n\n# 示例：输入“我 爱” -> 接龙生成\ninput_ids = torch.tensor([[0, 1]])\noutput_ids = generate(model, input_ids, max_new_tokens=3)\nprint(output_ids)  # 例如 tensor([[0, 1, 2, 0, ...]])\n```\n\n这段代码只有 `torch.cat` 这一行是本步新直觉：**输出拼回输入**。\n\n---\n\n### 4. 原书翻页指引\n\n对应原书 **1.6 节“深入剖析 GPT 架构”**，现在先看 GPT 结构图下面“GPT uses only the decoder” 的段落；**1.4 节结尾**关于 decoder-only 的两段扫一眼即可，不需要回读 Transformer 全部定义。",
+      "3": "### 1. 这小步新增了什么  \n在前面画好的 `decoder-only` 模块内部，新增一张**维度流水线标尺**：从 `token ids` 一路标到 `logits`，明确每步张量形状。删掉它，后面实现生成或训练时，很容易在 `linear head` 那步把 768 维错当成 50257 维，导致矩阵乘不了。\n\n### 2. 通俗直觉 + 极小数字例子  \n文字接龙工厂里，这一步不看车间内部怎么加工，只看传送带上**箱子尺寸怎么变化**。\n\n- `token ids`：词在词表里的编号，形状 `[batch, context_length]`，比如一次看 256 个词。\n- `token embedding`：每个词编号变成一个向量，新增一个维度 `emb_dim`，所以形状变成 `[batch, context_length, emb_dim]`。\n- `transformer blocks ×12`：深度加工，**不改变形状**，出来还是 `[batch, context_length, emb_dim]`。\n- `linear head`：最后把每个位置的向量从 `emb_dim` 维投影到 `vocab_size` 维，得到 `logits`（未归一化的候选词分数，分数越大越可能被选中）。\n- 生成时只取**最后一个位置**的 `logits`，形状是 `[batch, vocab_size]`，再 `softmax` 变成概率，取最高分对应的 token id 作为下一个词。\n\n**极小数字手算**：假设词表 `V=5`，上下文 `T=3`，嵌入维 `E=4`。输入 `token ids = [2, 0, 4]`，形状 `[1, 3]`；经过 embedding 后变成 `[1, 3, 4]`，也就是每个词是一个 4 维向量；transformer blocks 不改变形状，仍是 `[1, 3, 4]`；linear head 把最后一维从 4 变成 5，得到 `logits` 形状 `[1, 3, 5]`。生成时只取最后一个位置，形状 `[1, 5]`，比如 `logits = [0.2, 0.1, 0.05, 0.6, 0.05]`，softmax 后第 3 号 token（索引从 0 开始）概率最高，所以模型接龙输出 `id=3`。\n\n### 3. 本步增量代码  \n只打印形状，不搭建模型，沿用前面已经定好的 `GPT_CONFIG_124M` 配置。\n\n```python\nGPT_CONFIG_124M = {\n    'vocab_size': 50257,      # 词表大小：可选的“下一个词”种类数\n    'context_length': 256,    # 一次最多看多少个 token\n    'emb_dim': 768,           # 每个 token 变成 768 维向量\n    'n_heads': 12,\n    'n_layers': 12,           # 重复堆叠 12 个 transformer block\n    'drop_rate': 0.1,\n    'qkv_bias': False\n}\n\ndef print_gpt_dataflow(config):\n    B, T = 1, config['context_length']\n    E, V = config['emb_dim'], config['vocab_size']\n\n    print(\"GPT 内部数据流（只打印形状，不建模型）\")\n    print(f\"1. token ids:                 ({B}, {T})\")\n    print(f\"2. token embedding 后:        ({B}, {T}, {E})\")\n    print(f\"3. transformer blocks×{config['n_layers']} 后: ({B}, {T}, {E})\")\n    print(f\"4. linear head 输出 logits:   ({B}, {T}, {V})\")\n    print(f\"5. 生成时取最后一个位置:       ({B}, {V})\")\n\nprint_gpt_dataflow(GPT_CONFIG_124M)\n```\n\n### 4. 原书翻页指引  \n对应原书 **1.6 节图 1.7** 和 **5.1.1 节 GPT_CONFIG_124M 配置**。先看 1.6 图 1.7 旁边的箭头标注，理解 token 到 logits 的主干；再扫一眼 5.1.1 开头的配置字典，重点看 `vocab_size / context_length / emb_dim` 三个数字。",
+      "4": "### 1. 这小步新增了什么\n\n在「文字接龙工厂流水线」里，本步新增的是**自动标签切片机**：它不参与模型计算，只负责在预训练前把原始文本切成“上文 → 下一个词”的训练样本。  \n如果删掉它，预训练就没有“下一词”标签来源，模型没法学接龙。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n本步首次出现的新概念只有一个：**next-token prediction 自监督标签**。\n\n意思就是：句子里的下一个词本身就是标签，不需要人工标注。例如：\n\n```text\ntokens = ['I', 'love', 'dogs']\n```\n\n手算滑动窗口：\n\n| 步数 | 上文 context | 下一词目标 target |\n|---|---|---|\n| i=1 | `['I']` | `'love'` |\n| i=2 | `['I', 'love']` | `'dogs'` |\n\n3 个 token 自动切出 2 条样本。  \n真实训练里只是把词换成 token id，比如 `['I', 'love', 'dogs']` -> `[314, 5789, 1234]`，然后用更大的 `context_length=256` 窗口去切更长的文本片段。\n\n这就是预训练数据的来源：**标签不是人写的，而是文本里本来就有的下一个词。**\n\n---\n\n### 3. 本步增量代码（仅展示新增逻辑）\n\n前面你已经画过 `token ids → embedding → transformer → logits` 的数据流，这里不重复模型代码，只补标签生成这一段：\n\n```python\n# 自动标签切片机：演示滑动窗口如何生成“上文 -> 下一词”\ntokens = ['I', 'love', 'dogs']   # 模拟 tokenizer 输出，前面已学过\n\ndef make_next_token_samples(tokens):\n    samples = []\n    for i in range(1, len(tokens)):\n        context = tokens[:i]   # 上文：从开头到 i 之前\n        target = tokens[i]     # 下一词标签：第 i 个词\n        samples.append((context, target))\n    return samples\n\nsamples = make_next_token_samples(tokens)\n\nfor ctx, tgt in samples:\n    print(f'上下文: {ctx} -> 下一个词目标: {tgt}')\n```\n\n输出：\n\n```text\n上下文: ['I'] -> 下一个词目标: 'love'\n上下文: ['I', 'love'] -> 下一个词目标: 'dogs'\n```\n\n---\n\n### 4. 原书翻页指引\n\n直接看原书 **1.6 节**里讲 **next-token prediction / 自监督** 的那几段即可；  \n如果只想快速建立直觉，可以先看 **1.1 节**里“LLM 是文字接龙模型”的比喻，不用回看前序代码。",
+      "5": "### 1. 这小步新增了什么\n\n新增的是给概念图配一段 **150 字解说词**。它不做模型计算，只是把前面画的图“翻译成人话”。删掉它，图还只是零散方框和箭头；加上它，别人 10 秒就能看懂：这是一座“文字接龙工厂”，走完预训练→微调→部署三个阶段，GPT 只用 Decoder，训练目标是 next-token prediction。\n\n### 2. 通俗直觉 + 极小数字例子\n\n这步的新直觉是：**解说词不是复述图，而是图的“电梯演讲”**。\n\n数字约束：150 字里要塞进 4 个验收点，大致拆成 5 个短句：\n\n- 开头比喻一句：约 20 字  \n- 三阶段一句：约 35 字  \n- GPT 只用 Decoder 一句：约 30 字  \n- 数据流一句：约 30 字  \n- next-token prediction 一句：约 25 字  \n\n你已经在 step5 跑过 `['I'] -> 'love'`，这里不需要重写，只要让解说词里出现“下一词就是标签”这 6 个字，就覆盖了训练目标。\n\n### 3. 本步增量交付文本（无模型代码，可放 notebook 检查字数）\n\n```python\ncaption = (\n    \"大语言模型是一座文字接龙工厂：先在预训练阶段海量阅读文本，\"\n    \"用 next-token prediction 学会猜下一词；再在微调阶段用领域指令做岗前培训；\"\n    \"部署后冻结权重，只读前文逐 token 生成回复。\"\n    \"GPT 只用 Decoder，因为它的任务正是自回归接龙，不需要先读完整目标再翻译。\"\n    \"数据流为 token→embedding→transformer blocks→logits，最后取最高分作为下一词。\"\n    \"训练目标就是下一词本身，无需人工标签。\"\n)\nprint(len(caption))  # 约 150 字左右\n```\n\n这段文字已经覆盖四个验收点：三阶段、decoder-only 原因、token→embedding→transformer blocks→logits 数据流、next-token prediction。把它贴到概念图旁边即可。\n\n### 4. 原书翻页指引\n\n直接看原书 **1.8 节“本章摘要”的四点总结**，逐条对照你的解说词是否漏项；若漏，回看 **1.3** 的三阶段、**1.4/1.6** 的 decoder-only 与 GPT 数据流。",
+      "6": "同学，这一步你已经在纸面上完成了从三阶段流水线到 GPT 内部数据流的图纸。现在的增量不再是“再画一张图”，而是加一个“总装质检工位”：把零散图纸变成一张可检查、可导出的文字验收单。\n\n### 1. 这小步新增了什么\n\n新增了一个“宏观架构验收单”整理动作：它把你前面产出的三阶段图、decoder-only 判断、维度表和自监督标签样例，压缩成一份可复述、可导出的文字自检文件。删掉它，你会画图但讲不出一条完整主线。\n\n### 2. 通俗直觉 + 极小数字例子\n\n直觉：这相当于在车间入口贴一张总流程图，不参与生产，但保证任何新工人能 10 秒看懂工厂在干什么。它不改变模型，只改变你的理解清晰度。\n\n极小数字自检例子：\n\n- 自监督标签：`['I'] -> 'love'`；`['I','love'] -> 'dogs'`。句子里的下一个词就是天然标签，不需要人工标注。\n- 维度链路：`[1, 256]` token ids → `[1, 256, 768]` embedding → 12 层 transformer 后仍是 `[1, 256, 768]` → linear head 后 `[1, 256, 50257]`；生成时取最后一个位置变成 `[1, 50257]`。\n\n这些例子前面已经手算过，这里只当作检查点，不重新推导。\n\n### 3. 本步增量代码\n\n假设 `GPT_CONFIG_124M` 已在前面定义，这里不重复配置；只做“交付物导出”。\n\n```python\n# 本步新增：把零散理解导出为文字版验收单\ndef export_flow_cheatsheet(cfg, tokens_sample=('I', 'love', 'dogs')):\n    lines = [\n        \"# LLM 文字接龙工厂验收单\",\n        \"\",\n        \"## 三阶段\",\n        \"- 预训练：互联网文本 -> 基础模型（权重更新；标签=next token）\",\n        \"- 微调：领域/指令样本 -> 微调模型（权重更新；标签=人工/任务）\",\n        \"- 部署：用户提示 -> 生成回复（权重冻结；无标签）\",\n        \"\",\n        \"## 架构判断\",\n        \"GPT 只用 Decoder：任务不是翻译，而是“给前文接下一词”；\",\n        \"因果注意力只看已生成 token，所以不需要 Encoder。\",\n        \"\",\n        \"## 数据流与维度\",\n        f\"- token ids: [1, {cfg['context_length']}]\",\n        f\"- embedding 后: [1, {cfg['context_length']}, {cfg['emb_dim']}]\",\n        f\"- transformer blocks 后: [1, {cfg['context_length']}, {cfg['emb_dim']}]\",\n        f\"- logits 后: [1, {cfg['context_length']}, {cfg['vocab_size']}]\",\n        f\"- 生成取最后位置: [1, {cfg['vocab_size']}]\",\n        \"\",\n        \"## next-token prediction 自检\",\n    ]\n    for i in range(1, len(tokens_sample)):\n        lines.append(f\"- 上下文 {list(tokens_sample[:i])} -> 标签 {tokens_sample[i]}\")\n\n    with open(\"llm_flow_cheatsheet.md\", \"w\", encoding=\"utf-8\") as f:\n        f.write(\"\\n\".join(lines))\n    print(\"已导出 llm_flow_cheatsheet.md\")\n\nexport_flow_cheatsheet(GPT_CONFIG_124M)\n```\n\n这段代码不重写任何模型定义，只整合前序结果。\n\n### 4. 原书翻页指引\n\n对应原书 **1.8 节“本章摘要”** 最划算。现在先看 1.8 小节，拿导出的验收单逐条对照：三大阶段、decoder-only、数据流维度、next-token prediction。哪条说不清，再回翻：\n\n- 1.3 节：三阶段构建流程  \n- 1.4 节：Encoder-Decoder 分工  \n- 1.6 节：GPT 的 decoder-only 架构  \n\n最后按验收标准自检：  \n1. 三大阶段能看图复述？  \n2. 能给朋友讲清 GPT 为什么不用 Encoder？  \n3. 能从 token 指到 logits 并说出维度？  \n4. 能用 `['I','love','dogs']` 说明标签来源？  \n\n都通过就保存图片/文字版交付物。"
     },
     "autopilotIdx": 0,
     "mode": "autopilot"

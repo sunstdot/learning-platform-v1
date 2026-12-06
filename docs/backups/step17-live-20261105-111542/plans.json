@@ -1,0 +1,784 @@
+{
+  "plans": {
+    "build-a-large-language-model-cn__从零构建一个大语言模型": {
+      "bookId": "build-a-large-language-model-cn",
+      "bookTitle": "Build-A-Large-Language-Model-CN",
+      "goal": "从零构建一个大语言模型",
+      "steps": [
+        {
+          "step_id": "step_1",
+          "title": "搭建 Python/PyTorch 开发环境",
+          "type": "setup",
+          "objective": "能够在本地运行 PyTorch 代码，验证 GPU/CPU 可用性，并成功执行一个张量加法示例",
+          "chapter_refs": [
+            "附录A.PyTorch简介.md - A.1.3 安装 PyTorch"
+          ],
+          "key_concepts": [
+            "PyTorch安装",
+            "CUDA环境",
+            "虚拟环境",
+            "pip/conda"
+          ],
+          "prerequisites": [],
+          "acceptance_criteria": [
+            "import torch 无报错",
+            "torch.__version__ 能正确输出版本号",
+            "torch.cuda.is_available() 或 torch.backends.mps.is_available() 返回 True（如有GPU）",
+            "能创建一个 2x3 的随机张量并打印其 shape"
+          ],
+          "deliverable": "一个可运行的 Python 脚本 env_check.py，输出 PyTorch 版本和设备信息",
+          "difficulty": "easy",
+          "estimated_minutes": 30
+        },
+        {
+          "step_id": "step_2",
+          "title": "理解张量操作与自动微分基础",
+          "type": "concept",
+          "objective": "能够创建张量、执行基本运算，并理解 autograd 如何自动计算梯度",
+          "chapter_refs": [
+            "附录A.PyTorch简介.md - A.2 理解张量",
+            "附录A.PyTorch简介.md - A.4 轻松实现自动微分"
+          ],
+          "key_concepts": [
+            "张量",
+            "广播机制",
+            "requires_grad",
+            "反向传播",
+            "计算图"
+          ],
+          "prerequisites": [
+            "step_1"
+          ],
+          "acceptance_criteria": [
+            "能用代码演示标量、向量、矩阵、高阶张量的创建",
+            "能解释 .backward() 的作用并写出一个手动验证梯度的例子",
+            "能描述 requires_grad=True 与 torch.no_grad() 的区别",
+            "实现 Listing A.3，打印出正确的梯度值"
+          ],
+          "deliverable": "一个 Jupyter Notebook 或脚本，包含张量操作示例和 autograd 梯度验证结果",
+          "difficulty": "easy",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_3",
+          "title": "实现一个最小神经网络的完整训练循环",
+          "type": "coding",
+          "objective": "能够用 PyTorch 实现前向传播、损失计算、反向传播、参数更新的完整训练循环",
+          "chapter_refs": [
+            "附录A.PyTorch简介.md - A.3 将模型视为计算图",
+            "附录A.PyTorch简介.md - A.5 实现多层神经网络",
+            "附录A.PyTorch简介.md - 4.7 一个典型的训练循环"
+          ],
+          "key_concepts": [
+            "nn.Module",
+            "优化器",
+            "损失函数",
+            "训练循环",
+            "DataLoader"
+          ],
+          "prerequisites": [
+            "step_2"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing A.4（双隐藏层 MLP）",
+            "实现 Listing A.9 训练循环，loss 能随 epoch 下降",
+            "能正确使用 DataLoader 批量加载数据（Listing A.5-A.8）",
+            "训练结束后打印准确率，结果合理（>80%）"
+          ],
+          "deliverable": "一个可运行的训练脚本 mlp_train.py，包含损失曲线输出",
+          "difficulty": "medium",
+          "estimated_minutes": 75
+        },
+        {
+          "step_id": "step_4",
+          "title": "理解大语言模型的宏观架构与构建流程",
+          "type": "concept",
+          "objective": "能够用自己的语言描述 LLM 的整体工作流程，并画出 GPT 架构的模块层次图",
+          "chapter_refs": [
+            "1.理解大语言模型.md - 1.1 LLM 是什么？",
+            "1.理解大语言模型.md - 1.3 构建和使用 LLM 的步骤",
+            "1.理解大语言模型.md - 1.4 介绍 Transformer 架构",
+            "1.理解大语言模型.md - 1.6 深入剖析GPT架构"
+          ],
+          "key_concepts": [
+            "预训练",
+            "微调",
+            "Transformer",
+            "自回归生成",
+            "GPT架构"
+          ],
+          "prerequisites": [
+            "step_3"
+          ],
+          "acceptance_criteria": [
+            "能说出 LLM 构建的三大阶段：预训练→微调→部署",
+            "能描述 Transformer 的 Encoder-Decoder 结构，并说明 GPT 只用 Decoder 的原因",
+            "能手绘或文字描述 GPT 的数据流：token→embedding→transformer blocks→logits",
+            "能解释 next-token prediction 的训练目标"
+          ],
+          "deliverable": "一份手写或文字版的 GPT 架构概念图，标注各模块名称和数据维度",
+          "difficulty": "easy",
+          "estimated_minutes": 45
+        },
+        {
+          "step_id": "step_5",
+          "title": "实现文本分词器并将文本转换为 Token IDs",
+          "type": "coding",
+          "objective": "能够将原始文本切分为 token，并在词汇表和整数 ID 之间双向转换",
+          "chapter_refs": [
+            "2.处理文本数据.md - 2.2 文本分词",
+            "2.处理文本数据.md - 2.3 将 tokens 转换为token IDs",
+            "2.处理文本数据.md - 2.4 添加特殊上下文token"
+          ],
+          "key_concepts": [
+            "分词",
+            "词汇表",
+            "token ID",
+            "特殊token（<unk>/<endoftext>）",
+            "encode/decode"
+          ],
+          "prerequisites": [
+            "step_4"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 2.1，成功读取文本文件",
+            "实现 Listing 2.3，能对任意字符串执行 encode 和 decode 并还原原始文本",
+            "实现 Listing 2.4，添加 <unk> 和 <endoftext> 特殊 token",
+            "验证 encode(decode(ids)) == ids"
+          ],
+          "deliverable": "一个 tokenizer.py 模块，包含可复用的 SimpleTokenizer 类",
+          "difficulty": "easy",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_6",
+          "title": "集成 BPE 分词器并理解其与简单分词的差异",
+          "type": "coding",
+          "objective": "能够使用 tiktoken 库的 BPE 分词器对文本进行编码，并解释 BPE 相比词级分词的优势",
+          "chapter_refs": [
+            "2.处理文本数据.md - 2.5 字节对编码（Byte pair encoding）"
+          ],
+          "key_concepts": [
+            "BPE",
+            "tiktoken",
+            "子词分词",
+            "词汇表大小",
+            "未登录词处理"
+          ],
+          "prerequisites": [
+            "step_5"
+          ],
+          "acceptance_criteria": [
+            "安装 tiktoken 并能用 gpt2 编码方案对任意文本编码",
+            "能解释 BPE 如何处理未登录词（如新词、外语词）",
+            "比较同一段文本在 SimpleTokenizer 和 BPE 下产生的 token 数量差异",
+            "能解释 vocab_size=50257 的来源"
+          ],
+          "deliverable": "一段对比脚本，展示两种分词器对同一文本的编码结果对比",
+          "difficulty": "easy",
+          "estimated_minutes": 45
+        },
+        {
+          "step_id": "step_7",
+          "title": "构建滑动窗口数据集和批量数据加载器",
+          "type": "coding",
+          "objective": "能够将长文本切分为训练用的输入-目标对，并用 DataLoader 生成批次数据",
+          "chapter_refs": [
+            "2.处理文本数据.md - 2.6 使用滑动窗口进行数据采样"
+          ],
+          "key_concepts": [
+            "滑动窗口",
+            "context_length",
+            "stride",
+            "输入-目标对",
+            "DataLoader批次"
+          ],
+          "prerequisites": [
+            "step_6"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 2.5（GPTDatasetV1），输入和目标错位 1 个 token",
+            "实现 Listing 2.6，能生成 batch_size=4、max_length=8 的批次",
+            "打印一批数据的 inputs 和 targets，验证它们之间的偏移关系正确",
+            "能解释 stride 参数对数据量和数据重叠度的影响"
+          ],
+          "deliverable": "一个 data_loader.py 模块，能对任意文本文件生成训练批次",
+          "difficulty": "medium",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_8",
+          "title": "实现词嵌入层和位置编码",
+          "type": "coding",
+          "objective": "能够将 token ID 转换为连续的向量表示，并叠加位置信息，输出模型的输入张量",
+          "chapter_refs": [
+            "2.处理文本数据.md - 2.1 理解词嵌入",
+            "2.处理文本数据.md - 2.7 构建词嵌入层",
+            "2.处理文本数据.md - 2.8 位置编码"
+          ],
+          "key_concepts": [
+            "nn.Embedding",
+            "词嵌入",
+            "位置编码",
+            "可学习位置嵌入",
+            "embedding维度"
+          ],
+          "prerequisites": [
+            "step_7"
+          ],
+          "acceptance_criteria": [
+            "能用 nn.Embedding(vocab_size, d_model) 创建嵌入层并解释其含义",
+            "将 token embedding 与 position embedding 相加，输出 shape 为 (batch, seq_len, d_model)",
+            "验证：对同一 token 在不同位置，其位置嵌入后的向量不同",
+            "整合 step_7 的 DataLoader，走通从原始文本到嵌入向量的完整数据管道"
+          ],
+          "deliverable": "一个完整的数据管道脚本，从原始文本输出 shape=(batch, seq_len, 768) 的嵌入张量",
+          "difficulty": "medium",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_9",
+          "title": "理解并实现简化版自注意力机制（无可训练权重）",
+          "type": "coding",
+          "objective": "能够手动计算任意输入序列的注意力分数和上下文向量，理解注意力机制的数学本质",
+          "chapter_refs": [
+            "3.实现注意力机制.md - 3.1 长序列建模的问题",
+            "3.实现注意力机制.md - 3.2 通过注意力机制捕捉数据依赖关系",
+            "3.实现注意力机制.md - 3.3.1 一种不含可训练权重的简化自注意力机制",
+            "3.实现注意力机制.md - 3.3.2 为所有输入的 token 计算注意力权重"
+          ],
+          "key_concepts": [
+            "注意力分数",
+            "softmax归一化",
+            "上下文向量",
+            "点积相似度",
+            "注意力权重矩阵"
+          ],
+          "prerequisites": [
+            "step_8"
+          ],
+          "acceptance_criteria": [
+            "对一个 shape=(6, 3) 的输入序列，手动计算全部注意力权重矩阵（shape=(6,6)）",
+            "验证每行注意力权重之和为 1.0",
+            "计算出每个 token 的上下文向量（shape=(6, 3)）",
+            "能解释为什么第 i 个上下文向量是所有输入向量的加权和"
+          ],
+          "deliverable": "一个 simple_attention.py 脚本，包含逐步计算过程和中间结果打印",
+          "difficulty": "medium",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_10",
+          "title": "实现带有可训练 Q/K/V 权重的自注意力类",
+          "type": "coding",
+          "objective": "能够实现完整的 scaled dot-product attention，并验证输入输出的 shape 正确",
+          "chapter_refs": [
+            "3.实现注意力机制.md - 3.4.1 逐步计算注意力权重",
+            "3.实现注意力机制.md - 3.4.2 实现一个简洁的自注意力机制 Python 类"
+          ],
+          "key_concepts": [
+            "Query/Key/Value",
+            "Scaled Dot-Product Attention",
+            "权重矩阵Wq/Wk/Wv",
+            "注意力缩放",
+            "nn.Linear"
+          ],
+          "prerequisites": [
+            "step_9"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 3.1（SelfAttentionV1），使用 nn.Parameter 定义权重",
+            "实现 Listing 3.2（SelfAttentionV2），改用 nn.Linear",
+            "对 shape=(2, 6, 768) 的输入，输出 shape 为 (2, 6, 768)",
+            "验证除以 sqrt(d_k) 对数值稳定性的影响（对比缩放前后 softmax 输出的熵）"
+          ],
+          "deliverable": "一个 self_attention.py 模块，包含 SelfAttentionV1 和 V2 两个类",
+          "difficulty": "medium",
+          "estimated_minutes": 75
+        },
+        {
+          "step_id": "step_11",
+          "title": "实现因果注意力掩码（Causal Attention）",
+          "type": "coding",
+          "objective": "能够在自注意力中加入上三角掩码，确保每个位置只能看到当前及之前的 token",
+          "chapter_refs": [
+            "3.实现注意力机制.md - 3.5.1 应用因果注意力掩码",
+            "3.实现注意力机制.md - 3.5.2 使用 dropout 遮掩额外的注意力权重",
+            "3.实现注意力机制.md - 3.5.3 实现一个简洁的因果注意力类"
+          ],
+          "key_concepts": [
+            "因果掩码",
+            "上三角矩阵",
+            "masked_fill",
+            "dropout",
+            "自回归性质"
+          ],
+          "prerequisites": [
+            "step_10"
+          ],
+          "acceptance_criteria": [
+            "用 torch.triu 生成掩码并将未来位置置为 -inf，验证 softmax 后对应位置为 0",
+            "实现 Listing 3.3（CausalAttention），包含 dropout",
+            "对 shape=(2, 6, 768) 的输入，输出 shape 为 (2, 6, 768)",
+            "可视化注意力权重矩阵，验证下三角有值、上三角为零"
+          ],
+          "deliverable": "一个 causal_attention.py 模块，包含掩码可视化代码",
+          "difficulty": "medium",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_12",
+          "title": "实现多头注意力机制（Multi-Head Attention）",
+          "type": "coding",
+          "objective": "能够实现高效的多头注意力，并验证多头并行计算与堆叠单头结果等价",
+          "chapter_refs": [
+            "3.实现注意力机制.md - 3.6.1 堆叠多层单头注意力层",
+            "3.实现注意力机制.md - 3.6.2 通过权重分割实现多头注意力机制"
+          ],
+          "key_concepts": [
+            "多头注意力",
+            "头数num_heads",
+            "权重分割",
+            "concat+projection",
+            "并行计算"
+          ],
+          "prerequisites": [
+            "step_11"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 3.4（MultiHeadAttentionWrapper，堆叠方式）",
+            "实现 Listing 3.5（MultiHeadAttention，权重分割方式），两者输出结果应等价",
+            "对 d_model=768、num_heads=12 的配置，每头维度为 64，输出 shape=(2,6,768)",
+            "比较两种实现的参数量，解释为什么权重分割更高效"
+          ],
+          "deliverable": "一个 multi_head_attention.py 模块，包含两种实现和等价性验证代码",
+          "difficulty": "hard",
+          "estimated_minutes": 90
+        },
+        {
+          "step_id": "step_13",
+          "title": "实现层归一化和 GELU 激活函数",
+          "type": "coding",
+          "objective": "能够实现 LayerNorm 和 GELU，理解它们在 GPT 中的作用和位置",
+          "chapter_refs": [
+            "4.从零开始实现一个用于文本生成的 GPT 模型.md - 4.2 使用层归一化对激活值进行标准化",
+            "4.从零开始实现一个用于文本生成的 GPT 模型.md - 4.3 实现带有 GELU 激活函数的前馈神经网络"
+          ],
+          "key_concepts": [
+            "LayerNorm",
+            "GELU激活",
+            "前馈神经网络FFN",
+            "归一化稳定性",
+            "Pre-LayerNorm"
+          ],
+          "prerequisites": [
+            "step_12"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 4.2（LayerNorm），验证归一化后均值≈0、方差≈1",
+            "实现 Listing 4.3（GELU），与 ReLU 对比，能描述 GELU 的平滑特性",
+            "实现 Listing 4.4（FeedForward），结构为 Linear→GELU→Linear，输入输出维度不变",
+            "验证 FFN 输入 shape=(2,6,768)，输出 shape=(2,6,768)"
+          ],
+          "deliverable": "一个 components.py 模块，包含 LayerNorm、GELU、FeedForward 类",
+          "difficulty": "medium",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_14",
+          "title": "组装完整的 Transformer Block（含残差连接）",
+          "type": "coding",
+          "objective": "能够将多头注意力、FFN、LayerNorm、残差连接组装成一个完整的 Transformer Block",
+          "chapter_refs": [
+            "4.从零开始实现一个用于文本生成的 GPT 模型.md - 4.4 添加快捷连接",
+            "4.从零开始实现一个用于文本生成的 GPT 模型.md - 4.5 在 Transformer 模块中连接注意力层与线性层"
+          ],
+          "key_concepts": [
+            "残差连接",
+            "shortcut connection",
+            "TransformerBlock",
+            "Pre-LN结构",
+            "梯度流"
+          ],
+          "prerequisites": [
+            "step_13"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 4.5，演示残差连接如何改善梯度流（对比有无残差的梯度范数）",
+            "实现 Listing 4.6（TransformerBlock），结构为 LayerNorm→MHA→残差 + LayerNorm→FFN→残差",
+            "对 shape=(2,6,768) 的输入，输出 shape 依然为 (2,6,768)",
+            "统计一个 TransformerBlock 的参数量"
+          ],
+          "deliverable": "一个 transformer_block.py 模块，包含完整的 TransformerBlock 类",
+          "difficulty": "medium",
+          "estimated_minutes": 75
+        },
+        {
+          "step_id": "step_15",
+          "title": "组装完整的 GPT-2 模型并实现贪心文本生成",
+          "type": "coding",
+          "objective": "能够搭建完整的 GPT-2(124M) 模型，并用贪心解码生成文本",
+          "chapter_refs": [
+            "4.从零开始实现一个用于文本生成的 GPT 模型.md - 4.1 实现 LLM 的架构",
+            "4.从零开始实现一个用于文本生成的 GPT 模型.md - 4.6 实现 GPT 模型",
+            "4.从零开始实现一个用于文本生成的 GPT 模型.md - 4.7 生成文本"
+          ],
+          "key_concepts": [
+            "GPT_CONFIG_124M",
+            "GPTModel",
+            "logits",
+            "贪心解码",
+            "generate函数"
+          ],
+          "prerequisites": [
+            "step_14"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 4.1（占位符版 GPT），验证前向传播 shape 正确",
+            "实现 Listing 4.7（完整 GPTModel），参数量约 124M",
+            "实现 Listing 4.8（generate_text_simple），用未训练模型生成 20 个 token",
+            "打印模型每层参数量，合计约 124M"
+          ],
+          "deliverable": "一个 gpt_model.py 模块，能用 GPTModel(GPT_CONFIG_124M) 实例化并生成文本",
+          "difficulty": "hard",
+          "estimated_minutes": 90
+        },
+        {
+          "step_id": "step_16",
+          "title": "实现预训练损失计算（交叉熵 + 困惑度）",
+          "type": "coding",
+          "objective": "能够计算语言模型的交叉熵损失和困惑度，并在训练集和验证集上评估模型",
+          "chapter_refs": [
+            "5.在无标记数据集上进行预训练.md - 5.1.1 使用 GPT 生成文本",
+            "5.在无标记数据集上进行预训练.md - 5.1.2 文本生成损失的计算",
+            "5.在无标记数据集上进行预训练.md - 5.1.3 计算训练集和验证集的损失"
+          ],
+          "key_concepts": [
+            "交叉熵损失",
+            "困惑度perplexity",
+            "logits→概率",
+            "验证集损失",
+            "过拟合检测"
+          ],
+          "prerequisites": [
+            "step_15"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 5.1（text_to_token_ids 和 token_ids_to_text）",
+            "手动实现 cross_entropy_loss 并与 nn.CrossEntropyLoss 结果对比",
+            "实现 Listing 5.2（calc_loss_loader），能在 DataLoader 上计算平均损失",
+            "能根据 loss 计算 perplexity = exp(loss)"
+          ],
+          "deliverable": "一个 evaluation.py 模块，包含损失和困惑度计算函数",
+          "difficulty": "medium",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_17",
+          "title": "实现 GPT 预训练主循环",
+          "type": "coding",
+          "objective": "能够在小型文本数据集上完整跑通 GPT 预训练循环，观察 loss 下降趋势",
+          "chapter_refs": [
+            "5.在无标记数据集上进行预训练.md - 5.2 训练 LLM"
+          ],
+          "key_concepts": [
+            "预训练循环",
+            "AdamW优化器",
+            "梯度清零",
+            "train/eval模式",
+            "周期性评估"
+          ],
+          "prerequisites": [
+            "step_16"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 5.3（train_model_simple）",
+            "在小文本（如《判决》短篇小说）上训练 10 个 epoch，loss 从 ~10 降到 ~1",
+            "每 100 步打印一次 train/val loss",
+            "每个 epoch 后生成一段样本文本，观察生成质量变化"
+          ],
+          "deliverable": "一个 pretrain.py 脚本，运行后输出 loss 曲线数据和生成文本样例",
+          "difficulty": "hard",
+          "estimated_minutes": 90
+        },
+        {
+          "step_id": "step_18",
+          "title": "实现高级解码策略（Temperature Scaling 和 Top-k 采样）",
+          "type": "coding",
+          "objective": "能够通过调节 temperature 和 top-k 参数控制生成文本的多样性与质量",
+          "chapter_refs": [
+            "5.在无标记数据集上进行预训练.md - 5.3.1 Temperature scaling",
+            "5.在无标记数据集上进行预训练.md - 5.3.2 Top-k 采样",
+            "5.在无标记数据集上进行预训练.md - 5.3.3 对文本生成函数进行调整"
+          ],
+          "key_concepts": [
+            "temperature",
+            "top-k采样",
+            "核采样",
+            "logits缩放",
+            "生成多样性"
+          ],
+          "prerequisites": [
+            "step_17"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 5.4（generate 函数，支持 temperature 和 top_k 参数）",
+            "用 temperature=0.1、0.5、1.0、1.5 各生成一段文本，观察多样性变化",
+            "用 top_k=5 和 top_k=50 各生成文本，观察差异",
+            "能解释 temperature→0 趋向贪心解码的原因"
+          ],
+          "deliverable": "一个 generate.py 模块，包含支持所有解码参数的 generate 函数和对比实验结果",
+          "difficulty": "medium",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_19",
+          "title": "保存模型权重并加载 OpenAI 预训练 GPT-2 权重",
+          "type": "coding",
+          "objective": "能够保存/加载自训练模型，并将 OpenAI GPT-2 权重迁移到自己实现的 GPTModel 中",
+          "chapter_refs": [
+            "5.在无标记数据集上进行预训练.md - 5.4 在 PyTorch 中加载和保存模型权重",
+            "5.在无标记数据集上进行预训练.md - 5.5 从 OpenAI 加载预训练权重"
+          ],
+          "key_concepts": [
+            "state_dict",
+            "torch.save/load",
+            "权重映射",
+            "预训练权重迁移",
+            "模型配置"
+          ],
+          "prerequisites": [
+            "step_18"
+          ],
+          "acceptance_criteria": [
+            "用 torch.save(model.state_dict()) 保存模型并重新加载，验证生成结果一致",
+            "下载 GPT-2 (124M) 权重，实现 Listing 5.5 将权重加载到自己的 GPTModel",
+            "加载预训练权重后，模型能生成连贯的英文文本",
+            "验证加载前后某层权重值完全一致"
+          ],
+          "deliverable": "一个 load_pretrained.py 脚本，运行后用 OpenAI 权重生成文本并打印",
+          "difficulty": "hard",
+          "estimated_minutes": 75
+        },
+        {
+          "step_id": "step_20",
+          "title": "调试：排查常见的 shape 错误和 loss 不收敛问题",
+          "type": "debugging",
+          "objective": "能够独立诊断并修复维度不匹配、梯度消失/爆炸、loss 不下降等常见训练问题",
+          "chapter_refs": [
+            "附录D.给训练循环添加高级技巧.md - D.3 梯度裁剪",
+            "附录C.习题解答.md"
+          ],
+          "key_concepts": [
+            "梯度裁剪",
+            "梯度范数监控",
+            "shape调试",
+            "nan检测",
+            "学习率敏感性"
+          ],
+          "prerequisites": [
+            "step_19"
+          ],
+          "acceptance_criteria": [
+            "能用 .shape 断言在每个主要模块添加维度检查",
+            "实现梯度裁剪 clip_grad_norm_，验证梯度范数不超过 1.0",
+            "故意引入一个 shape 错误并能用报错信息定位到具体模块",
+            "完成附录C中至少 3 道习题（建议选 3.x 或 4.x）"
+          ],
+          "deliverable": "一个 debug_checklist.md，列出常见错误类型、排查方法和修复示例",
+          "difficulty": "medium",
+          "estimated_minutes": 60
+        },
+        {
+          "step_id": "step_21",
+          "title": "为 GPT-2 添加分类头并微调垃圾短信分类器",
+          "type": "coding",
+          "objective": "能够将预训练 GPT 改造为分类模型，并在真实数据集上完成微调和评估",
+          "chapter_refs": [
+            "6.用于分类任务的微调.md - 6.1 不同类型的微调",
+            "6.用于分类任务的微调.md - 6.2 准备数据集",
+            "6.用于分类任务的微调.md - 6.4 使用预训练权重初始化模型",
+            "6.用于分类任务的微调.md - 6.5 添加分类头",
+            "6.用于分类任务的微调.md - 6.7 使用监督数据对模型进行微调"
+          ],
+          "key_concepts": [
+            "分类微调",
+            "最后一层token",
+            "分类头",
+            "冻结层",
+            "二分类"
+          ],
+          "prerequisites": [
+            "step_19"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 6.1-6.3，下载并划分垃圾短信数据集",
+            "实现 Listing 6.4-6.5，创建 SpamDataset 和 DataLoader",
+            "实现 Listing 6.6-6.7，加载预训练 GPT 并添加二分类头",
+            "实现 Listing 6.10，微调后验证集准确率 > 90%",
+            "实现 Listing 6.12，对新输入文本进行分类推理"
+          ],
+          "deliverable": "一个 spam_classifier.py 脚本，输出训练曲线和最终分类准确率",
+          "difficulty": "hard",
+          "estimated_minutes": 90
+        },
+        {
+          "step_id": "step_22",
+          "title": "准备指令微调数据集并实现自定义 Collate 函数",
+          "type": "coding",
+          "objective": "能够将指令-输入-输出格式的数据组织成变长批次，并正确处理 padding 和 mask",
+          "chapter_refs": [
+            "7.指令遵循微调.md - 7.1 指令遵循微调简介",
+            "7.指令遵循微调.md - 7.2 为监督指令微调准备数据集",
+            "7.指令遵循微调.md - 7.3 将数据组织成训练批次",
+            "7.指令遵循微调.md - 7.4 为指令数据集创建数据加载器"
+          ],
+          "key_concepts": [
+            "Alpaca格式",
+            "prompt模板",
+            "padding token",
+            "loss mask",
+            "collate_fn"
+          ],
+          "prerequisites": [
+            "step_21"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 7.1-7.2，下载数据并格式化为 Alpaca prompt 模板",
+            "实现 Listing 7.4（InstructionDataset）和 Listing 7.5（custom_collate_fn）",
+            "验证 collate_fn 能将不同长度的序列 pad 到同一长度",
+            "验证 loss 只在 response 部分计算（instruction 部分被 mask 掉）"
+          ],
+          "deliverable": "一个 instruction_data.py 模块，包含完整的数据处理和加载器代码",
+          "difficulty": "hard",
+          "estimated_minutes": 75
+        },
+        {
+          "step_id": "step_23",
+          "title": "执行指令微调并使用 Ollama 评估模型响应质量",
+          "type": "coding",
+          "objective": "能够对预训练 GPT 执行指令微调，并用自动化评分方法比较微调前后的响应质量",
+          "chapter_refs": [
+            "7.指令遵循微调.md - 7.5 加载预训练的 LLM",
+            "7.指令遵循微调.md - 7.6 指令微调 LLM",
+            "7.指令遵循微调.md - 7.7 提取并保存响应",
+            "7.指令遵循微调.md - 7.8 评估指令微调后的 LLM"
+          ],
+          "key_concepts": [
+            "指令微调",
+            "SFT监督微调",
+            "响应提取",
+            "LLM自动评分",
+            "Ollama"
+          ],
+          "prerequisites": [
+            "step_22"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing 7.7-7.8，加载预训练权重并执行指令微调",
+            "实现 Listing 7.9，对测试集生成响应并保存",
+            "实现 Listing 7.10-7.11，用 Ollama 对生成响应打分（0-100）",
+            "微调后模型评分显著高于未微调模型"
+          ],
+          "deliverable": "一个 instruction_finetune.py 脚本，输出微调前后的平均评分对比",
+          "difficulty": "hard",
+          "estimated_minutes": 90
+        },
+        {
+          "step_id": "step_24",
+          "title": "优化训练循环：添加学习率预热和余弦衰减",
+          "type": "optimization",
+          "objective": "能够为训练循环添加学习率调度策略，观察其对训练稳定性和最终 loss 的影响",
+          "chapter_refs": [
+            "附录D.给训练循环添加高级技巧.md - D.1 学习率预热",
+            "附录D.给训练循环添加高级技巧.md - D.2 余弦衰减",
+            "附录D.给训练循环添加高级技巧.md - D.3 梯度裁剪",
+            "附录D.给训练循环添加高级技巧.md - D.4 修改后的训练函数"
+          ],
+          "key_concepts": [
+            "学习率预热",
+            "余弦衰减",
+            "warmup_steps",
+            "梯度裁剪",
+            "学习率调度器"
+          ],
+          "prerequisites": [
+            "step_17"
+          ],
+          "acceptance_criteria": [
+            "实现线性学习率预热：前 N 步 lr 从 0 线性增长到目标 lr",
+            "实现余弦衰减：预热后 lr 按余弦曲线衰减到 min_lr",
+            "将梯度裁剪整合到训练循环",
+            "用附录D的修改版训练函数重新训练，绘制学习率曲线并与原始训练对比 loss"
+          ],
+          "deliverable": "一个 advanced_train.py 脚本，包含学习率调度可视化图和改进后的训练结果",
+          "difficulty": "medium",
+          "estimated_minutes": 75
+        },
+        {
+          "step_id": "step_25",
+          "title": "使用 LoRA 实现参数高效微调",
+          "type": "optimization",
+          "objective": "能够用 LoRA 替换 GPT 中的 Linear 层，以极少的可训练参数完成微调任务",
+          "chapter_refs": [
+            "附录E.使用LoRA的参数高效微调.md - E.1 LoRA 简介",
+            "附录E.使用LoRA的参数高效微调.md - E.4 使用 LoRA 高效微调"
+          ],
+          "key_concepts": [
+            "LoRA",
+            "低秩分解",
+            "rank r",
+            "可训练参数量",
+            "参数高效微调PEFT"
+          ],
+          "prerequisites": [
+            "step_21"
+          ],
+          "acceptance_criteria": [
+            "实现 Listing E.5（LoRALayer），理解 A*B 低秩分解的数学含义",
+            "实现 Listing E.6（LinearWithLoRA），能替换模型中的 nn.Linear",
+            "实现 Listing E.7，用 LoRA 对分类任务微调，比较可训练参数量（LoRA vs 全参数）",
+            "LoRA 微调后分类准确率与全参数微调差距小于 2%，但可训练参数减少 >90%"
+          ],
+          "deliverable": "一个 lora_finetune.py 脚本，输出参数量对比表和微调结果",
+          "difficulty": "hard",
+          "estimated_minutes": 90
+        },
+        {
+          "step_id": "step_26",
+          "title": "端到端整合：从原始文本到指令遵循 LLM 的完整流水线",
+          "type": "optimization",
+          "objective": "能够将所有组件串联，完整复现一个微型 LLM 的预训练+微调+评估全流程",
+          "chapter_refs": [
+            "1.理解大语言模型.md - 1.7 构建大语言模型",
+            "7.指令遵循微调.md - 7.9.1 接下来如何做？"
+          ],
+          "key_concepts": [
+            "端到端流水线",
+            "模型版本管理",
+            "实验追踪",
+            "消融实验",
+            "扩展方向"
+          ],
+          "prerequisites": [
+            "step_23",
+            "step_24",
+            "step_25"
+          ],
+          "acceptance_criteria": [
+            "写出一份 README，描述整个项目的目录结构和各模块职责",
+            "能从一个新文本语料开始，走完数据准备→预训练→指令微调→评估全流程",
+            "对比三种配置的性能：(1) 随机初始化微调 (2) 预训练后微调 (3) LoRA微调",
+            "总结至少 3 个实验观察和 2 个可以进一步改进的方向"
+          ],
+          "deliverable": "一个完整的项目仓库，包含 README、可复现的实验脚本和实验结果报告",
+          "difficulty": "hard",
+          "estimated_minutes": 120
+        }
+      ],
+      "currentStepId": "step_17",
+      "createdAt": 1775029052614
+    }
+  },
+  "activePlanKey": "build-a-large-language-model-cn__从零构建一个大语言模型"
+}

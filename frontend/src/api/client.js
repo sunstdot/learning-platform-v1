@@ -90,9 +90,14 @@ export async function generateSteps(goal, bookId, onEvent) {
   return postSSE("/api/generate-steps", { goal, book_id: bookId }, onEvent);
 }
 
-export async function getStepDetail(step, bookId, onEvent, detailLevel = "normal") {
+export async function getStepDetail(step, bookId, onEvent, detailLevel = "normal", priorSteps = []) {
   if (OFFLINE) return offlineUnavailable("生成步骤详情");
-  return postSSE("/api/step-detail", { step, book_id: bookId, detail_level: detailLevel }, onEvent);
+  return postSSE("/api/step-detail", {
+    step,
+    book_id: bookId,
+    detail_level: detailLevel,
+    prior_steps: priorSteps,
+  }, onEvent);
 }
 
 export async function scanGitHub(url) {
@@ -105,13 +110,22 @@ export async function parseGitHubFiles(repoName, files) {
   return postJSON("/api/github-parse", { repo_name: repoName, files });
 }
 
-export async function chatWithModel(question, stepTitle = "", stepObjective = "", history = []) {
+export async function chatWithModel(
+  question,
+  stepTitle = "",
+  stepObjective = "",
+  history = [],
+  priorSteps = [],
+  chapterRefs = []
+) {
   if (OFFLINE) return offlineUnavailable("AI 对话/讲解");
   return postJSON("/api/chat", {
     question,
     step_title: stepTitle,
     step_objective: stepObjective,
     history,
+    prior_steps: priorSteps,
+    chapter_refs: chapterRefs,
   });
 }
 

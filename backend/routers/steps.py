@@ -20,6 +20,7 @@ class StepDetailRequest(BaseModel):
     step: dict
     book_id: str
     detail_level: str = "normal"  # "normal" or "detailed"
+    prior_steps: list[dict] = []
 
 
 class ChatMessage(BaseModel):
@@ -32,6 +33,8 @@ class ChatRequest(BaseModel):
     step_title: str = ""
     step_objective: str = ""
     history: list[ChatMessage] = []
+    prior_steps: list[dict] = []
+    chapter_refs: list[str] = []
 
 
 class RegenerateRadarRequest(BaseModel):
@@ -63,7 +66,12 @@ async def api_step_detail(req: StepDetailRequest):
     book_data = load_book(req.book_id)
 
     async def event_generator():
-        async for evt in generate_step_detail_stream(req.step, book_data, detail_level=req.detail_level):
+        async for evt in generate_step_detail_stream(
+            req.step,
+            book_data,
+            detail_level=req.detail_level,
+            prior_steps=req.prior_steps,
+        ):
             yield {
                 "event": evt["event"],
                 "data": json.dumps(evt["data"], ensure_ascii=False),
@@ -79,14 +87,22 @@ async def api_chat(req: ChatRequest):
         context = f"当前学习步骤：{req.step_title}\n"
     if req.step_objective:
         context += f"步骤目标：{req.step_objective}\n"
+    if req.chapter_refs:
+        context += f"原书对应章节：{'、'.join(req.chapter_refs)}\n"
+    if req.prior_steps:
+        prior_lines = [
+            f"- {s.get('step_id', '')}: {s.get('title', '')}"
+            + (f"（已产出：{s['deliverable']}）" if s.get("deliverable") else "")
+            for s in req.prior_steps[-8:]
+        ]
+        context += "学习者此前已完成的前序步骤（禁止从零重写这些模块，直接 import 或用一句话衔接）：\n" + "\n".join(prior_lines) + "\n"
 
     system_prompt = (
-        "你是一个学习助手，帮助用户理解学习过程中遇到的知识点和概念。"
-        "默认面向零基础或跨专业学习者回答：先用生活化类比和白话解释核心思想，"
-        "再逐步引入专业术语、公式和代码。"
-        "遇到矩阵、张量、softmax、mask、Q/K/V、梯度等专业词，必须先用括号解释它的直观含义。"
-        "如果涉及代码，给出可运行的最小示例，并用中文注释说明关键行。"
-        "回答要准确、易懂，避免一上来堆公式。"
+        "你是一个面向非科班学习者的 AI 导师，帮助用户用最短时间吃透核心概念、干中学。"
+        "核心原则：1) 延续统一的「文字接龙工厂流水线」心智模型，不每步换无关比喻；"
+        "2) 聚焦增量：前序步骤已经实现的模块（如分词器、DataLoader、GPTModel、交叉熵损失）不要重抄代码或重讲定义，用括号一句话提醒即可；"
+        "3) 遇到新专业词先用括号写一句大白话，再给 2-3 个数字的极小手算例子，最后给只包含本步新增逻辑的精简代码（10-30行）和中文注释；"
+        "4) 主动点明这里对应原书哪一节，告诉学习者先看哪段最划算。"
         "用中文回答。"
     )
     if context:

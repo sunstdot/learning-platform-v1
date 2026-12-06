@@ -1,0 +1,406 @@
+{
+  "stepDetail": {
+    "background": {
+      "problem": "如何让 GPT 模型从无标注文本中学习通用语言能力，即实现一个完整的预训练循环，使模型能根据上下文预测下一个 token，并持续降低预测损失。",
+      "difficulty_without": "如果没有规范的预训练循环，模型无法稳定训练，可能出现梯度爆炸、不收敛、过拟合或生成质量差等问题，而且难以跟踪训练进度和进行模型选择。",
+      "analogy": "就像教一个孩子说话，你不停地给他看句子前半部分让他猜下一个词，每次猜错就给予纠正（梯度更新），每隔一段时间让他尝试说出一整段话（生成样例），看看他学得怎么样。监督他的纠正程度（loss）是否在慢慢变好。"
+    },
+    "knowledge_map": [
+      {
+        "id": "k1",
+        "name": "GPT 模型前向传播与损失计算",
+        "depends_on": [],
+        "book_ref": "4.1-4.4 GPT 模型架构",
+        "time_minutes": 15,
+        "mastery": "理解",
+        "quick_explain": "GPT 模型接收输入 token 索引序列，通过 token embedding、position embedding、多层 transformer block 和最后的线性层输出 logits，与目标 token 计算交叉熵损失。",
+        "full_explain": "GPT 模型的核心结构包括嵌入层、多头自注意力、层归一化、前馈网络，以及最终投影层。在前向传播时，输入形状为 (batch, seq_len) 的 token ids，经过嵌入和位置编码相加，再通过 dropout 后进入 N 层 transformer 块。每个块包含注意力计算、残差连接、层归一化、前馈网络和残差连接。最后经过最终层归一化和线性层得到形状为 (batch, seq_len, vocab_size) 的 logits。计算损失时，将 logits 展平为 (batch*seq_len, vocab_size)，目标展平为 (batch*seq_len)，使用交叉熵损失，忽略填充 token（通常为 -100）。公式：loss = CrossEntropyLoss(logits.view(-1, vocab_size), targets.view(-1))。",
+        "deep_direction": "了解不同位置编码方案（如旋转位置编码 RoPE）对长序列建模的影响，或探索预训练中的分词对齐和交叉熵变体（如标签平滑）。"
+      },
+      {
+        "id": "k2",
+        "name": "AdamW 优化器与学习率调度",
+        "depends_on": [],
+        "book_ref": "5.2 训练 LLM",
+        "time_minutes": 10,
+        "mastery": "能实现",
+        "quick_explain": "AdamW 是 Adam 优化器的权重衰减修正版，适合大模型训练。通常配合余弦退火或线性热身学习率调度。",
+        "full_explain": "AdamW 将权重衰减从自适应学习率中解耦，直接在更新前对权重进行衰减：θ = θ - η * (m_hat/(√v_hat + ε) + λ * θ)。在 PyTorch 中，可通过 torch.optim.AdamW(params, lr=lr, weight_decay=weight_decay) 实现。学习率调度常采用 get_cosine_schedule_with_warmup，前若干步线性增加学习率，然后余弦衰减到最小。代码示例：\n```python\noptimizer = torch.optim.AdamW(model.parameters(), lr=6e-4, weight_decay=0.1)\nscheduler = get_cosine_schedule_with_warmup(optimizer, num_warmup_steps=100, num_training_steps=total_steps)\n```",
+        "deep_direction": "比较 AdamW 与其他优化器（如 LION、Sophia）在大模型训练中的效率和内存占用。"
+      },
+      {
+        "id": "k3",
+        "name": "训练循环核心步骤：梯度清零、反向传播、参数更新",
+        "depends_on": [
+          "k1",
+          "k2"
+        ],
+        "book_ref": "5.2 训练 LLM",
+        "time_minutes": 15,
+        "mastery": "能实现",
+        "quick_explain": "训练循环中每个 batch 需要：optimizer.zero_grad() 清零梯度，loss.backward() 反向传播，optimizer.step() 更新参数，可选梯度裁剪防止梯度爆炸。",
+        "full_explain": "标准训练代码：\n```python\nfor step, batch in enumerate(train_loader):\n    optimizer.zero_grad()\n    input_ids = batch[:, :-1]\n    target_ids = batch[:, 1:]\n    logits = model(input_ids)\n    loss = cross_entropy(logits, target_ids)\n    loss.backward()\n    torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\n    optimizer.step()\n    scheduler.step()\n```\n注意：数据加载器返回的序列包含 [0:-1] 作为输入，[1:] 作为目标（自回归预测）。梯度裁剪防止 RNN 或 Transformer 中的梯度爆炸，常用阈值 1.0。每个 optimizer.step() 后调用 scheduler.step() 更新学习率。",
+        "deep_direction": "研究梯度累积、混合精度训练（AMP）和分布式训练策略（如 FSDP）如何影响循环实现。"
+      },
+      {
+        "id": "k4",
+        "name": "训练/评估模式切换与周期性评估",
+        "depends_on": [
+          "k1"
+        ],
+        "book_ref": "5.2 训练 LLM",
+        "time_minutes": 8,
+        "mastery": "能实现",
+        "quick_explain": "通过 model.train() 和 model.eval() 控制 dropout 和层归一化的行为；在评估时使用 torch.no_grad() 节省内存并加速，周期性在验证集上计算 loss 并生成文本样例。",
+        "full_explain": "在 PyTorch 中，model.train() 启用 dropout 和 batch normalization（如果有），model.eval() 则固定这些层。评估时必须使用 torch.no_grad() 上下文，禁止自动求导。代码结构：\n```python\ndef evaluate(model, val_loader):\n    model.eval()\n    total_loss = 0.0\n    with torch.no_grad():\n        for batch in val_loader:\n            ...\n            loss = ...\n            total_loss += loss.item()\n    model.train()\n    return total_loss / len(val_loader)\n```\n周期性评估通常每 N 步或每个 epoch 进行一次，同时生成文本样例来观察语言能力进步。",
+        "deep_direction": "探索评估时的困惑度（perplexity）计算及其与 loss 的关系，或研究评估时使用 beam search 生成多样性文本的方法。"
+      },
+      {
+        "id": "k5",
+        "name": "文本生成策略（贪心解码）",
+        "depends_on": [
+          "k1"
+        ],
+        "book_ref": "5.2 训练 LLM / 第2章",
+        "time_minutes": 10,
+        "mastery": "能实现",
+        "quick_explain": "给定一个起始 prompt，模型每次预测下一个 token 的 logits，选取概率最高的 token 拼接到序列后面，重复直到达到最大长度或产生结束符。",
+        "full_explain": "生成函数实现：\n```python\ndef generate(model, idx, max_new_tokens, context_length):\n    for _ in range(max_new_tokens):\n        idx_cond = idx[:, -context_length:]\n        with torch.no_grad():\n            logits = model(idx_cond)\n            logits = logits[:, -1, :]  # 取最后一个位置的 logits\n            probs = torch.softmax(logits, dim=-1)\n            idx_next = torch.argmax(probs, dim=-1, keepdim=True)\n            idx = torch.cat((idx, idx_next), dim=1)\n    return idx\n```\n训练中生成样例时，从训练集中选取一个起始词或特殊 token，调用该函数输出 token 序列，再用分词器解码为文本。",
+        "deep_direction": "研究温度采样、top-k 采样、nucleus 采样（top-p）等生成控制方法，提升生成文本的多样性和质量。"
+      },
+      {
+        "id": "k6",
+        "name": "训练监控与日志记录",
+        "depends_on": [
+          "k3",
+          "k4"
+        ],
+        "book_ref": "5.2 训练 LLM",
+        "time_minutes": 8,
+        "mastery": "能实现",
+        "quick_explain": "使用 print 或日志库定期输出当前 step、loss、学习率、验证 loss 等信息，并保存 loss 列表用于绘制曲线。",
+        "full_explain": "在每个 epoch 或每隔 N 步，打印格式如：`Step 100/1000 | Train Loss: 9.523 | Val Loss: 10.112`。收集所有损失值到列表，训练结束后使用 matplotlib 绘制曲线。此外，使用 tensorboard 或 wandb 记录指标更专业。基础代码：\n```python\ntrain_losses = []\nfor epoch in range(epochs):\n    for step, batch in enumerate(train_loader):\n        ...\n        train_losses.append(loss.item())\n        if step % 100 == 0:\n            val_loss = evaluate(model, val_loader)\n            print(f'Epoch {epoch}, Step {step}: Train Loss {loss.item():.4f}, Val Loss {val_loss:.4f}')\n```",
+        "deep_direction": "集成 wandb 或 TensorBoard 进行超参数跟踪、模型图可视化、样本生成对比等高级监控。"
+      }
+    ],
+    "action_steps": [
+      {
+        "order": 1,
+        "action": "环境 + 配置 + 数据流",
+        "detail": "新建 pretrain.py：下载 the-verdict.txt，定义唯一的 `GPT_CONFIG` / `TRAIN_CONFIG`，实现 `GPTDataset` + `create_dataloader_v1(token_ids, ...)`，按 90/10 划分并生成 train/val 两个 loader。\n\n**产出**：`the_verdict.txt`、`GPT_CONFIG`、`train_loader` / `val_loader`\n\n**过关断言**：`x.shape == (2,256)` 且 `torch.equal(x[0,1:], y[0,:-1])`（目标必须比输入右移一格），且 `len(val_loader) > 0`。\n\n吸收原第 1、2、4、8 节。",
+        "related_knowledge": []
+      },
+      {
+        "order": 2,
+        "action": "实现 GPT 模型前向（唯一一份）",
+        "detail": "在同一文件里加入 `LayerNorm` / `GELU` / `FeedForward` / `MultiHeadAttention` / `TransformerBlock` / `GPTModel`，统一用 **pre-norm + 因果掩码** 写法，配置全部从 `GPT_CONFIG` 读。\n\n**产出**：可直接实例化并前向的 `GPTModel`\n\n**过关断言**：`model(torch.randint(0,50257,(2,8))).shape == (2,8,50257)`，且参数量落在 1.62亿±0.01亿。\n\n吸收原第 3 节，并修正原第 7 节那份「无 mask + post-norm」的替代实现。",
+        "related_knowledge": [
+          "k1"
+        ]
+      },
+      {
+        "order": 3,
+        "action": "交叉熵损失",
+        "detail": "实现 `cross_entropy(logits, targets)`：把 `(B,T,V)` 展平为 `(B*T,V)`、`(B,T)` 展平为 `(B*T,)`，调用 `nn.CrossEntropyLoss(ignore_index=-100)`。\n\n**产出**：`cross_entropy()`\n\n**过关断言**：随机初始化模型上跑一次，loss 必须落在 **10.8 ± 0.3**（理论值 `-ln(1/50257)=10.825`）。这条断言是整套代码最灵敏的体检指标：错一位、错一层，它立刻偏离。\n\n吸收原第 5 节。",
+        "related_knowledge": [
+          "k1"
+        ]
+      },
+      {
+        "order": 4,
+        "action": "优化器 + 学习率调度",
+        "detail": "用 `torch.optim.AdamW` 建优化器并按参数名分组（含 `bias` / `ln` / `scale` / `shift` 的组 `weight_decay=0`）；用 `LambdaLR` 实现「线性 warmup 100 步 + 余弦衰减」，**得到一个真正有 `.step()` 的 scheduler 对象**。\n\n**产出**：`optimizer`、`scheduler`、`total_steps`\n\n**过关断言**：warmup 阶段 lr 单调递增；`scheduler.get_last_lr()[0]` 在最后一步 ≈ 0；两个参数组的 `weight_decay` 分别为 0.1 / 0.0。\n\n吸收原第 7 节，并补上原先缺失的 scheduler 对象（原第 10、11 节直接调用不存在的 `scheduler.step()`）。",
+        "related_knowledge": [
+          "k2"
+        ]
+      },
+      {
+        "order": 5,
+        "action": "评估函数 + 文本生成",
+        "detail": "实现 `evaluate_loss(model, data_loader, device)`：`model.eval()` + `torch.no_grad()` 遍历验证集，**按 token 数加权**求平均（不是按 batch 平均）。再实现 `generate_text_simple(model, idx, max_new_tokens, context_length)`，用贪心解码。\n\n**产出**：`evaluate_loss()`、`generate_text_simple()`\n\n**过关断言**：同一模型连跑两次 `evaluate_loss` 结果**完全相等**（证明 eval 模式生效）；生成序列长度 = 起始长度 + 50。\n\n吸收原第 9、6 节。两个函数放在一起，因为它们都是「只看不改」的诊断工具。",
+        "related_knowledge": [
+          "k4",
+          "k5"
+        ]
+      },
+      {
+        "order": 6,
+        "action": "主训练循环 + 日志",
+        "detail": "写双重循环：`optimizer.zero_grad()` → 前向 → loss → `backward()` → `clip_grad_norm_(max_norm=1.0)` → `optimizer.step()` → `scheduler.step()`；`global_step` 跨 epoch 累加；每 `eval_freq` 步**或 epoch 最后一步**打印 Train/Val Loss。\n\n**产出**：可跑完 10 个 epoch 的循环\n\n**过关断言**：训练 1 步后，某个参数张量 `not torch.equal(before, after)`。\n\n吸收原第 10、11 节。",
+        "related_knowledge": [
+          "k3",
+          "k6"
+        ]
+      },
+      {
+        "order": 7,
+        "action": "周期生成 + 保存 + 验收",
+        "detail": "每个 epoch 结束用固定开头生成 50 token 并打印；结束后 `torch.save(model.state_dict(), 'gpt_pretrained.pth')`；画 loss 曲线并保存 `loss_curve.png`（**训练与验证曲线必须共用同一 x 轴刻度**）。\n\n**产出**：`pretrain.py`、`gpt_pretrained.pth`、`loss_curve.png`\n\n**过关断言**：三个文件都存在；曲线从 ~10.8 起降；验证 loss 未持续高于训练 loss 且未反弹。\n\n吸收原第 12、13、14 节。",
+        "related_knowledge": [
+          "k5",
+          "k6"
+        ]
+      }
+    ],
+    "practice": [
+      {
+        "level": "复现",
+        "task": "按 7 节顺序写出 pretrain.py，跑通全部 7 条过关断言，产出 gpt_pretrained.pth 与 loss_curve.png。",
+        "hint": "每一节跑完断言再进下一节，不要一次写完再调试——7 条断言里任何一条失败都指向一个很具体的位置。"
+      },
+      {
+        "level": "探索",
+        "task": "固定 seed=123，分别用 lr=1e-4 / 5e-4 / 1e-3 各跑一次，把三条 train loss 曲线画在同一张图上。",
+        "hint": "必须固定 seed 才能比较。观察 lr=1e-3 是否出现震荡或 NaN；lr=1e-4 是否在 350 步内几乎不降。"
+      },
+      {
+        "level": "巩固",
+        "task": "让 batch_size 保持 2，但每 4 个 batch 才更新一次参数（梯度累积），使有效 batch=8，并对比训练效果。",
+        "hint": "把 loss 除以 accumulation_steps 再 backward；每 4 步才 optimizer.step() + scheduler.step() + zero_grad()。注意第 6 节那个『注释掉 zero_grad 会震荡』的现象正是它的反面。"
+      },
+      {
+        "level": "检验",
+        "task": "写三个断言：① 一步训练后某参数发生变化；② evaluate_loss 连跑两次结果完全相等；③ 随机初始化时 loss ∈ [10.5, 11.1]。",
+        "hint": "三条分别对应第 6、5、3 节的过关断言。自己从零写一遍，比抄一遍有用得多。"
+      },
+      {
+        "level": "创新",
+        "task": "实现温度采样，用 temperature=0.5 / 1.0 / 1.5 各生成 100 token，对比贪心解码的多样性。",
+        "hint": "logits 除以温度后再 softmax，用 torch.multinomial 采样而非 argmax。低温趋于重复，高温出现拼写错误但仍像英文——配合下一节的 top-k 一起做效果更明显。"
+      }
+    ],
+    "self_test": {
+      "concept": [
+        {
+          "question": "为什么 `torch.equal(x[0, 1:], y[0, :-1])` 必须成立？如果目标序列没有右移一位会发生什么？",
+          "answer": "语言模型的任务是「看前面预测下一个」，所以位置 i 的输入必须对应位置 i+1 的目标。如果没有右移，模型被要求预测它已经看到的那个 token，loss 会迅速接近 0，但模型什么也没学到——生成时完全不能用。"
+        },
+        {
+          "question": "为什么随机初始化时 loss 必然约等于 10.825？偏离这个值通常说明什么？",
+          "answer": "初始化时模型对 50257 个 token 的预测接近均匀，正确 token 的概率是 1/50257，交叉熵 = -ln(1/50257) = 10.825。明显低于此值通常意味着模型看到了答案（因果掩码失效、目标未右移）；明显高于此值通常是 logits 被 softmax 了两次或输出头初始化异常。"
+        },
+        {
+          "question": "为什么评估时要同时用 `model.eval()` 和 `torch.no_grad()`？两者分别解决什么问题？",
+          "answer": "`model.eval()` 关掉 dropout，让同一份数据两次评估结果完全一致（可比）；`torch.no_grad()` 不建计算图，省显存和算力。前者解决「结果不可比」，后者解决「浪费」。两者互不替代。"
+        }
+      ],
+      "code": [
+        {
+          "question": "补全训练循环中缺失的一行：\nfor step, (x, y) in enumerate(train_loader, start=1):\n    x, y = x.to(device), y.to(device)\n    logits = model(x)\n    loss = cross_entropy(logits, y)\n    loss.backward()\n    ____________________________   # 梯度裁剪\n    optimizer.step()\n    scheduler.step()",
+          "answer": "torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)"
+        },
+        {
+          "question": "写一个 evaluate_loss(model, data_loader, device)，返回按 token 数加权的平均损失，并保证不遗留 eval 模式。",
+          "answer": "@torch.no_grad()\ndef evaluate_loss(model, data_loader, device):\n    model.eval()\n    total_loss, total_tokens = 0.0, 0\n    for x, y in data_loader:\n        x, y = x.to(device), y.to(device)\n        loss = cross_entropy(model(x), y)\n        n = y.numel()\n        total_loss += loss.item() * n\n        total_tokens += n\n    return total_loss / total_tokens\n\n# 调用方负责在训练前 model.train()，评估函数不替调用方切回来"
+        }
+      ],
+      "open": [
+        {
+          "question": "训练到约 300 步时，验证 loss 开始连续 3 次评估都上升，而训练 loss 仍在下降。你会先查哪三件事？",
+          "thinking_direction": "先排除假象：数据太少导致 val 本身噪声大（只有 3~4 个评估点）；再排除配置：dropout 是否在评估时关掉了、val_loader 是否混入了训练数据。如果都正常，才是真过拟合——在 350 步的规模上更可能是『数据太少的噪声』而非真过拟合，应优先考虑增加数据或延长评估间隔，而不是急着加正则化。"
+        }
+      ]
+    },
+    "debug_guide": {
+      "common_bugs": [
+        {
+          "symptom": "第一步的 loss 明显低于 10.8（例如 5~7）",
+          "cause": "模型看到了答案：因果掩码没生效，或 targets 没右移一位。",
+          "fix": "检查 `scores.masked_fill(self.mask[:n, :n], float(\"-inf\"))` 是否存在；跑断言 `torch.equal(x[0,1:], y[0,:-1])`。"
+        },
+        {
+          "symptom": "loss 卡在 10.8 附近几乎不动",
+          "cause": "scheduler 过快降到 0（total_steps 少乘 num_epochs）、梯度未清零导致相互抵消、或 optimizer 没拿到参数。",
+          "fix": "回到第 4、6 节的三条断言逐条验证；打印 `scheduler.get_last_lr()[0]` 确认它不是从第 30 步起就接近 0。"
+        },
+        {
+          "symptom": "loss 变成 NaN",
+          "cause": "学习率过大或梯度爆炸。",
+          "fix": "降低学习率（1e-4），并**降低** max_norm（例如 0.5）；确认 warmup 已生效（第一步 lr 应该很小）。注意：调大 max_norm 会让情况更糟。"
+        },
+        {
+          "symptom": "loss_curve.png 里验证曲线跑到训练曲线很远的地方",
+          "cause": "验证点横坐标用的是 `i * eval_freq` 反推，而不是训练时真实记录的 global_step。",
+          "fix": "和第 6 节一样，每次评估时 `eval_steps.append(global_step)`，画图时直接用它。"
+        },
+        {
+          "symptom": "训练速度极慢，GPU 利用率低",
+          "cause": "batch_size 太小、数据在 CPU 上、或模型根本没搬到 GPU。",
+          "fix": "确认 `model.to(device)` 和 `x.to(device)` 都在；把 `batch_size` 提到 8~16；先打印 `torch.cuda.is_available()` 确认真的在用 GPU。"
+        }
+      ],
+      "performance_checklist": [
+        "每一步都调用 optimizer.zero_grad()，且在第 4 步（backward）之前",
+        "clip_grad_norm_ 在 backward 之后、optimizer.step() 之前",
+        "scheduler.step() 每个训练步调用一次，不是每个 epoch",
+        "evaluate_loss 内部 model.eval()，调用方评估完手动 model.train()",
+        "eval_steps 记录的是真实 global_step，不是 i * eval_freq",
+        "随机种子固定（torch.manual_seed），否则超参对比没有意义"
+      ]
+    },
+    "related_reading": {
+      "must_read": [
+        {
+          "chapter": "5.2 训练 LLM",
+          "title": "预训练循环实现",
+          "why": "本章详细描述了完整的 train_model_simple 函数，是本步骤的核心参考。"
+        },
+        {
+          "chapter": "4.1-4.4 GPT 模型架构",
+          "title": "GPT 模型组件",
+          "why": "理解模型内部结构对于实现正确的前向传播至关重要。"
+        }
+      ],
+      "optional": [
+        {
+          "chapter": "2.4 添加特殊上下文token",
+          "title": "特殊 token 处理",
+          "why": "帮助理解 <|endoftext|> 等 token 在数据拼接和生成中的作用。"
+        },
+        {
+          "chapter": "1.3 构建和使用 LLM 的步骤",
+          "title": "预训练与微调节流程",
+          "why": "提供宏观视角，理解预训练在整个 LLM 开发中的位置。"
+        }
+      ],
+      "extend": [
+        {
+          "chapter": "PyTorch 官方文档",
+          "title": "混合精度训练与分布式训练",
+          "why": "学习如何加速大型模型的预训练并扩展到多 GPU 环境。"
+        },
+        {
+          "chapter": "论文 'Attention Is All You Need'",
+          "title": "Transformer 原始架构",
+          "why": "深入理解注意力机制和残差连接的设计动机。"
+        }
+      ]
+    },
+    "learning_radar": {
+      "experts": [
+        {
+          "name": "Andrej Karpathy",
+          "title": "前OpenAI、Tesla AI负责人，知名AI教育家",
+          "relevance": "他的视频《Let's build GPT》从零开始完整实现GPT预训练，与本步骤的代码目标高度吻合。",
+          "quote": "We are going to build GPT from scratch, in code, spelled out.",
+          "links": {
+            "youtube": "https://www.youtube.com/watch?v=kCc8FmEb1nY",
+            "twitter": "https://twitter.com/karpathy",
+            "homepage": "https://karpathy.ai/"
+          }
+        },
+        {
+          "name": "Sebastian Raschka",
+          "title": "机器学习研究员，《Build a Large Language Model (From Scratch)》作者",
+          "relevance": "该书第5章提供了训练LLM的完整实现（如train_model_simple函数），是本步骤的直接参考来源。",
+          "quote": "Training a model involves iterating over training data batches, computing the loss, and updating the model weights using an optimizer.",
+          "links": {
+            "homepage": "https://sebastianraschka.com/",
+            "twitter": "https://twitter.com/rasbt",
+            "github": "https://github.com/rasbt"
+          }
+        },
+        {
+          "name": "Alec Radford",
+          "title": "OpenAI研究员，GPT系列第一作者",
+          "relevance": "其2018年论文《Improving Language Understanding by Generative Pre-Training》奠定了GPT预训练范式。",
+          "quote": "Our approach utilizes a two-stage training procedure. First, we use a language modeling objective on the unlabeled data to learn the initial parameters of a neural network model."
+        }
+      ],
+      "readings": [
+        {
+          "type": "video",
+          "title": "Let's build GPT: from scratch, in code, spelled out.",
+          "author": "Andrej Karpathy",
+          "why": "手把手演示GPT的构建与训练，直观展示预训练循环的每个步骤，适合跟随编码。",
+          "url": "https://www.youtube.com/watch?v=kCc8FmEb1nY",
+          "year": 2023
+        },
+        {
+          "type": "paper",
+          "title": "Improving Language Understanding by Generative Pre-Training",
+          "author": "Alec Radford et al.",
+          "why": "GPT预训练的原始论文，说明了无监督预训练与损失函数的设计逻辑。",
+          "url": "https://cdn.openai.com/research-covers/language-unsupervised/language_understanding_paper.pdf",
+          "year": 2018
+        },
+        {
+          "type": "course",
+          "title": "how-to-train-your-gpt",
+          "author": "Raiyan Yahya",
+          "why": "提供从零训练语言模型的完整代码和解释，包括训练循环、数据加载和评估，可直接参考实现。",
+          "url": "https://github.com/raiyanyahya/how-to-train-your-gpt",
+          "year": 2024
+        },
+        {
+          "type": "book",
+          "title": "Build a Large Language Model (From Scratch) - Chapter 5",
+          "author": "Sebastian Raschka",
+          "why": "本书第5.2节详细讲授训练LLM的主循环，对应本步骤所需的train_model_simple实现。",
+          "year": 2024
+        },
+        {
+          "type": "paper",
+          "title": "Decoupled Weight Decay Regularization",
+          "author": "Ilya Loshchilov, Frank Hutter",
+          "why": "提出AdamW优化器，成为训练大模型的标准选择，理解其原理有助于稳定训练。",
+          "url": "https://arxiv.org/abs/1711.05101",
+          "year": 2017
+        },
+        {
+          "type": "blog",
+          "title": "Language Modeling with nn.Transformer and torchtext",
+          "author": "PyTorch",
+          "why": "官方教程展示如何用PyTorch编写Transformer语言模型训练循环，包含数据处理、训练与评估。",
+          "url": "https://pytorch.org/tutorials/beginner/transformer_tutorial.html",
+          "year": 2023
+        }
+      ],
+      "concepts": [
+        {
+          "term": "预训练循环（Training Loop）",
+          "explanation": "反复进行前向传播、损失计算、反向传播和参数更新的迭代过程。典型结构：for batch in dataloader: optimizer.zero_grad(); loss = model(batch); loss.backward(); optimizer.step();",
+          "why_needed": "是整个预训练脚本的核心骨架，必须正确实现才能让模型从数据中学习。"
+        },
+        {
+          "term": "AdamW 优化器",
+          "explanation": "Adam优化器的修正版本，将权重衰减（L2正则化）从梯度更新中解耦，提高了泛化性能。通常在PyTorch中通过torch.optim.AdamW(model.parameters(), lr, weight_decay)调用。",
+          "why_needed": "是目前训练GPT或大语言模型最常用的优化器，能有效防止过拟合并加速收敛。"
+        },
+        {
+          "term": "梯度清零（zero_grad）",
+          "explanation": "每个训练批次前必须调用optimizer.zero_grad()，清除上一步计算遗留的梯度，否则梯度会累积导致更新错误。",
+          "why_needed": "忘记清零是最常见的训练bug之一，导致梯度爆炸或不收敛，必须在循环中正确处理。"
+        },
+        {
+          "term": "train/eval 模式",
+          "explanation": "通过model.train()启用dropout和batch norm的更新；model.eval()则固定这些层的行为。评估时还要使用torch.no_grad()禁止梯度计算以节省显存。",
+          "why_needed": "确保训练和评估时模型行为正确，避免评估时dropout随机性干扰loss计算和文本生成。"
+        },
+        {
+          "term": "周期性评估（Periodic Evaluation）",
+          "explanation": "每隔一定步数或每个epoch在验证集上计算损失，并用当前模型生成样本文本，观察训练进度和生成质量。",
+          "why_needed": "帮助开发者及时发现过拟合、不收敛等问题，并决定是否需要调整超参数或提前停止。"
+        },
+        {
+          "term": "梯度裁剪（Gradient Clipping）",
+          "explanation": "在反向传播后、参数更新前，通过torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm)限制梯度的最大范数，防止梯度爆炸。",
+          "why_needed": "训练深层Transformer时，梯度可能变得很大，裁剪能稳定训练过程，使loss顺利下降。"
+        }
+      ]
+    }
+  },
+  "aiCache": {
+    "autopilot": {
+      "0": "# 第 1 节 · 环境 + 配置 + 数据流\n\n**接手位置**：新建 `pretrain.py`。这一节结束时，文件里只有配置和数据，还没有模型。\n**本节产出**：`the_verdict.txt`、`GPT_CONFIG` / `TRAIN_CONFIG`、`create_dataloader_v1()`、`train_loader` / `val_loader`\n**过关断言**：一个 batch 的形状是 `(2, 256)`，目标正好比输入右移一格，且 `val_loader` 能取出至少一批\n\n---\n\n## 1. 类比：开火之前只干三件事\n\n做一顿饭不是从切菜开始的，是从「买齐食材、定好分量、摆好砧板」开始的。\n这一节就是这三件事：**拿到文本**、**写下唯一的一份参数表**、**把文本切成模型能吃的一口一口**。\n\n- 食材 = `the-verdict.txt`（约 2 万 token 的英文短篇）\n- 参数表 = `GPT_CONFIG` 一个字典\n- 砧板 = `DataLoader`，每次递给你 2 条、每条 256 个 token\n\n三样里最容易被忽视、但最影响后面全部 6 节的是第二样。\n\n---\n\n## 2. 为什么「唯一配置源」这一节就要定死\n\n旧流程里，每一节都自己写一遍 `vocab_size=50257, emb_dim=768...`，结果是到第 7 节悄悄换成了 `emb_dim=64`，最后组装时对不上号。\n\n从这一条开始改：**`GPT_CONFIG` 只在这里出现一次，后面每一节都从它读。** 想改模型大小，只改这一处。\n\n```python\nGPT_CONFIG = {\n    \"vocab_size\": 50257,      # GPT-2 词表大小，与 tiktoken 的 gpt2 编码器严格对应\n    \"context_length\": 256,    # 一次最多看 256 个 token\n    \"emb_dim\": 768,           # 每个 token 变成 768 维向量\n    \"n_layers\": 12,           # 12 层 Transformer\n    \"n_heads\": 12,            # 每层 12 个注意力头\n    \"dropout\": 0.1,\n}\nTRAIN_CONFIG = {\n    \"batch_size\": 2, \"lr\": 5e-4, \"weight_decay\": 0.1,\n    \"num_epochs\": 10, \"eval_freq\": 100, \"max_new_tokens\": 50,\n    \"warmup_steps\": 100, \"max_norm\": 1.0, \"seed\": 123,\n}\n```\n\n`vocab_size` 和 `tiktoken.get_encoding(\"gpt2\")` 必须一致。如果这两个数对不上，模型里 50257 个词的输出头就有一维永远不该被激活，loss 会卡在一个奇怪的值上——第 3 节那条 `10.8` 断言能立刻抓住这种情况。\n\n---\n\n## 3. 十个字段，分别是什么\n\n| 字段 | 含义 | 类比 |\n|---|---|---|\n| `vocab_size` | 词表有多少个 token | 调色盘上有多少种颜色 |\n| `context_length` | 一次最多看多少 token | 你的工作记忆容量 |\n| `emb_dim` | 每个 token 变成多长的向量 | 描述一个词用多少个形容词 |\n| `n_layers` | 堆叠多少层 Transformer | 反复加工几遍 |\n| `n_heads` | 每层的注意力分几组看 | 几个不同角度的审稿人 |\n| `dropout` | 训练时随机丢掉的概率 | 故意遮住一部分字，逼你别靠死记 |\n| `batch_size` | 一次喂几条样本 | 一次烤几个 |\n| `lr` | 每步更新迈多大 | 每一步的步幅 |\n| `warmup_steps` | 前多少步把 lr 从 0 升上来 | 先热身再冲刺 |\n| `max_norm` | 梯度裁剪的上限 | 每一步最多让你挪这么远 |\n\n`max_new_tokens` 只影响「每轮打印的样例有多长」，不影响训练。\n\n---\n\n## 4. 数据管道：一次只做一件事\n\n```python\nimport os, urllib.request, torch\nfrom torch.utils.data import Dataset, DataLoader\nimport tiktoken\n\nURL = \"https://raw.githubusercontent.com/rasbt/LLMs-from-scratch/main/ch02/01_main-chapter-code/the-verdict.txt\"\nFILE = \"the_verdict.txt\"\nif not os.path.exists(FILE):\n    urllib.request.urlretrieve(URL, FILE)\n\nwith open(FILE, \"r\", encoding=\"utf-8\") as f:\n    raw_text = f.read()\n\ntokenizer = tiktoken.get_encoding(\"gpt2\")\nall_ids = tokenizer.encode(raw_text, allowed_special={\"<|endoftext|>\"})\n\n\nclass GPTDataset(Dataset):\n    \"\"\"把一长串 token 切成很多个 (输入, 目标) 窗口。\"\"\"\n    def __init__(self, token_ids, context_length, stride):\n        self.input_ids, self.target_ids = [], []\n        # 起点每走 stride 个 token，就切一个长 context_length 的窗口\n        for i in range(0, len(token_ids) - context_length, stride):\n            self.input_ids.append(torch.tensor(token_ids[i:i + context_length]))\n            # 目标 = 同一个窗口，整体右移一位\n            self.target_ids.append(torch.tensor(token_ids[i + 1:i + context_length + 1]))\n\n    def __len__(self):\n        return len(self.input_ids)\n\n    def __getitem__(self, i):\n        return self.input_ids[i], self.target_ids[i]\n\n\ndef create_dataloader_v1(token_ids, context_length, stride, batch_size,\n                         shuffle=True, drop_last=True):\n    ds = GPTDataset(token_ids, context_length, stride)\n    return DataLoader(ds, batch_size=batch_size, shuffle=shuffle,\n                      drop_last=drop_last, num_workers=0)\n\n\ncfg, tr = GPT_CONFIG, TRAIN_CONFIG\n\n# 90 / 10 顺序切分：验证集完全在训练集之后，模型训练时一个字都没见过\nsplit_idx = int(0.9 * len(all_ids))\ntrain_ids, val_ids = all_ids[:split_idx], all_ids[split_idx:]\n\ntrain_loader = create_dataloader_v1(train_ids, cfg[\"context_length\"], cfg[\"context_length\"],\n                                    tr[\"batch_size\"], shuffle=True, drop_last=True)\nval_loader = create_dataloader_v1(val_ids, cfg[\"context_length\"], cfg[\"context_length\"],\n                                  tr[\"batch_size\"], shuffle=False, drop_last=False)\n```\n\n整个函数只有一个动作：**从第 `i` 个位置取 256 个 token 当题目，从第 `i+1` 个位置取 256 个 token 当答案。**\n\n以 `context_length=4`、`stride=4` 为例，token 序列 `[A,B,C,D,E,F,G,H]`：\n\n- 窗口 1：输入 `[A,B,C,D]`，目标 `[B,C,D,E]`\n- 窗口 2：输入 `[E,F,G,H]`，目标 `[F,G,H,?]`（`?` 超出末尾，所以起点只走到 `len-4` 为止）\n\n模型在输入的第 0 个位置看到 `A`，要预测 `B`；在第 1 个位置看到 `A,B`，要预测 `C`……**一个窗口里其实同时包含 256 个训练信号**，这也是为什么小模型几百步就能学到东西。\n\n---\n\n## 5. 三个以后不会再重复讲的细节\n\n**① 为什么 `stride = context_length`。**\n窗口首尾相接、互不重叠。设成 128 会让样本量翻倍，但相邻两个样本有 128 个 token 一模一样，对预训练帮助不大，只是多花显存。\n\n**② 为什么训练 `drop_last=True`、验证 `drop_last=False`。**\n训练要保证每个 batch 形状一致；验证要覆盖全部数据，最后一批短一点无所谓——第 5 节算平均损失时会**按 token 数加权**，不会因为最后一批小就算偏。\n\n**③ 为什么 90/10 按位置切，不随机抽。**\n文本有时序。随机抽点会破坏上下文，而且会让模型从「未来」偷看。按位置切，验证集是文本的最后 10%，物理上不可能被训练碰到。\n\n---\n\n## 6. 过关断言\n\n```python\nx, y = next(iter(train_loader))\nassert x.shape == (2, 256) and y.shape == (2, 256), x.shape\nassert torch.equal(x[0, 1:], y[0, :-1]), \"目标必须正好是输入右移一格\"\nassert len(val_loader) > 0, \"验证集太短，切不出一个窗口\"\nprint(\"✅ 第 1 节通过：\", len(all_ids), \"tokens,\", len(train_loader), \"个 batch/epoch\")\n```\n\n第二条断言是这里最值钱的一条。它不是「看起来差不多」，而是**逐元素相等**——只要有人把 `i+1` 写成 `i+2`，它立刻失败。这种断言比读十行代码管用。\n\n`len(train_loader)` 打印出来大概是 35 左右（《判决》约 1.8 万训练 token，256 一窗）。**记住这个数**，第 6 节要拿它算 `total_steps`；第 4 节建 scheduler 时也用它。\n\n---\n\n## 7. 故意做坏一次\n\n把 `split_idx` 改成 `int(0.999 * len(all_ids))`，让验证集只剩几十个 token，再跑断言。\n\n你会看到 `len(val_loader) > 0` 失败——这就是「空 loader」长什么样。以后（第 6 节）看到 `evaluate_loss` 报 `ZeroDivisionError`，你会立刻想起是这里。\n\n改回来，进入第 2 节。\n",
+      "1": "# 第 2 节 · 模型前向\n\n**接手位置**：在 `pretrain.py` 里，第 1 节代码下方。\n**本节产出**：`GPTModel` 类\n**过关断言**：输出形状 `(2, 8, 50257)`，参数量 ≈ 1.62 亿\n\n---\n\n## 1. 类比：一条有五个车间的流水线\n\n一句话进厂，五个车间依次加工，最后从出口吐出「下一个词是谁」的分数表：\n\n```\ntoken id  →  查词向量  →  加位置信息  →  12 层加工  →  归一化  →  映射成 50257 个分数\n```\n\n五个车间里，前两个是「查表」，最后一个是「打分」，中间 12 层是真正干活的地方。\n**这一节唯一的新东西，是把这个流水线串起来**——每一层在前面几节课都写过了。\n\n---\n\n## 2. 数据在这个流水线里长什么样\n\n```\n输入 idx:            (2, 8)           ← batch 2 条，每条 8 个 token\n↓ 查词向量\ntoken 嵌入:          (2, 8, 768)\n↓ 加位置嵌入（广播）\nx:                   (2, 8, 768)\n↓ 12 层 Transformer（形状不变，每层都是 768 → 768）\nx:                   (2, 8, 768)\n↓ 最后一层归一化\nx:                   (2, 8, 768)\n↓ 线性层 768 → 50257\nlogits:              (2, 8, 50257)    ← 每个位置都给出「下一个词」的全部分数\n```\n\n注意出口是 **每个位置** 都有 50257 个分数，不是只有最后一个位置。因为训练时输入 8 个 token、目标也是 8 个 token，每个位置都要算一次损失——这叫「一次前向，256 个监督信号」，是 Transformer 训练效率的来源。\n\n---\n\n## 3. 代码（全文只出现这一次）\n\n```python\nimport torch, torch.nn as nn\n\n\nclass LayerNorm(nn.Module):\n    \"\"\"与 GPT-2 一致：可学习的 scale / shift，但没有 bias。\"\"\"\n    def __init__(self, emb_dim, eps=1e-5):\n        super().__init__()\n        self.eps = eps\n        self.scale = nn.Parameter(torch.ones(emb_dim))\n        self.shift = nn.Parameter(torch.zeros(emb_dim))\n\n    def forward(self, x):\n        mean = x.mean(dim=-1, keepdim=True)\n        var = x.var(dim=-1, unbiased=False, keepdim=True)\n        return self.scale * (x - mean) / torch.sqrt(var + self.eps) + self.shift\n\n\nclass GELU(nn.Module):\n    \"\"\"GPT-2 用的 GELU 近似式。\"\"\"\n    def forward(self, x):\n        return 0.5 * x * (1 + torch.tanh(\n            torch.sqrt(torch.tensor(2.0 / torch.pi)) * (x + 0.044715 * x ** 3)\n        ))\n\n\nclass FeedForward(nn.Module):\n    \"\"\"先膨胀 4 倍，再压回来。\"\"\"\n    def __init__(self, cfg):\n        super().__init__()\n        self.layers = nn.Sequential(\n            nn.Linear(cfg[\"emb_dim\"], 4 * cfg[\"emb_dim\"]),\n            GELU(),\n            nn.Linear(4 * cfg[\"emb_dim\"], cfg[\"emb_dim\"]),\n        )\n\n    def forward(self, x):\n        return self.layers(x)\n\n\nclass MultiHeadAttention(nn.Module):\n    def __init__(self, d_in, d_out, context_length, dropout, num_heads, qkv_bias=False):\n        super().__init__()\n        assert d_out % num_heads == 0\n        self.d_out, self.num_heads = d_out, num_heads\n        self.head_dim = d_out // num_heads\n        self.W_query = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_key = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.W_value = nn.Linear(d_in, d_out, bias=qkv_bias)\n        self.out_proj = nn.Linear(d_out, d_out)\n        self.dropout = nn.Dropout(dropout)\n        # 上三角为 True：位置 i 不允许看到 j > i 的 token（因果掩码）\n        self.register_buffer(\n            \"mask\",\n            torch.triu(torch.ones(context_length, context_length), diagonal=1).bool(),\n            persistent=False,   # 不写进 state_dict\n        )\n\n    def forward(self, x):\n        b, n, _ = x.shape\n        Q = self.W_query(x).view(b, n, self.num_heads, self.head_dim).transpose(1, 2)\n        K = self.W_key(x).view(b, n, self.num_heads, self.head_dim).transpose(1, 2)\n        V = self.W_value(x).view(b, n, self.num_heads, self.head_dim).transpose(1, 2)\n\n        scores = Q @ K.transpose(2, 3) / self.head_dim ** 0.5\n        scores = scores.masked_fill(self.mask[:n, :n], float(\"-inf\"))\n        weights = self.dropout(torch.softmax(scores, dim=-1))\n\n        ctx = (weights @ V).transpose(1, 2).contiguous().view(b, n, self.d_out)\n        return self.out_proj(ctx)\n\n\nclass TransformerBlock(nn.Module):\n    \"\"\"Pre-LN + 残差：先归一化，再进子层，最后加回原值。\"\"\"\n    def __init__(self, cfg):\n        super().__init__()\n        self.att = MultiHeadAttention(cfg[\"emb_dim\"], cfg[\"emb_dim\"],\n                                      cfg[\"context_length\"], cfg[\"dropout\"], cfg[\"n_heads\"])\n        self.ff = FeedForward(cfg)\n        self.norm1 = LayerNorm(cfg[\"emb_dim\"])\n        self.norm2 = LayerNorm(cfg[\"emb_dim\"])\n        self.drop_shortcut = nn.Dropout(cfg[\"dropout\"])\n\n    def forward(self, x):\n        x = x + self.drop_shortcut(self.att(self.norm1(x)))\n        x = x + self.drop_shortcut(self.ff(self.norm2(x)))\n        return x\n\n\nclass GPTModel(nn.Module):\n    def __init__(self, cfg):\n        super().__init__()\n        self.tok_emb = nn.Embedding(cfg[\"vocab_size\"], cfg[\"emb_dim\"])\n        self.pos_emb = nn.Embedding(cfg[\"context_length\"], cfg[\"emb_dim\"])\n        self.drop_emb = nn.Dropout(cfg[\"dropout\"])\n        self.trf_blocks = nn.Sequential(*[TransformerBlock(cfg) for _ in range(cfg[\"n_layers\"])])\n        self.final_norm = LayerNorm(cfg[\"emb_dim\"])\n        self.out_head = nn.Linear(cfg[\"emb_dim\"], cfg[\"vocab_size\"], bias=False)\n\n    def forward(self, idx):\n        _, seq_len = idx.shape\n        pos = torch.arange(seq_len, device=idx.device)\n        x = self.tok_emb(idx) + self.pos_emb(pos)   # (B,T,768) 广播相加\n        x = self.drop_emb(x)\n        x = self.trf_blocks(x)\n        x = self.final_norm(x)\n        return self.out_head(x)                      # (B,T,50257)\n```\n\n---\n\n## 4. 三个决定了「对不对」的地方\n\n**① 因果掩码（`masked_fill` + `-inf`）**\n位置 `i` 的 token 不允许看到 `j > i`。没有它，模型在预测第 `i+1` 个词时能直接看到答案——训练 loss 会飞速掉到 0.1，但一旦进入生成阶段就全是乱码。这是本项目最容易犯、也最难自己发现的错。\n\n**② Pre-LN 而非 Post-LN**\n`x = x + att(norm1(x))`，先归一化再进子层。GPT-2 就是这么写的；写成 `x = norm1(x + att(x))` 也能训，但和预训练权重对不上，第 15 节加载权重会直接报错。\n\n**③ 位置嵌入用「相加」而不是「拼接」**\n`tok_emb + pos_emb`，768 维还是 768 维，后面每一层都不用改形状。\n\n---\n\n## 5. 小数字手算一遍\n\n假设 `B=1, T=3, V=10, emb_dim=6, n_layers=1, n_heads=1`：\n\n| 阶段 | 形状 |\n|---|---|\n| 输入 idx | `(1, 3)` |\n| 查词向量 | `(1, 3, 6)` |\n| 加位置向量（`pos_emb` 形状 `(3,6)`，广播） | `(1, 3, 6)` |\n| 1 层 Transformer | `(1, 3, 6)` |\n| 输出头 `Linear(6, 10)` | `(1, 3, 10)` |\n\n3 个位置，每个位置 10 个分数，一共 30 个数字。这 30 个数字就是「3 个位置各自认为下一个词是 10 个候选中的哪个」。\n\n---\n\n## 6. 过关断言\n\n```python\ntorch.manual_seed(TRAIN_CONFIG[\"seed\"])\nmodel = GPTModel(GPT_CONFIG)\n\ndummy = torch.randint(0, GPT_CONFIG[\"vocab_size\"], (2, 8))\nlogits = model(dummy)\n\nassert logits.shape == (2, 8, 50257), logits.shape\n\nn_params = sum(p.numel() for p in model.parameters())\nprint(f\"参数量: {n_params:,}\")          # 期望 162,419,712\nassert 1.61e8 < n_params < 1.63e8, n_params\nprint(\"✅ 第 2 节通过\")\n```\n\n---\n\n## 7. 为什么是 1.62 亿，而不是常说的 1.24 亿\n\n这两个数字都对，区别在**输出头是否和词向量共享权重**：\n\n| 部件 | 参数量 |\n|---|---|\n| token 嵌入 | 38,597,376 |\n| 位置嵌入 | 196,608 |\n| 12 层 Transformer | 85,026,816 |\n| 最终 LayerNorm | 1,536 |\n| **小计** | **123,822,336 ≈ 1.24 亿** ← 「GPT-2 124M」这个名字的由来 |\n| 输出头（独立的） | 38,597,376 |\n| **合计** | **162,419,712** |\n\n原版 GPT-2 让输出头复用词向量（weight tying），所以只有 124M。本项目写成独立输出头，多出 3860 万。\n\n这不是 bug，但**在第 15 节加载官方权重时必须显式 tie**，否则 `load_state_dict` 会报 `Missing key(s)`。这条现在记住，比到时候 debug 半小时划算。\n\n---\n\n## 8. 故意做坏一次\n\n把 `scores.masked_fill(...)` 这一行注释掉，跑到第 3 节，你会看到 loss 从 10.8 直接往 0.5 掉——**快得不正常**。\n\n再把生成打开，输出会是「每个位置都用到了未来 token」的乱码。\n\n两个现象合起来，就是「没有因果掩码」最典型的指纹。这是整个项目里最值得亲手做一次的实验。\n",
+      "2": "# 第 3 节 · 交叉熵损失\n\n**接手位置**：`pretrain.py`，第 2 节下方。\n**本节产出**：`cross_entropy()`\n**过关断言**：随机初始化模型上，loss ∈ [10.5, 11.1]\n\n---\n\n## 1. 类比：批改一张 50257 选 1 的答题卡\n\n模型在每个位置交上来一张答题卡：50257 个候选，每个候选一个分数。\n标准答案只有一个。批改方式不是「对了加分、错了扣分」，而是：\n\n> **给正确答案打的分越高，扣分越少。**\n\n数学上就是 `-log(正确答案拿到的概率)`。正确答案概率 1.0 → 扣 0 分；概率 1/50257 → 扣 10.8 分。\n\n---\n\n## 2. 为什么要展平\n\n模型的输出是 `(B, T, V)` = `(2, 256, 50257)`，目标是 `(B, T)` = `(2, 256)`。\n`nn.CrossEntropyLoss` 只认二维的 `(N, V)` 和一维的 `(N)`。\n\n所以把 batch 和序列两个维度**合并**：\n\n```\n(2, 256, 50257)  →  (512, 50257)\n(2, 256)         →  (512,)\n```\n\n合并的意思是：**把这 2 条样本的 256 个位置，全部当成 512 道独立的选择题，一起批改，取平均。**\n这正是我们想要的——一个 batch 里的 512 个预测，权重完全一样。\n\n---\n\n## 3. 代码\n\n```python\nimport torch.nn.functional as F\n\n\ndef cross_entropy(logits, targets):\n    \"\"\"\n    logits:  (B, T, vocab_size)  未归一化的分数\n    targets: (B, T)              每个位置正确的 token id\n    返回:    标量，本 batch 所有位置的平均交叉熵\n    \"\"\"\n    B, T, V = logits.shape\n    return F.cross_entropy(logits.reshape(B * T, V), targets.reshape(B * T))\n```\n\n`F.cross_entropy` 内部已经做了 log-softmax，所以 `logits` **不要**再手动 softmax 一遍。多做一次是另一个经典 bug：loss 会变得很小但训练完全学不到东西。\n\n---\n\n## 4. 小数字手算：为什么是 10.8\n\n**初始化时**，模型对所有 50257 个词一视同仁，正确答案拿到 1/50257 的概率：\n\n```\nloss = -ln(1 / 50257) = ln(50257) = 10.825\n```\n\n这就是训练开始时你在日志里看到的那个数字。**它不是「模型很差」的随机数，而是一个可以被公式精确预测的常数。**\n\n再看一个三选一的迷你例子：\n`logits = [2.0, 1.0, 0.1]`，正确答案是第 0 个。\n\n```\nexp:        7.389, 2.718, 1.105     → 和 11.212\n概率:       0.659, 0.242, 0.099\nloss = -ln(0.659) = 0.417\n```\n\n如果正确答案是第 2 个（概率 0.099），loss 就是 `-ln(0.099) = 2.313`——**答得越离谱，扣得越多**，这就是梯度的来源。\n\n---\n\n## 5. 过关断言\n\n这是整个项目**最灵敏的一条断言**，请务必跑：\n\n```python\nmodel.eval()\nwith torch.no_grad():\n    xb, yb = next(iter(train_loader))\n    loss = cross_entropy(model(xb), yb)\n\nprint(f\"随机初始化 loss = {loss.item():.3f}\")     # 期望 10.825 ± 0.02\nassert 10.5 < loss.item() < 11.1, loss.item()\nprint(\"✅ 第 3 节通过\")\n```\n\n为什么它这么准？因为一个正确搭起来、且参数量在 1.6 亿量级的模型，对每个 token 的初始预测**必然接近均匀分布**。\n\n反之，这条断言失败说明的事情非常具体：\n\n| 偏差 | 通常意味着 |\n|---|---|\n| 明显 **低于** 10.8（比如 5~7） | 模型「看到答案了」：因果掩码没生效，或 targets 没右移 |\n| 明显 **高于** 10.8（比如 13+） | logits 被 softmax 过两次，或输出头初始化异常 |\n| 差一点点（如 10.6/11.0） | 通常是 seed 或 float 精度，可以接受 |\n\n记住这个对照表。后面任何一次「loss 看起来怪怪的」，先回到这里。\n\n---\n\n## 6. 一个必须知道的例外\n\n`ignore_index=-100` 这个参数在这里**用不上**——预训练数据是连续文本，每个位置都是真实有效的，没有 padding。\n\n但第 19 节做指令微调时，padding 位置会被填成 `-100`，那时它才开始起作用。这里知道了就行，不用写进去。\n",
+      "3": "# 第 4 节 · 优化器 + 学习率调度\n\n**接手位置**：`pretrain.py`，第 3 节下方。\n**本节产出**：`optimizer`、`scheduler`、`total_steps`\n**过关断言**：warmup 阶段 lr 单调递增；末步 lr ≈ 0；两组 `weight_decay` 分别为 0.1 / 0.0\n\n---\n\n## 1. 类比：教练和训练强度表\n\n- **优化器** = 教练。看过 loss 之后，决定哪块肌肉该加练、加多少。\n- **学习率** = 每次加练的强度。\n- **调度器** = 强度表。前 100 步先热身（从 0 慢慢升上去），之后一路缓慢降下来。\n\n为什么不能一上来就用最大学习率？因为初始化时参数全是随机的，梯度方向混乱，一大步迈出去可能直接炸到 NaN。先小步走稳了，再放开。\n\n---\n\n## 2. 两个必须分开处理的参数组\n\n不是所有参数都该被 weight decay 惩罚：\n\n| 参数 | 该不该衰减 | 为什么 |\n|---|---|---|\n| 权重矩阵（Linear / Embedding） | ✅ 要 | 抑制过大权重，对抗过拟合 |\n| bias | ❌ 不要 | 把 bias 推向 0 等于「关掉」这个神经元的偏置，不对 |\n| LayerNorm 的 `scale` / `shift` | ❌ 不要 | 它们是「归一化后的缩放和平移」，天然就在 0/1 附近，惩罚它们会破坏归一化 |\n\n我们的自定义 LayerNorm 用的是 `scale` / `shift` 两个名字，**不是** `weight` / `bias`。所以按名字过滤时这四个词都要写上——这是原流程里踩过的坑。\n\n---\n\n## 3. 代码\n\n```python\nimport math\nimport torch\n\ncfg, tr = GPT_CONFIG, TRAIN_CONFIG\n\ndecay, no_decay = [], []\nfor name, p in model.named_parameters():\n    if not p.requires_grad:\n        continue\n    if any(k in name for k in (\"bias\", \"ln\", \"scale\", \"shift\", \"norm\")):\n        no_decay.append(p)\n    else:\n        decay.append(p)\n\noptimizer = torch.optim.AdamW(\n    [\n        {\"params\": decay, \"weight_decay\": tr[\"weight_decay\"]},   # 0.1\n        {\"params\": no_decay, \"weight_decay\": 0.0},\n    ],\n    lr=tr[\"lr\"],\n)\n\nsteps_per_epoch = len(train_loader)\ntotal_steps = tr[\"num_epochs\"] * steps_per_epoch\nwarmup = tr[\"warmup_steps\"]\nscheduler = torch.optim.lr_scheduler.LambdaLR(\n    optimizer,\n    lr_lambda=lambda step: (\n        (step + 1) / warmup if step < warmup\n        else 0.5 * (1 + math.cos(math.pi * (step - warmup) / max(1, total_steps - warmup)))\n    ),\n)\nprint(f\"steps/epoch={steps_per_epoch}, total_steps={total_steps}\")\n```\n\n---\n\n## 4. 为什么这里一定要有 `scheduler` 对象\n\n原流程里，学习率是一个函数 `get_lr(it)`，注释写着「循环里手动赋值 `param_group['lr']`」；但主循环里写的是 `scheduler.step()`——而 `scheduler` 从来没被创建过，运行到那里直接 `NameError`。\n\n`LambdaLR` 把「算学习率」和「更新学习率」合成一个对象，`scheduler.step()` 每步调用一次就够了，不用手动碰 `param_groups`。\n\n顺带解决另一个问题：PyTorch 的 `LambdaLR` 保证学习率**永远不会超过初始 `lr`**（`lr_lambda` 返回值是个倍数），所以 `lr=5e-4` 是上限，不会因为 warmup 写错而爆掉。\n\n---\n\n## 5. 小数字例子：一条 lr 曲线\n\n假设 `total_steps = 350`，`warmup = 100`：\n\n| step | 阶段 | lr |\n|---|---|---|\n| 0 | warmup | 5e-4 × 1/100 = 5.0e-6 |\n| 50 | warmup | 5e-4 × 51/100 = 2.55e-4 |\n| 99 | warmup 末 | 5e-4 × 100/100 = 5.0e-4 |\n| 225 | 余弦中点 | 5e-4 × 0.5 = 2.5e-4 |\n| 349 | 最后一步 | 5e-4 × ≈0.0000 = ≈0 |\n\n形状是先 100 步直线上升，再一次平滑的山坡式下降。\n\n---\n\n## 6. 过关断言\n\n```python\nlrs = []\nfor _ in range(10):\n    lrs.append(optimizer.param_groups[0][\"lr\"])\n    scheduler.step()\n\n# 记得把 optimizer 和 scheduler 重置回初始状态（重新建一遍即可）\nassert all(lrs[i] < lrs[i + 1] for i in range(9)), f\"warmup 必须单调递增: {lrs}\"\nprint(\"✅ warmup 单调递增:\", [f\"{v:.2e}\" for v in lrs])\n\n# 重建后再验证末端\noptimizer = torch.optim.AdamW([{\"params\": decay, \"weight_decay\": 0.1},\n                               {\"params\": no_decay, \"weight_decay\": 0.0}], lr=tr[\"lr\"])\nscheduler = torch.optim.lr_scheduler.LambdaLR(\n    optimizer,\n    lr_lambda=lambda step: (\n        (step + 1) / warmup if step < warmup\n        else 0.5 * (1 + math.cos(math.pi * (step - warmup) / max(1, total_steps - warmup)))\n    ),\n)\nfor _ in range(total_steps):\n    scheduler.step()\nassert scheduler.get_last_lr()[0] < 1e-9, scheduler.get_last_lr()[0]\n\nassert optimizer.param_groups[0][\"weight_decay\"] == 0.1\nassert optimizer.param_groups[1][\"weight_decay\"] == 0.0\nprint(\"✅ 第 4 节通过\")\n```\n\n第二条断言（末端 lr ≈ 0）看起来多余，但它能抓住一个真实问题：如果 `total_steps` 用了 `len(train_loader)` 而没乘 `num_epochs`，余弦会在第 35 步就走完，后面 9 个 epoch 全在用 lr≈0 空转——**loss 会停住不动，而且看不出原因**。\n",
+      "4": "# 第 5 节 · 评估函数 + 文本生成\n\n**接手位置**：`pretrain.py`，第 4 节下方。\n**本节产出**：`evaluate_loss()`、`generate_text_simple()`\n**过关断言**：同一模型连跑两次 `evaluate_loss` 完全相等；生成长度 = 起始长度 + 50\n\n---\n\n## 1. 类比：体检和即兴演讲\n\n这两个函数是一对诊断工具，各自回答一个 loss 数字答不了的问题：\n\n- **`evaluate_loss`** = 让他去一条**没跑过的赛道**上测一次成绩。数字可比，但看不出「到底会不会跑」。\n- **`generate_text_simple`** = 让他**即兴说一段话**。不可比，但一眼就能看出「是不是只会背」。\n\n训练里真正让你安心的是两个一起看。\n\n---\n\n## 2. 评估函数：三个开关同时打开才算对\n\n```python\nimport torch\n\n\n@torch.no_grad()                    # ① 不建计算图：省显存，快\ndef evaluate_loss(model, data_loader, device):\n    model.eval()                    # ② 关掉 dropout\n    total_loss, total_tokens = 0.0, 0\n\n    for x, y in data_loader:\n        x, y = x.to(device), y.to(device)\n        loss = cross_entropy(model(x), y)     # 复用第 3 节的函数\n        n = y.numel()\n        total_loss += loss.item() * n         # ③ 按 token 数加权\n        total_tokens += n\n\n    return total_loss / total_tokens\n```\n\n**为什么是「按 token 数加权」而不是「按 batch 平均」？**\n最后一个 batch 可能只有 1 条而不是 2 条。如果对每个 batch 的均值再取平均，那 1 条样本就占了 1/2 的权重，实际只该占 1/17。数据越长、批次越不均匀，偏差越大。\n\n**为什么不用在里面调用 `model.train()`？**\n因为评估函数不该替调用方做主。第 6 节的主循环在每个 epoch 开头会显式 `model.train()`。评估函数只管「切进 eval，算完就走」，谁调用谁负责切回来——这样它才能在训练中途被安全调用。\n\n---\n\n## 3. 生成函数：一次只预测一个 token\n\n```python\ndef generate_text_simple(model, idx, max_new_tokens, context_length):\n    \"\"\"\n    idx: (1, T) 起始 token id\n    返回: (1, T + max_new_tokens)\n    \"\"\"\n    for _ in range(max_new_tokens):\n        idx_cond = idx[:, -context_length:]        # ① 只留最后 256 个\n        with torch.no_grad():\n            logits = model(idx_cond)\n        next_id = torch.argmax(logits[:, -1, :], dim=-1, keepdim=True)   # ② 取最后一个位置\n        idx = torch.cat([idx, next_id], dim=1)     # ③ 接上去\n    return idx\n```\n\n三个细节：\n\n**① 为什么要截断到 `context_length`。**\n位置嵌入表只有 256 行。序列一旦超过 256，`pos_emb(arange(257))` 就会越界报错。\n\n**② 为什么只取 `logits[:, -1, :]`。**\n前面位置的预测在上一轮已经用过了，这一轮只关心「下一个」。\n\n**③ 这里故意不调用 `model.eval()`。**\n生成函数会在训练中途被调用（第 7 节）。如果它内部悄悄把模型切成 eval，再悄悄切回来，一旦抛异常就卡在 eval 模式里，后面的训练就悄悄少了 dropout。所以：**模式由调用方管**。第 7 节会用 `with torch.no_grad(): model.eval(); ...; model.train()` 把整段包起来。\n\n---\n\n## 4. 小数字例子\n\n`vocab=5, context_length=4, idx=[1,2,3,4], max_new_tokens=2`\n\n| 轮次 | 输入 | 最后一个位置的 logits | argmax | 拼接后 |\n|---|---|---|---|---|\n| 1 | `[1,2,3,4]` | `[0.1, 0.5, 2.0, 1.2, 0.3]` | 2 | `[1,2,3,4,2]` |\n| 2 | `[2,3,4,2]`（截到最后 4 个） | `[1.0, 0.2, 0.8, 0.1, 3.0]` | 4 | `[1,2,3,4,2,4]` |\n\n注意第 2 轮：序列已经 5 个 token 了，截断成 `[2,3,4,2]` 才合法。\n\n---\n\n## 5. 过关断言\n\n```python\nmodel.eval()\nwith torch.no_grad():\n    l1 = evaluate_loss(model, val_loader, device)\n    l2 = evaluate_loss(model, val_loader, device)\n\nassert l1 == l2, f\"两次评估必须完全相同（否则 dropout 没关）: {l1} vs {l2}\"\nprint(f\"✅ 验证 loss 可复现: {l1:.4f}\")\n\nstart = torch.tensor(val_ids[:10], dtype=torch.long).unsqueeze(0).to(device)   # (1,10)\nout = generate_text_simple(model, start, 50, GPT_CONFIG[\"context_length\"])\nassert out.shape == (1, 60), out.shape\nassert torch.equal(out[:, :10], start), \"前 10 个 token 必须原样保留\"\n\nprint(tokenizer.decode(out.squeeze().tolist()))\nprint(\"✅ 第 5 节通过\")\n```\n\n第一条断言 `l1 == l2` 用**精确相等**，不是 `abs(a-b) < 1e-6`。因为 dropout 要么关着（决定性，完全相等），要么开着（差很多）。用精确相等，任何「以为关了其实没关」的情况都无处可藏。\n\n现在打印出来的文本大概是乱码——这是正常的，模型还没训练。**记下这串乱码**，第 7 节要和它对比。\n",
+      "5": "# 第 6 节 · 主训练循环 + 日志\n\n**接手位置**：`pretrain.py`，第 5 节下方。\n**本节产出**：能完整跑 10 个 epoch 的训练循环\n**过关断言**：训练 1 步后，某个参数张量发生了变化\n\n---\n\n## 1. 类比：一个学生的刷题循环\n\n```\nfor 一学期（epoch）:\n    for 每套卷子（batch）:\n        交卷 → 批改（loss）→ 看错在哪（backward）→ 微调思路（step）→ 调整下一次的强度（scheduler）\n    期中考（evaluate_loss）\n```\n\n一学期刷完所有卷子叫一个 epoch。10 个 epoch 就是把这批卷子反复刷 10 遍。\n\n---\n\n## 2. 顺序不能乱：五个调用有严格的先后\n\n```python\noptimizer.zero_grad()                              # ① 清空上一次的梯度\nlogits = model(x)                                  # ② 前向\nloss = cross_entropy(logits, y)                    # ③ 算损失\nloss.backward()                                    # ④ 反向，梯度写进每个参数的 .grad\ntorch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)   # ⑤ 裁剪\noptimizer.step()                                   # ⑥ 用梯度更新参数\nscheduler.step()                                   # ⑦ 调下一步的学习率\n```\n\n- **①必须在 ④之前**。PyTorch 的 `.grad` 是**累加**的，不清零就会把上一步的梯度混进来。\n- **⑤必须在 ④之后、⑥之前**。裁剪操作的是已经算好的梯度。\n- **⑦在 ⑥之后**。它读的是「已经用过的」学习率。\n\n---\n\n## 3. 代码\n\n```python\nimport time\n\ntrain_losses, val_losses, eval_steps, step_axis = [], [], [], []\nglobal_step = 0\nt0 = time.time()\n\nfor epoch in range(1, tr[\"num_epochs\"] + 1):\n    model.train()                                   # 每个 epoch 开头显式切回训练模式\n\n    for step, (x, y) in enumerate(train_loader, start=1):\n        x, y = x.to(device), y.to(device)\n\n        optimizer.zero_grad()\n        logits = model(x)\n        loss = cross_entropy(logits, y)\n        loss.backward()\n        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=tr[\"max_norm\"])\n        optimizer.step()\n        scheduler.step()\n\n        train_losses.append(loss.item())            # 每一步都记，画图要\n        step_axis.append(global_step)\n        global_step += 1\n\n        # 定期评估：每 eval_freq 步，或本 epoch 最后一步\n        if step % tr[\"eval_freq\"] == 0 or step == len(train_loader):\n            val_loss = evaluate_loss(model, val_loader, device)\n            model.train()                           # 评估函数不会替你切回来\n            val_losses.append(val_loss)\n            eval_steps.append(global_step)          # ★ 记下真实步数，第 7 节画图要用\n\n            print(f\"Epoch {epoch:2d} | step {step:3d}/{len(train_loader)} \"\n                  f\"| train {loss.item():.3f} | val {val_loss:.3f} \"\n                  f\"| lr {scheduler.get_last_lr()[0]:.2e}\")\n\n    print(f\"--- Epoch {epoch} 结束，用时 {time.time() - t0:.0f}s ---\")\n```\n\n三处容易写错：\n\n**① `eval_steps.append(global_step)` 这一行现在看起来可有可无，但它是第 7 节画图能不能对齐的关键。** 原流程没记它，画图时用 `i * eval_freq` 反推，结果和真实步数对不上，验证曲线被画到了训练曲线的 5 倍远处。\n\n**② 评估完要手动 `model.train()`。** `evaluate_loss` 只负责切进 eval，不负责切回来（第 5 节刻意这么设计的）。\n\n**③ 每个 epoch 最后一步也要评估。** 否则当 `eval_freq (100) > len(train_loader) (35)` 时，`step % 100 == 0` 永远不成立，整个训练一次评估都没有。\n\n---\n\n## 4. 一个必须先知道的事实：这里只有约 350 步\n\n《判决》约 2 万 token，训练集 1.8 万，256 一窗、stride 256 → 约 71 个窗口；`drop_last=True`、`batch_size=2` → **每个 epoch 约 35 个 batch**；10 个 epoch → **总共约 350 步**。\n\n也就是说 `eval_freq=100` 实际只会触发 **3~4 次**评估。想要更细的曲线，把它改成 25。\n\n这个数量级也决定了第 7 节的预期：**350 步不可能把 loss 压到 1**。详见下一节的「预期结果」。\n\n---\n\n## 5. 过关断言\n\n先只跑 1 步，确认参数真的动了：\n\n```python\nmodel.train()\nbefore = {n: p.detach().clone() for n, p in model.named_parameters()}\n\nx, y = next(iter(train_loader))\nx, y = x.to(device), y.to(device)\noptimizer.zero_grad()\nloss = cross_entropy(model(x), y)\nloss.backward()\noptimizer.step()\n\nchanged = [n for n, p in model.named_parameters() if not torch.equal(before[n], p)]\nassert len(changed) > 0, \"参数没有更新：检查 optimizer 是否拿到了正确的参数\"\nprint(f\"✅ {len(changed)} 个参数张量已更新，loss={loss.item():.3f}\")\n```\n\n注意这一步用了 `optimizer.step()` 但没有 `scheduler.step()`，会打乱 lr 序列。**跑完断言后重建一次 `optimizer` / `scheduler`，再正式训练**（或者干脆把断言放在正式的 `if __name__ == \"__main__\":` 之前，只跑一次）。\n\n---\n\n## 6. 故意做坏一次\n\n把 `optimizer.zero_grad()` 注释掉，跑 200 步。\n\n你会看到 loss 先正常下降，然后开始**越来越剧烈地抖动**——因为每一步的梯度里都叠加了之前所有步的梯度，相当于 200 份梯度一起用。这就是梯度累积的原理，也是它的失控形态。\n\n后面第 18 节真的做梯度累积时，你会需要这个直觉。\n",
+      "6": "# 第 7 节 · 周期生成 + 保存 + 验收\n\n**接手位置**：`pretrain.py` 末尾。\n**本节产出**：`pretrain.py`、`gpt_pretrained.pth`、`loss_curve.png`\n**过关断言**：三个文件都在；曲线从 ~10.8 起降；验证曲线未持续高于训练曲线\n\n---\n\n## 1. 类比：交作业\n\n前面六节是「做」，这一节是「交」：\n\n- 每轮结束拍一张「口语录音」→ 生成样本文本\n- 训练结束把「配方」存档 → `torch.save`\n- 把「分数变化」画成图 → `loss_curve.png`\n\n三样东西合起来，才是下一次（第 15 节加载权重做生成）能接着用的交付物。\n\n---\n\n## 2. 周期生成：同一个开头，才可比较\n\n```python\nstart_text = \"Every effort moves you\"\nstart_ids = torch.tensor(tokenizer.encode(start_text)).unsqueeze(0).to(device)\n\n# 放在每个 epoch 的循环体末尾\nmodel.eval()\nwith torch.no_grad():\n    out = generate_text_simple(model, start_ids, tr[\"max_new_tokens\"],\n                               GPT_CONFIG[\"context_length\"])\nprint(f\"--- Epoch {epoch} 生成样例 ---\")\nprint(tokenizer.decode(out.squeeze().tolist()))\nmodel.train()\n```\n\n**为什么必须固定开头？** 如果每轮换一句开头，生成质量的变化里混进了「这句话本身难不难」，就没法判断模型有没有进步。固定开头 = 固定考题。\n\n`model.eval()` / `model.train()` 要显式包住，因为第 5 节的生成函数刻意不做这件事。\n\n---\n\n## 3. 保存：`state_dict` 里有什么、没什么\n\n```python\ntorch.save(model.state_dict(), \"gpt_pretrained.pth\")\n```\n\n`state_dict` 是一个有序字典，键长这样：`trf_blocks.0.att.W_query.weight`。\n\n它**不包含**：\n\n- 网络结构（有几层、几个头）\n- `GPT_CONFIG` 里的任何超参数\n- 优化器的状态（如果要接着训练，得额外存 `optimizer.state_dict()`）\n\n所以加载时必须先**用完全相同的配置重建模型壳子**，再 `load_state_dict`：\n\n```python\nmodel2 = GPTModel(GPT_CONFIG)                          # 结构必须一模一样\nmodel2.load_state_dict(torch.load(\"gpt_pretrained.pth\"))\nmodel2.to(device).eval()\n```\n\n这句话现在记下来，第 15 节会直接用到。\n\n---\n\n## 4. 画图：两条曲线必须共用一根 x 轴\n\n这是原流程里坏得最明显的一处，也是这一节唯一需要小心的地方。\n\n```python\nimport matplotlib\nmatplotlib.use(\"Agg\")          # 无界面环境也能存图\nimport matplotlib.pyplot as plt\n\nplt.figure(figsize=(10, 4))\n\n# 训练曲线：用第 6 节记录的 step_axis（每一步）\nplt.plot(step_axis, train_losses, label=\"train\", linewidth=0.8, alpha=0.6)\n\n# 验证曲线：用第 6 节记录的 eval_steps（评估发生时的真实步数）\nplt.plot(eval_steps, val_losses, label=\"val\", linewidth=1.6, marker=\"o\", markersize=3)\n\nplt.axhline(10.825, color=\"gray\", linestyle=\":\", linewidth=1, label=\"ln(50257)\")\nplt.xlabel(\"global step\")\nplt.ylabel(\"cross-entropy loss\")\nplt.ylim(0, 12)\nplt.legend()\nplt.grid(alpha=0.3)\nplt.tight_layout()\nplt.savefig(\"loss_curve.png\", dpi=150)\nprint(\"✅ loss_curve.png 已保存\")\n```\n\n**关键点：`eval_steps` 必须是第 6 节真实记录下来的步数**，不能像原流程那样用 `[i * eval_freq for i in range(len(val_losses))]` 反推。因为在 `len(train_loader)=35`、`eval_freq=100` 的情况下，真实评估点是 35、70、105……，而反推出来是 0、100、200——**验证曲线会被画到训练曲线之外的地方去**，图打开就是坏的。\n\n那条 `10.825` 的灰色虚线也值得留着：它把「理论上限」画在图上，你一眼就能看出模型有没有真的开始学习。\n\n---\n\n## 5. 预期结果：这次要说实话\n\n原流程承诺「10 个 epoch 后 loss 从 ~10 降到 ~1，生成文本变成通顺的英文」。**这个承诺在这份数据上做不到**，原因是算术：\n\n| 数据量 | context | batch | steps/epoch | 10 epoch 总步数 |\n|---|---|---|---|---|\n| 2 万 token | 256 | 2 | ~35 | **~350** |\n\n原书用 124M 模型、同样的语料，跑到 ~2 才需要 **40 个 epoch**。350 步的条件下，合理的预期是：\n\n- **loss 从 10.8 稳定下降到 5~7 之间**（具体取决于 seed 和设备）\n- **验证 loss 跟随训练 loss 下降，没有明显反弹**\n- **生成文本从纯乱码，变成有若干真实英文单词、偶尔有短语，但仍不通顺**\n\n如果 loss 停在 8~9 不再动，那是正常的「训得不够」，不是代码错了。判断代码对不对的标准**不是最终数值**，而是下面这四条。\n\n---\n\n## 6. 验收：四条，比一个数字靠谱\n\n```python\nimport os\n\n# ① 三个产物都在\nfor f in [\"pretrain.py\", \"gpt_pretrained.pth\", \"loss_curve.png\"]:\n    assert os.path.exists(f), f\"缺少 {f}\"\n\n# ② 训练真的在下降：前 20 步均值 vs 后 20 步均值\nearly = sum(train_losses[:20]) / 20\nlate = sum(train_losses[-20:]) / 20\nprint(f\"loss: {early:.2f} -> {late:.2f}\")\nassert late < early - 1.0, \"loss 没有实质下降\"\n\n# ③ 起点对得上：第一个 step 的 loss 接近 10.8\nassert 10.0 < train_losses[0] < 11.5, train_losses[0]\n\n# ④ 没有过拟合：最后一次 val 不比 train 高出太多\nassert val_losses[-1] < train_losses[-1] + 1.0, (val_losses[-1], train_losses[-1])\n\nprint(\"✅ 第 7 节通过 —— 预训练闭环打通\")\n```\n\n第 ③ 条接上了第 3 节的 `10.8` 断言：**整个项目的正确性，从头到尾都被同一个常数串起来**。\n\n第 ④ 条用「不该高出太多」而不是「必须低于」，因为 `train` 有 dropout、`val` 没有，val 略高是正常的。\n\n---\n\n## 7. 如果 loss 卡在 10.8 完全不动\n\n按这个顺序查，90% 是前两条：\n\n1. **`torch.equal(x[0,1:], y[0,:-1])` 还成立吗？** 回到第 1 节断言。目标没右移，模型永远在学一个不存在的规律。\n2. **因果掩码还在吗？** 回到第 2 节。掩码没了 loss 会掉得**太快**（往 0.5 掉），和「卡住不动」是相反的两种病。\n3. **`scheduler` 是不是很快降到 0 了？** 回到第 4 节末端断言。`total_steps` 少乘了 `num_epochs` 就会这样。\n4. **`optimizer` 拿到的参数对吗？** 回到第 6 节断言。\n\n---\n\n## 8. 到这里，你手里有什么\n\n| 文件 | 下一节怎么用 |\n|---|---|\n| `pretrain.py` | 第 15 节起改成「加载权重 + 生成」的入口 |\n| `gpt_pretrained.pth` | 第 15 节 `load_state_dict`；第 19 节作为指令微调的起点 |\n| `loss_curve.png` | 和后面微调的曲线对比，看「预训练到底给了多少底子」 |\n\n**回到大目标**：到这一步，「从零构建一个大语言模型」已经走完了第一段——模型能读文本、能学规律、能吐出新 token。接下来的所有步骤（采样策略、加载官方权重、指令微调）都建立在这份 `gpt_pretrained.pth` 上。\n\n如果第 6 节的 `train_losses` 看起来没问题，但你对「到底学到了什么」还没把握，下一节（采样策略）会让你用同一份权重看到完全不同的输出风格——那是最好的直观检验。\n"
+    },
+    "autopilotIdx": 6,
+    "mode": "autopilot"
+  }
+}

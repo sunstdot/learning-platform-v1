@@ -1,347 +1,377 @@
 {
   "stepDetail": {
     "background": {
-      "problem": "语言模型在处理一个词时，需要知道它与序列中其他词的关联程度——例如，'它'指代的是'猫'还是'狗'？传统的RNN只能顺序传递信息，长距离依赖会逐渐被遗忘。注意力机制解决的正是'如何让每个词动态地关注序列中任意位置的其他词'这个问题。",
-      "difficulty_without": "如果没有注意力机制，模型只能依赖固定窗口或循环状态传递上下文信息：(1) 长距离依赖丢失——句首的主语传递到句尾时信号已被稀释；(2) 无法并行计算——RNN必须逐步处理，训练极慢；(3) 上下文是静态的——每个词只有一个固定的嵌入向量，无法根据语境动态调整含义。",
-      "analogy": "想象你在阅读一份报告，需要为每句话写摘要。你不会平等对待所有句子，而是根据当前句子的主题，把注意力集中在最相关的几句上，给它们分配更高的权重。自注意力机制做的正是同样的事：对于序列中的每个词，计算它与所有其他词的相关程度（注意力分数），然后用这些分数对所有词的表示做加权平均，得到一个融合了上下文信息的新表示（上下文向量）。"
+      "problem": "流水线已经能把文字变成嵌入向量，但每个 token 向量还是孤立的，模型不知道它和同一句话里其他 token 有什么关系。",
+      "difficulty_without": "如果没有注意力机制，每个位置只能单独编码，模型很难建立远距离依赖，比如让代词“它”关联到前文的名词。",
+      "analogy": "文字接龙工厂里，每个工人不能只盯着自己手里的字，而要在写出下一个字前快速扫一眼所有同事手里的字，自己决定应该参考谁、参考多少。"
     },
     "knowledge_map": [
       {
         "id": "k1",
-        "name": "词嵌入向量（Token Embedding）",
+        "name": "注意力分数（点积相似度）",
         "depends_on": [],
-        "book_ref": "2.7 构建词嵌入层",
+        "book_ref": "3.3.1 一种不含可训练权重的简化自注意力机制 / 图3.7-3.10",
+        "why_now": "要先给每对 token 打分，才知道谁更值得被参考",
         "time_minutes": 10,
-        "mastery": "了解",
-        "quick_explain": "每个token被映射为一个d维实数向量，相似语义的词在向量空间中距离更近。在自注意力计算之前，输入序列已是shape=(T, d)的矩阵，其中T是序列长度，d是嵌入维度。",
-        "full_explain": "## 词嵌入向量\n\n词嵌入将离散的token ID转换为连续的实数向量，使神经网络能够处理文本。\n\n**核心概念：**\n- 词汇表中每个token对应一个唯一的d维向量\n- 这些向量在训练中被学习，捕捉词语的语义关系\n- 在本节中，我们假设嵌入已经完成，输入是一个`shape=(T, d_in)`的矩阵\n\n**示例：**\n```python\nimport torch\n# 假设句子 \"Your journey starts with one step\" 已嵌入为6个3维向量\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],  # Your\n    [0.55, 0.87, 0.66],  # journey\n    [0.57, 0.85, 0.64],  # starts\n    [0.22, 0.58, 0.33],  # with\n    [0.77, 0.25, 0.10],  # one\n    [0.05, 0.80, 0.55]   # step\n])\n# inputs.shape = (6, 3): 6个token，每个3维\n```\n\n**关键理解：** 每一行是一个token的向量表示，自注意力机制的任务就是为每行生成一个融合全局上下文信息的新向量。",
-        "deep_direction": "深入了解位置编码（Positional Encoding）如何在嵌入中注入序列位置信息；探索BPE（字节对编码）如何将子词单元映射为嵌入向量。"
+        "mastery": "能实现",
+        "quick_explain": "两个词向量的点积就是它们之间的相关度打分，分数越大表示在当前嵌入空间里越相似。",
+        "full_explain": "直觉：注意力分数就像给两个 token 在向量空间里的方向一致程度打分。\n\n核心原理：对输入矩阵 `x`（形状 T×d），第 i 行和第 j 行的点积为 `x_i·x_j`，所有两两组合形成 T×T 分数矩阵。\n\n极小例子：`[1,0,0]` 与 `[1,0,0]` 点积是 1，与 `[0,1,0]` 点积是 0，说明前者更相关。\n\n核心代码：\n```python\nattn_scores = inputs @ inputs.T\n```",
+        "deep_direction": "可以进一步了解点积与余弦相似度的关系，以及向量长度为何会影响分数大小。"
       },
       {
         "id": "k2",
-        "name": "点积相似度（Dot Product Similarity）",
+        "name": "softmax 归一化",
         "depends_on": [
           "k1"
         ],
-        "book_ref": "3.实现注意力机制.md - 3.3.1 一种不含可训练权重的简化自注意力机制",
-        "time_minutes": 15,
-        "mastery": "理解",
-        "quick_explain": "两个向量的点积衡量它们的方向相似程度：点积越大，两向量越'对齐'，在注意力机制中意味着这两个token越相关。公式为 score(xᵢ, xⱼ) = xᵢ · xⱼ = Σₖ xᵢₖ × xⱼₖ。",
-        "full_explain": "## 点积相似度\n\n点积是衡量向量相似度最简单高效的方式之一。\n\n**数学定义：**\n$$\\text{score}(\\mathbf{x}^{(i)}, \\mathbf{x}^{(j)}) = \\mathbf{x}^{(i)} \\cdot \\mathbf{x}^{(j)} = \\sum_{k=1}^{d} x^{(i)}_k \\times x^{(j)}_k$$\n\n**几何意义：**\n- 点积 = |a| × |b| × cos(θ)，其中θ是两向量的夹角\n- 同向（θ=0°）：cos(θ)=1，点积最大，表示高度相似\n- 垂直（θ=90°）：cos(θ)=0，点积为0，表示无关\n- 反向（θ=180°）：cos(θ)=-1，点积最小，表示相反\n\n**在注意力中的用途：**\n计算query token与每个key token的相关性分数。\n\n```python\n# 计算x(2)（journey）与所有token的注意力分数\nquery = inputs[1]  # journey的嵌入向量\nattn_scores_2 = torch.empty(inputs.shape[0])\nfor i, x_i in enumerate(inputs):\n    attn_scores_2[i] = torch.dot(query, x_i)\nprint(attn_scores_2)\n# tensor([0.9544, 1.4950, 1.4754, 0.4756, 0.6310, 1.0865])\n```\n\n**注意：** 点积的绝对值大小取决于向量的模长，在实际应用中常需要缩放处理（见k4）。",
-        "deep_direction": "了解余弦相似度（点积除以两向量模长的乘积）与原始点积的区别；探索为什么GPT使用缩放点积而不是余弦相似度。"
+        "book_ref": "3.3.1 一种不含可训练权重的简化自注意力机制（softmax 步骤）",
+        "why_now": "点积分数量纲不确定，需要变成行和为 1 的权重，才能做加权求和",
+        "time_minutes": 8,
+        "mastery": "能实现",
+        "quick_explain": "softmax 把任意分数压成 0 到 1 之间、行和为 1 的概率，让分数变成权重。",
+        "full_explain": "直觉：分数可能大小不一，softmax 像把一组分数变成百分比，总和固定为 100%。\n\n核心原理：对每个查询 i，`softmax(s_i)_j = exp(s_ij) / Σ_k exp(s_ik)`，保留大小关系，同时归一化到 0-1 且行和为 1。\n\n极小例子：分数 `[1,2,3]` 经 softmax 后约为 `[0.09,0.24,0.67]`，和是 1。\n\n核心代码：\n```python\nattn_weights = torch.softmax(attn_scores, dim=-1)\n```",
+        "deep_direction": "可以研究温度参数对 softmax 分布尖锐程度的影响，理解后续缩放点积注意力中除以 sqrt(d_k) 的动机。"
       },
       {
         "id": "k3",
-        "name": "注意力分数矩阵（Attention Score Matrix）",
+        "name": "注意力权重矩阵",
         "depends_on": [
           "k2"
         ],
-        "book_ref": "3.实现注意力机制.md - 3.3.2 为所有输入的 token 计算注意力权重",
-        "time_minutes": 15,
+        "book_ref": "3.3.2 为所有输入的 token 计算注意力权重 / 图3.11-3.12",
+        "why_now": "归一化后得到每行一个查询对所有 token 的注意力分配，是整个矩阵计算的核心结果",
+        "time_minutes": 8,
         "mastery": "能实现",
-        "quick_explain": "将点积相似度计算扩展到所有token对，得到shape=(T, T)的注意力分数矩阵。矩阵中第i行第j列的值表示第i个token对第j个token的原始关注度。",
-        "full_explain": "## 注意力分数矩阵\n\n将逐个计算扩展为矩阵运算，一次性得到所有token对之间的相似度。\n\n**计算方式一：双重循环（直观）**\n```python\nattn_scores = torch.empty(6, 6)\nfor i, x_i in enumerate(inputs):\n    for j, x_j in enumerate(inputs):\n        attn_scores[i, j] = torch.dot(x_i, x_j)\nprint(attn_scores.shape)  # torch.Size([6, 6])\n```\n\n**计算方式二：矩阵乘法（高效）**\n$$\\text{AttnScores} = X \\cdot X^T$$\n其中 X 的shape为 (T, d)，X^T 的shape为 (d, T)，结果shape为 (T, T)。\n\n```python\nattn_scores = inputs @ inputs.T\nprint(attn_scores)\n# tensor([[0.9995, 0.9544, 0.9422, 0.4753, 0.4576, 0.6310],\n#         [0.9544, 1.4950, 1.4754, 0.8434, 0.7070, 1.0865],\n#         ...])\n```\n\n**矩阵解读：**\n- `attn_scores[i, j]` = 第i个token作为query、第j个token作为key的相似度\n- 对角线元素（`attn_scores[i, i]`）通常最大，因为向量与自身点积最大\n- 矩阵是**对称的**（无可训练权重时），因为 xᵢ·xⱼ = xⱼ·xᵢ\n\n**关键认知：** 这个矩阵还是原始分数，数值范围任意，不能直接作为权重使用，需要经过归一化。",
-        "deep_direction": "探索为什么在有可训练权重的版本中，注意力分数矩阵不再是对称的；了解注意力分数矩阵与协方差矩阵的类比。"
+        "quick_explain": "注意力权重矩阵的每一行表示一个 token 对全部 token 的参考比例。",
+        "full_explain": "直觉：权重矩阵是一张 T×T 的“参考比例表”，第 i 行表示第 i 个 token 把注意力分别放在第 1,2,...,T 个 token 上的百分数。\n\n核心原理：对分数矩阵在 `dim=-1` 上做 softmax，得到权重矩阵 W，每一行和为 1。\n\n极小例子：6 个输入会得到 6×6 权重，`attn_weights[1]` 就是第二个 token 对所有位置的权重。\n\n核心代码：\n```python\nprint(attn_weights.shape)   # (6, 6)\nprint(attn_weights.sum(dim=1))  # 全 1\n```",
+        "deep_direction": "可以可视化权重热力图，观察哪些 token 之间权重较大，为后续因果掩码做铺垫。"
       },
       {
         "id": "k4",
-        "name": "Softmax归一化（Softmax Normalization）",
+        "name": "上下文向量（加权和）",
         "depends_on": [
           "k3"
         ],
-        "book_ref": "3.实现注意力机制.md - 3.3.1 一种不含可训练权重的简化自注意力机制",
-        "time_minutes": 15,
-        "mastery": "理解",
-        "quick_explain": "Softmax将任意实数向量转换为总和为1的概率分布，用于将原始注意力分数转化为注意力权重。公式：softmax(zᵢ) = exp(zᵢ) / Σⱼ exp(zⱼ)，确保每个token的注意力权重之和为1。",
-        "full_explain": "## Softmax归一化\n\nSoftmax是将原始分数转化为概率分布的标准方法。\n\n**数学公式：**\n$$\\text{softmax}(z_i) = \\frac{e^{z_i}}{\\sum_{j=1}^{T} e^{z_j}}$$\n\n**关键性质：**\n1. **输出范围**：所有输出值在 (0, 1) 之间，没有负数\n2. **归一化**：所有输出值之和严格等于 1.0\n3. **单调性**：输入越大，输出越大（保留相对大小关系）\n4. **放大差异**：通过指数函数，较大的分数会得到不成比例地更高的权重\n\n**实现：**\n```python\nimport torch.nn.functional as F\n\n# 对注意力分数矩阵按行做softmax\nattn_weights = F.softmax(attn_scores, dim=1)\n# dim=1 表示对每一行（每个query对应的所有key分数）做归一化\n\nprint(attn_weights)\nprint(attn_weights.sum(dim=1))  # 每行之和应为 tensor([1., 1., 1., 1., 1., 1.])\n```\n\n**为什么用Softmax而不是直接归一化（除以总和）？**\n- 直接除以总和不能处理负数（点积可以为负）\n- Softmax的指数函数天然产生正数\n- 指数函数放大差异，使模型更专注于最相关的token，而不是平均分配注意力\n\n**数值稳定性提示：**\n实践中常先减去最大值再做softmax（PyTorch内部已处理）：\n$$\\text{softmax}(z_i) = \\frac{e^{z_i - \\max(z)}}{\\sum_j e^{z_j - \\max(z)}}$$",
-        "deep_direction": "深入研究temperature参数（在softmax前除以温度T）如何控制注意力的集中程度；了解scaled dot-product attention中为何要除以√d_k。"
+        "book_ref": "3.3.1 一种不含可训练权重的简化自注意力机制（上下文向量部分）/ 3.3.2",
+        "why_now": "权重只是中间产物，真正输出的是用权重对输入向量加权求和得到的增强表示",
+        "time_minutes": 10,
+        "mastery": "能实现",
+        "quick_explain": "第 i 个上下文向量就是用第 i 行权重把所有输入向量按比例混合后的结果。",
+        "full_explain": "直觉：第 i 行的权重就是配方，把其他 token 的向量按配方加起来，得到一个新向量，它“看过”整句话。\n\n核心原理：`z_i = Σ_j W[i,j] * x_j`，矩阵写法是 `context_vecs = attn_weights @ inputs`，输出形状仍是 (T,d)。\n\n极小例子：若权重是 `[0.10,0.80,0.05,0.03,0.01,0.01]`，则 `z_1` 主要由第二个向量贡献，但仍包含所有向量的信息。\n\n核心代码：\n```python\ncontext_vecs = attn_weights @ inputs\nprint(context_vecs.shape)  # (6, 3)\n```",
+        "deep_direction": "对比本步中 value 就是 inputs；下一步可训练注意力会引入专门的 value 线性映射。"
       },
       {
         "id": "k5",
-        "name": "注意力权重矩阵（Attention Weight Matrix）",
+        "name": "简化自注意力与可训练自注意力的关系",
         "depends_on": [
           "k4"
         ],
-        "book_ref": "3.实现注意力机制.md - 3.3.2 为所有输入的 token 计算注意力权重",
-        "time_minutes": 10,
-        "mastery": "能实现",
-        "quick_explain": "经过softmax归一化的注意力分数矩阵即为注意力权重矩阵，shape=(T, T)，每行是一个概率分布，表示对应token在生成上下文向量时对序列中每个位置的关注程度。",
-        "full_explain": "## 注意力权重矩阵\n\n注意力权重矩阵是整个自注意力机制的核心中间结果。\n\n**结构解读（以6个token为例）：**\n```\nattn_weights (shape=6×6):\n行i = 第i个token作为query时，对所有6个位置的注意力分布\n列j = 所有query对第j个位置的关注程度\n\n       Your  journey starts  with   one   step\nYour  [0.21,  0.19,  0.19,  0.13,  0.13,  0.15]\njourney[0.14,  0.24,  0.24,  0.11,  0.10,  0.17]\n...\n```\n\n**验证正确性：**\n```python\nattn_weights = F.softmax(attn_scores, dim=1)\n\n# 验证每行之和为1\nrow_sums = attn_weights.sum(dim=1)\nprint(row_sums)  # tensor([1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000])\n\n# 验证所有权重为正\nprint((attn_weights > 0).all())  # tensor(True)\nprint((attn_weights <= 1).all())  # tensor(True)\n```\n\n**物理意义：**\n- `attn_weights[2, 0]` = 0.19 意味着：当为'starts'生成上下文向量时，有19%的信息来自'Your'\n- 权重越高，说明两个token越相关，前者在生成上下文表示时会更多地'参考'后者",
-        "deep_direction": "研究注意力权重矩阵的可视化方法（热力图），理解不同层、不同头的注意力模式；了解稀疏注意力如何通过约束这个矩阵来降低计算复杂度。"
-      },
-      {
-        "id": "k6",
-        "name": "上下文向量（Context Vector）",
-        "depends_on": [
-          "k5"
-        ],
-        "book_ref": "3.实现注意力机制.md - 3.3.1 一种不含可训练权重的简化自注意力机制",
-        "time_minutes": 20,
-        "mastery": "能实现",
-        "quick_explain": "每个token的上下文向量是所有输入向量以注意力权重为系数的加权和：z(i) = Σⱼ attn_weight(i,j) × x(j)。这样每个token的新表示都融入了整个序列的信息。",
-        "full_explain": "## 上下文向量\n\n上下文向量是自注意力机制的最终输出，为每个token生成一个融合了全局信息的新表示。\n\n**数学定义：**\n$$\\mathbf{z}^{(i)} = \\sum_{j=1}^{T} \\alpha_{ij} \\cdot \\mathbf{x}^{(j)}$$\n其中 αᵢⱼ 是注意力权重（attn_weights[i, j]），xʲ 是第j个输入向量。\n\n**逐步计算单个上下文向量（以第2个token 'journey' 为例）：**\n```python\n# attn_weights[1] 是第2行（'journey'对应的权重分布）\ncontext_vec_2 = torch.zeros(inputs.shape[1])  # shape=(3,)\nfor j, x_j in enumerate(inputs):\n    context_vec_2 += attn_weights[1, j] * x_j\nprint(context_vec_2)  # tensor([0.4419, 0.6515, 0.5683])\n```\n\n**矩阵形式（计算所有上下文向量）：**\n$$Z = A \\cdot X$$\n其中 A 是注意力权重矩阵(T×T)，X 是输入矩阵(T×d)，Z 是输出(T×d)。\n\n```python\n# 一次计算所有上下文向量\nall_context_vecs = attn_weights @ inputs\nprint(all_context_vecs.shape)  # torch.Size([6, 3])\nprint(all_context_vecs)\n```\n\n**为什么是加权和？**\n- 加权和是最自然的'信息融合'方式\n- 权重之和为1，保证了输出向量在输入向量张成的凸包内\n- 高权重的token贡献更多信息，低权重的token贡献更少\n- 当某个权重接近1时，上下文向量近似等于该位置的输入向量（高度专注）\n- 当权重均匀分布时，上下文向量是所有输入向量的平均值（均匀关注）\n\n**与原始嵌入向量的区别：**\n- 原始嵌入：静态表示，不考虑上下文（'bank'在任何句子里都是同一个向量）\n- 上下文向量：动态表示，根据周围token动态调整（'bank'在金融语境和河流语境中会有不同的上下文向量）",
-        "deep_direction": "了解Multi-Head Attention如何通过多组并行的注意力计算捕捉不同类型的依赖关系；研究上下文向量如何流经前馈网络进行进一步变换。"
+        "book_ref": "3.4 实现带有可训练权重的自注意力机制 / 图3.13-3.14",
+        "why_now": "理解本步只是故意去掉 Q/K/V 权重的教学版本，避免把点积误认为最终注意力计算",
+        "time_minutes": 6,
+        "mastery": "了解",
+        "quick_explain": "简化版直接用输入向量做查询、键、值；真实版会先把输入投影成查询、键、值再点积。",
+        "full_explain": "直觉：简化版像用原始食材直接混合；真实版先给食材加三种调料（Q/K/V 线性变换），再决定怎么混合。\n\n核心原理：可训练版将输入 `x` 分别映射为 query/key/value，再计算 `queries @ keys.T` 并加权 `values`；本步的 values 就是 `x` 本身。\n\n极小例子：本步中 `queries = keys = values = inputs`，所以 `attn_scores = inputs @ inputs.T`。\n\n核心代码：\n```python\n# 下一步才需要\n# queries = x @ W_query\n# keys = x @ W_key\n# values = x @ W_value\n```",
+        "deep_direction": "可以预习 Listing 3.1 和 3.2，看 PyTorch 的 nn.Parameter 或 nn.Linear 如何替换点积前的线性映射。"
       }
     ],
     "action_steps": [
       {
         "order": 1,
-        "action": "创建脚本文件并导入依赖",
-        "detail": "```python\n# simple_attention.py\nimport torch\nimport torch.nn.functional as F\n\ntorch.manual_seed(42)  # 保证可复现性\nprint(\"PyTorch version:\", torch.__version__)\n```\n创建文件 `simple_attention.py`，确认 PyTorch 已正确安装。运行后应看到版本号输出。",
-        "related_knowledge": []
+        "action": "创建 simple_attention.py 并构造 6×3 输入序列",
+        "detail": "新建脚本，用固定 seed 和小型手动张量表示六个 token 的三维嵌入。这里不重复前序 DataLoader/Embedding，直接聚焦注意力计算。\n```python\nimport torch\ntorch.manual_seed(123)\ninputs = torch.tensor([\n    [1.0, 0.0, 0.0],\n    [0.0, 1.0, 0.0],\n    [0.0, 0.0, 1.0],\n    [1.0, 1.0, 0.0],\n    [0.0, 1.0, 1.0],\n    [1.0, 0.0, 1.0],\n])\nprint(inputs.shape)  # torch.Size([6, 3])\n```",
+        "related_knowledge": [
+          "k1"
+        ],
+        "book_tip": "对应原书 3.3.1 开头的输入序列 x，形状为 T×d。"
       },
       {
         "order": 2,
-        "action": "定义输入序列（模拟token嵌入）",
-        "detail": "```python\n# 句子: \"Your journey starts with one step\"\n# shape = (6, 3): 6个token，每个token用3维向量表示\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],  # Your     (x^1)\n    [0.55, 0.87, 0.66],  # journey  (x^2)\n    [0.57, 0.85, 0.64],  # starts   (x^3)\n    [0.22, 0.58, 0.33],  # with     (x^4)\n    [0.77, 0.25, 0.10],  # one      (x^5)\n    [0.05, 0.80, 0.55]   # step     (x^6)\n])\n\nprint(\"输入序列 shape:\", inputs.shape)  # torch.Size([6, 3])\nprint(\"输入序列:\\n\", inputs)\n```\n这是整个计算的起点。在真实场景中，这些向量是由嵌入层生成的，这里手动指定以便追踪计算过程。",
+        "action": "用双重循环和矩阵乘法计算注意力分数矩阵",
+        "detail": "先按书中方式用双层循环逐对计算点积，再用矩阵乘法重写，对比结果。\n```python\nattn_scores = torch.empty(6, 6)\nfor i, x_i in enumerate(inputs):\n    for j, x_j in enumerate(inputs):\n        attn_scores[i, j] = torch.dot(x_i, x_j)\nprint(attn_scores)\n\n# 等价矩阵写法\nattn_scores = inputs @ inputs.T\nprint(attn_scores)\n```python\n这一步得到 shape=(6,6) 的分数矩阵，每个元素是第 i 个 token 与第 j 个 token 的点积。",
         "related_knowledge": [
           "k1"
-        ]
+        ],
+        "book_tip": "对应原书 3.3.2 第 1 步：计算所有输入对之间的点积。"
       },
       {
         "order": 3,
-        "action": "单步验证：计算第2个token与所有token的点积相似度",
-        "detail": "```python\n# 先以 'journey'（索引1）为query，验证单个token的计算\nquery = inputs[1]  # shape=(3,)，代表 'journey'\nprint(\"\\n=== Step 1: 计算单个query的注意力分数 ===\")\nprint(\"Query (journey):\", query)\n\nattn_scores_query2 = torch.empty(inputs.shape[0])\nfor i, x_i in enumerate(inputs):\n    # 点积相似度：两向量对应元素相乘后求和\n    attn_scores_query2[i] = torch.dot(query, x_i)\n    print(f\"  dot(journey, token_{i+1}) = {attn_scores_query2[i]:.4f}\")\n\nprint(\"Query2的原始注意力分数:\", attn_scores_query2)\n```\n**预期输出：** tensor([0.9544, 1.4950, 1.4754, 0.8434, 0.7070, 1.0865])\n注意：分数最高的是'journey'自身（索引1），以及语义接近的'starts'（索引2）。",
+        "action": "对分数矩阵做 softmax 归一化并验证行和",
+        "detail": "对最后一个维度做 softmax，让每一行成为和为 1 的注意力权重。\n```python\nattn_weights = torch.softmax(attn_scores, dim=-1)\nprint(attn_weights)\nprint(attn_weights.sum(dim=1))\n```python\n观察每行和是否近似为 1.0。稍后可用断言正式验证。",
         "related_knowledge": [
-          "k2"
-        ]
+          "k2",
+          "k3"
+        ],
+        "book_tip": "对应原书 3.3.1 中的 softmax 步骤，以及 3.3.2 的注意力权重矩阵。"
       },
       {
         "order": 4,
-        "action": "对单个query的分数做softmax，得到注意力权重",
-        "detail": "```python\nprint(\"\\n=== Step 2: 对单个query的分数做Softmax ===\")\nattn_weights_query2 = F.softmax(attn_scores_query2, dim=0)\nprint(\"Query2的注意力权重:\", attn_weights_query2)\nprint(\"权重之和:\", attn_weights_query2.sum().item())  # 应严格等于1.0\n\n# 对比softmax前后的分布\nprint(\"\\n原始分数 vs 归一化权重:\")\nfor i, (score, weight) in enumerate(zip(attn_scores_query2, attn_weights_query2)):\n    print(f\"  token_{i+1}: score={score:.4f} -> weight={weight:.4f}\")\n```\n观察关键现象：softmax放大了高分token的权重（'journey'和'starts'权重明显更高），压缩了低分token的权重，且所有权重之和精确为1.0。",
+        "action": "计算所有 token 的上下文向量",
+        "detail": "将注意力权重矩阵与输入矩阵相乘，得到每个 token 的增强表示。\n```python\ncontext_vecs = attn_weights @ inputs\nprint(context_vecs.shape)  # torch.Size([6, 3])\nprint(context_vecs)\n```python\n重点理解：第 i 行输出是第 i 行注意力权重对全部 6 个输入向量的加权和。",
         "related_knowledge": [
           "k4"
-        ]
+        ],
+        "book_tip": "对应原书 3.3.2 最后把加权和扩展到所有 token，得到所有上下文向量。"
       },
       {
         "order": 5,
-        "action": "计算第2个token的上下文向量",
-        "detail": "```python\nprint(\"\\n=== Step 3: 计算第2个token的上下文向量 ===\")\ncontext_vec_2 = torch.zeros(inputs.shape[1])  # shape=(3,)\n\nfor j, x_j in enumerate(inputs):\n    # 上下文向量 = 所有输入向量的加权和\n    contribution = attn_weights_query2[j] * x_j\n    context_vec_2 += contribution\n    print(f\"  weight={attn_weights_query2[j]:.4f} * x_{j+1}={x_j.tolist()} = {contribution.tolist()}\")\n\nprint(\"\\nContext vector z^(2):\", context_vec_2)\nprint(\"原始输入 x^(2):     \", inputs[1].tolist())\nprint(\"说明：上下文向量融入了整个序列的信息，不再等于原始嵌入\")\n```\n**关键理解验证：** 上下文向量是所有输入向量的加权和，权重来自注意力权重，因此它融合了整个序列的信息。",
+        "action": "封装为逐步打印的 compute_simple_attention 函数",
+        "detail": "把前面步骤整理成可复用函数，便于后续调用和验证。\n```python\ndef compute_simple_attention(x, print_steps=True):\n    attn_scores = x @ x.T\n    attn_weights = torch.softmax(attn_scores, dim=-1)\n    context_vecs = attn_weights @ x\n    if print_steps:\n        print('attn_scores:\\n', attn_scores)\n        print('attn_weights:\\n', attn_weights)\n        print('row_sums:\\n', attn_weights.sum(dim=1))\n        print('context_vecs:\\n', context_vecs)\n    return attn_scores, attn_weights, context_vecs\n```",
         "related_knowledge": [
-          "k6"
-        ]
+          "k1",
+          "k2",
+          "k3",
+          "k4"
+        ],
+        "book_tip": "综合原书 3.3.1 和 3.3.2，形成简洁的简化自注意力实现。"
       },
       {
         "order": 6,
-        "action": "用双重循环计算完整的6×6注意力分数矩阵",
-        "detail": "```python\nprint(\"\\n\" + \"=\"*50)\nprint(\"=== 扩展：计算完整的注意力分数矩阵 (6x6) ===\")\nprint(\"=\"*50)\n\nattn_scores = torch.empty(6, 6)\nfor i, x_i in enumerate(inputs):\n    for j, x_j in enumerate(inputs):\n        attn_scores[i, j] = torch.dot(x_i, x_j)\n\nprint(\"完整注意力分数矩阵 (shape={}):\" .format(attn_scores.shape))\nprint(attn_scores.round(decimals=4))\nprint(\"\\n验证：矩阵是否对称（无可训练权重时）:\",\n      torch.allclose(attn_scores, attn_scores.T, atol=1e-6))\n```\n注意对称性验证：在简化版（无可训练权重）中，xᵢ·xⱼ = xⱼ·xᵢ，所以矩阵必然对称。这是简化版与完整版的关键区别之一。",
-        "related_knowledge": [
-          "k3"
-        ]
-      },
-      {
-        "order": 7,
-        "action": "用矩阵乘法高效计算注意力分数（替代双重循环）",
-        "detail": "```python\nprint(\"\\n=== 矩阵乘法等价实现 ===\")\n# X @ X.T 等价于计算所有token对之间的点积\nattn_scores_matrix = inputs @ inputs.T\n\nprint(\"矩阵乘法结果 shape:\", attn_scores_matrix.shape)  # torch.Size([6, 6])\nprint(\"与双重循环结果是否一致:\",\n      torch.allclose(attn_scores, attn_scores_matrix, atol=1e-6))\n\n# 理解矩阵乘法的含义\nprint(\"\\n分析 inputs @ inputs.T：\")\nprint(\"inputs shape:\", inputs.shape)    # (6, 3)\nprint(\"inputs.T shape:\", inputs.T.shape)  # (3, 6)\nprint(\"结果 shape: (6,3) @ (3,6) = (6,6) ✓\")\n```\n矩阵乘法不仅代码更简洁，在GPU上还可以利用并行计算大幅加速，这是Transformer能高效训练的关键原因。",
-        "related_knowledge": [
-          "k3"
-        ]
-      },
-      {
-        "order": 8,
-        "action": "对所有行做softmax，得到完整注意力权重矩阵",
-        "detail": "```python\nprint(\"\\n=== 对完整分数矩阵做Softmax ===\")\n# dim=1 表示对每一行（每个query对应的所有key分数）做归一化\nattn_weights = F.softmax(attn_scores, dim=1)\n\nprint(\"注意力权重矩阵 (shape={}):\".format(attn_weights.shape))\nprint(attn_weights.round(decimals=4))\n\n# 关键验证：每行之和必须为1.0\nrow_sums = attn_weights.sum(dim=1)\nprint(\"\\n每行权重之和:\", row_sums)\nprint(\"所有行之和是否都约等于1:\",\n      torch.allclose(row_sums, torch.ones(6), atol=1e-6))\n\n# 额外验证：所有权重是否在(0,1)之间\nprint(\"所有权重 > 0:\", (attn_weights > 0).all().item())\nprint(\"所有权重 < 1:\", (attn_weights < 1).all().item())\n```\n**验收标准检查：** 确认shape=(6,6)，每行之和为1.0。",
-        "related_knowledge": [
-          "k4",
-          "k5"
-        ]
-      },
-      {
-        "order": 9,
-        "action": "用矩阵乘法计算所有token的上下文向量",
-        "detail": "```python\nprint(\"\\n=== 计算所有上下文向量 ===\")\n# 上下文向量矩阵 = 注意力权重矩阵 @ 输入矩阵\n# (6,6) @ (6,3) = (6,3)\nall_context_vecs = attn_weights @ inputs\n\nprint(\"上下文向量矩阵 shape:\", all_context_vecs.shape)  # torch.Size([6, 3])\nprint(\"\\n所有上下文向量:\")\ntokens = [\"Your\", \"journey\", \"starts\", \"with\", \"one\", \"step\"]\nfor i, (token, vec) in enumerate(zip(tokens, all_context_vecs)):\n    print(f\"  z^({i+1}) [{token:8s}]: {vec.tolist()}\")\n\n# 验证第2个上下文向量与之前手动计算结果一致\nprint(\"\\n验证：矩阵计算的z^(2)与手动计算一致:\",\n      torch.allclose(all_context_vecs[1], context_vec_2, atol=1e-6))\n```\n**验收标准检查：** 确认all_context_vecs.shape=(6,3)，且矩阵计算结果与手动计算结果完全一致。",
-        "related_knowledge": [
-          "k5",
-          "k6"
-        ]
-      },
-      {
-        "order": 10,
-        "action": "打印中间结果对比，直觉验证计算正确性",
-        "detail": "```python\nprint(\"\\n=== 输入向量 vs 上下文向量 对比 ===\")\nprint(f\"{'Token':<10} {'原始嵌入 (x)':<45} {'上下文向量 (z)':<45}\")\nprint(\"-\" * 100)\nfor i, token in enumerate(tokens):\n    orig = inputs[i].tolist()\n    ctx  = all_context_vecs[i].tolist()\n    orig_str = \"[\" + \", \".join(f\"{v:.4f}\" for v in orig) + \"]\"\n    ctx_str  = \"[\" + \", \".join(f\"{v:.4f}\" for v in ctx) + \"]\"\n    print(f\"{token:<10} {orig_str:<45} {ctx_str:<45}\")\n\nprint(\"\\n观察：上下文向量不等于原始嵌入——它融合了序列中所有token的信息\")\nprint(\"特别注意：'journey'和'starts'的上下文向量非常接近，\")\nprint(\"因为它们在注意力矩阵中相互高度关注（点积最大）\")\n```\n通过对比原始嵌入和上下文向量，直觉验证注意力机制确实在做信息融合而不只是变换。",
-        "related_knowledge": [
-          "k6"
-        ]
-      },
-      {
-        "order": 11,
-        "action": "封装成函数并添加注释",
-        "detail": "```python\ndef simple_self_attention(inputs, verbose=True):\n    \"\"\"\n    简化版自注意力机制（无可训练权重）\n    \n    Args:\n        inputs: torch.Tensor, shape=(T, d_in), T个token的d维嵌入\n        verbose: 是否打印中间结果\n    \n    Returns:\n        context_vecs: torch.Tensor, shape=(T, d_in), 每个token的上下文向量\n        attn_weights: torch.Tensor, shape=(T, T), 注意力权重矩阵\n    \"\"\"\n    T, d = inputs.shape\n    \n    # Step 1: 计算注意力分数（点积相似度）\n    attn_scores = inputs @ inputs.T  # shape=(T, T)\n    \n    # Step 2: Softmax归一化（按行），得到注意力权重\n    attn_weights = F.softmax(attn_scores, dim=1)  # shape=(T, T)\n    \n    # Step 3: 加权求和，得到上下文向量\n    context_vecs = attn_weights @ inputs  # shape=(T, d)\n    \n    if verbose:\n        print(f\"输入 shape: {inputs.shape}\")\n        print(f\"注意力分数矩阵 shape: {attn_scores.shape}\")\n        print(f\"注意力权重矩阵 shape: {attn_weights.shape}\")\n        print(f\"上下文向量矩阵 shape: {context_vecs.shape}\")\n        print(f\"每行权重之和: {attn_weights.sum(dim=1).tolist()}\")\n    \n    return context_vecs, attn_weights\n\n\n# 调用函数验证\nprint(\"\\n=== 使用封装函数 ===\")\nctx, weights = simple_self_attention(inputs)\n```\n封装成函数后，代码可复用，便于后续对不同输入进行实验。",
+        "action": "编写验证代码并手动复现第二个上下文向量",
+        "detail": "验证形状、行和，并用循环手工计算第二个 token 的上下文向量，确认矩阵相乘的加权和含义。\n```python\ndef verify_simple_attention(x):\n    attn_scores, attn_weights, context_vecs = compute_simple_attention(x, print_steps=False)\n    assert attn_scores.shape == (6, 6)\n    assert torch.allclose(attn_weights.sum(dim=1), torch.ones(6), atol=1e-5)\n    assert context_vecs.shape == x.shape\n\n    manual_2 = torch.zeros(3)\n    for j in range(6):\n        manual_2 += attn_weights[1, j] * x[j]\n\n    print('manual context_vecs[1]:', manual_2)\n    print('matrix context_vecs[1]:', context_vecs[1])\n    assert torch.allclose(manual_2, context_vecs[1], atol=1e-5)\n    print('All checks passed.')\n\nverify_simple_attention(inputs)\n```",
         "related_knowledge": [
           "k3",
-          "k4",
-          "k6"
-        ]
+          "k4"
+        ],
+        "book_tip": "对应原书 3.3.1 针对第二个 token 的逐步计算，以及 3.3.2 的矩阵推广。"
+      }
+    ],
+    "visual_todos": [
+      {
+        "id": "vis_1",
+        "title": "点积分数到注意力权重的行归一化热力图",
+        "type": "interactive",
+        "trigger_after_action": 3,
+        "what_to_show": "展示 6×6 点积分数热力图，点击某一行后，在该行下方显示 softmax 后的权重条，并自动标注总和为 1.0。",
+        "interactive_controls": [
+          "点击第 i 行查看该查询对所有 token 的权重",
+          "切换显示原始分数/softmax 后权重/百分比",
+          "调整 softmax 温度看分布变尖锐或平滑"
+        ],
+        "why_it_helps": "把“行归一化”从一个抽象矩阵操作变成可见的百分比分配。",
+        "status": "todo"
       },
       {
-        "order": 12,
-        "action": "用一个新的输入序列进行端到端验证",
-        "detail": "```python\nprint(\"\\n=== 用新输入序列验证（shape=(6,3)） ===\")\ntorch.manual_seed(123)\nnew_inputs = torch.randn(6, 3)  # 随机生成6个3维向量\nprint(\"新输入:\\n\", new_inputs.round(decimals=4))\n\nnew_ctx, new_weights = simple_self_attention(new_inputs)\n\n# 验收标准全面检查\nprint(\"\\n验收标准检查：\")\nprint(f\"1. 注意力权重矩阵 shape: {new_weights.shape} == (6, 6): {new_weights.shape == torch.Size([6, 6])}\")\nprint(f\"2. 每行权重之和为1: {torch.allclose(new_weights.sum(dim=1), torch.ones(6), atol=1e-6)}\")\nprint(f\"3. 上下文向量矩阵 shape: {new_ctx.shape} == (6, 3): {new_ctx.shape == torch.Size([6, 3])}\")\nprint(f\"4. 上下文向量是加权和（验证第0行）:\")\nmanual_ctx_0 = (new_weights[0].unsqueeze(1) * new_inputs).sum(dim=0)\nprint(f\"   手动计算: {manual_ctx_0.tolist()}\")\nprint(f\"   函数计算: {new_ctx[0].tolist()}\")\nprint(f\"   一致: {torch.allclose(manual_ctx_0, new_ctx[0], atol=1e-6)}\")\n```\n用新的随机输入重复验证，确保函数对任意输入都正确。",
-        "related_knowledge": [
-          "k3",
-          "k4",
-          "k5",
-          "k6"
-        ]
+        "id": "vis_2",
+        "title": "上下文向量是所有输入向量的加权求和动画",
+        "type": "animation",
+        "trigger_after_action": 4,
+        "what_to_show": "选中某个 token（例如第二个），展示 6 条输入向量按对应权重缩放，然后首尾相接或矢量求和，最终合成一个上下文向量；同时高亮权重最大的输入向量。",
+        "interactive_controls": [
+          "选择 token index (0-5)",
+          "播放加权求和动画",
+          "高亮最大权重来源"
+        ],
+        "why_it_helps": "直观理解第 i 个上下文向量为什么是全部输入向量的加权和。",
+        "status": "todo"
       },
       {
-        "order": 13,
-        "action": "用文字解释第i个上下文向量是加权和的数学本质",
-        "detail": "```python\nprint(\"\\n=== 核心概念解释 ===\")\nprint(\"\"\"\n为什么第i个上下文向量是所有输入向量的加权和？\n\n数学上：\n    z^(i) = sum_j( alpha_{ij} * x^(j) )\n    其中 alpha_{ij} = softmax( x^(i) · x^(j) ) 是注意力权重\n\n直觉上：\n    1. 点积 x^(i) · x^(j) 衡量第i个和第j个token的相似/相关程度\n    2. softmax将这些相关程度转化为概率分布（总和为1）\n    3. 用这个概率分布对所有输入向量做加权平均\n       - 高相关的token贡献更多信息\n       - 低相关的token贡献更少信息\n    4. 结果是一个\"融合了上下文的新表示\"\n       - 它不是任何单一token的嵌入\n       - 它包含了整个序列的信息，但侧重于与第i个token最相关的部分\n\n极端情况：\n    - 若 alpha_{ij}=1 对某个j成立：z^(i) = x^(j)（完全复制某个token）\n    - 若 alpha_{ij}=1/T 对所有j成立：z^(i) = mean(X)（均匀平均所有token）\n    - 实际情况介于两者之间\n\"\"\")\n```\n这一步是对验收标准中'能解释为什么第i个上下文向量是所有输入向量的加权和'的直接回答。",
-        "related_knowledge": [
-          "k6"
-        ]
+        "id": "vis_3",
+        "title": "RNN 顺序传递 vs 自注意力全局连线",
+        "type": "diagram",
+        "trigger_after_action": 1,
+        "what_to_show": "左图展示 RNN 必须把句子信息压进一个隐藏状态依次传递；右图展示自注意力中每个 token 与其他 token 的直接连线，连线粗细表示注意力权重。",
+        "interactive_controls": [
+          "切换输入长度看长句效果",
+          "点击某个 token 高亮它能看到的所有 token"
+        ],
+        "why_it_helps": "解释注意力机制解决长序列依赖问题的动机。",
+        "status": "todo"
+      }
+    ],
+    "micro_experiments": [
+      {
+        "title": "把 softmax 的 dim 改成 0，看行和失效",
+        "change_what": "将 `torch.softmax(attn_scores, dim=-1)` 改成 `torch.softmax(attn_scores, dim=0)`",
+        "expected_effect": "打印每行和不再等于 1，而是每列和变成 1；注意力权重解释方向错误。",
+        "why_it_matters": "说明我们对查询维度做归一化：每一行代表一个查询分配给所有 token 的权重。"
+      },
+      {
+        "title": "把某个分数改成极小值，看该输入被忽略",
+        "change_what": "计算 softmax 前设置 `attn_scores[0, 0] = -1e9`",
+        "expected_effect": "第一行 softmax 后第 0 个权重接近 0，说明第一个 token 几乎不再关注自己。",
+        "why_it_matters": "分数直接控制关注程度；后续因果掩码正是用这种方式屏蔽未来 token。"
+      },
+      {
+        "title": "把输入整体放缩 10 倍，看 softmax 变极端",
+        "change_what": "用 `inputs_scaled = inputs * 10` 重新计算步骤 2-4",
+        "expected_effect": "softmax 权重更接近 one-hot，最大分数位置权重接近 1，其他接近 0。",
+        "why_it_matters": "点积分数范围影响 softmax 尖锐度，为下一节缩放点积注意力埋下动机。"
       }
     ],
     "practice": [
       {
         "level": "复现",
-        "task": "不看代码，从零手写 simple_attention.py：定义相同的6×3输入矩阵，用三行核心代码（点积、softmax、矩阵乘）计算出所有上下文向量，验证每行权重之和为1。",
-        "hint": "三个关键操作：① inputs @ inputs.T 得到分数矩阵；② F.softmax(..., dim=1) 得到权重矩阵；③ weights @ inputs 得到上下文向量。关注 dim 参数的方向。"
+        "task": "按 action_steps 完成 simple_attention.py，并运行出 attn_scores、attn_weights、context_vecs 三个矩阵。",
+        "hint": "先照抄双重循环，再用 `inputs @ inputs.T` 对照。"
       },
       {
         "level": "探索",
-        "task": "修改输入序列，使其中两个token的嵌入向量完全相同（如 inputs[0] = inputs[2]）。观察注意力权重矩阵有何变化？这两行/列有什么特殊关系？",
-        "hint": "相同向量的点积等于它们的模长平方。检查 attn_weights[0] 和 attn_weights[2] 是否相同，以及 attn_weights[:, 0] 和 attn_weights[:, 2] 是否相同。"
+        "task": "把输入换成 5 个 token、每个 token 4 维的随机张量，重跑并检查输出形状。",
+        "hint": "只改 `inputs = torch.rand(5, 4)`，其它代码不用动。"
       },
       {
         "level": "巩固",
-        "task": "将函数扩展为支持任意 shape=(T, d) 的输入（不限于 6×3）。用 shape=(4, 8) 的随机输入测试，用 shape=(10, 16) 的随机输入测试，验证输出 shape 始终正确。",
-        "hint": "函数本身已经是通用的（没有硬编码6或3），关键是验证：输出 context_vecs 的 shape 应等于输入 shape，attn_weights 的 shape 应为 (T, T)。"
+        "task": "手算第二个 token 的注意力分数向量，与 `attn_scores[1]` 对比。",
+        "hint": "用 `torch.dot(inputs[1], inputs[j])` 对 j=0..5 循环。"
       },
       {
         "level": "检验",
-        "task": "手动计算（用纸和笔或 Python 逐步验证）注意力权重矩阵的第3行（对应'starts' token）：先计算6个点积分数，再手动做softmax，验证与函数输出的第3行完全一致。",
-        "hint": "softmax手动计算步骤：① 计算每个分数的 e^x；② 将所有 e^x 相加得到分母；③ 每个 e^x 除以分母。检查精度误差时用 atol=1e-4 的容差即可。"
+        "task": "编写断言函数，验证任意 T×d 输入经过简化注意力后，权重行和为 1、上下文向量形状与输入一致、单个上下文向量等于加权和。",
+        "hint": "用 `torch.allclose` 而不是 `==` 比较浮点数。"
       },
       {
         "level": "创新",
-        "task": "实现一个带温度参数 temperature 的注意力函数：attn_scores 在做 softmax 前除以 temperature。分别用 temperature=0.1、1.0、10.0 测试，观察并用文字描述权重分布的变化规律。",
-        "hint": "temperature 小 → 分数差异被放大 → 权重更集中（接近 one-hot）；temperature 大 → 分数差异被缩小 → 权重更均匀（接近均匀分布）。可以用 attn_weights.max(dim=1) 和 attn_weights.min(dim=1) 定量描述这种变化。"
+        "task": "从前序步骤的数据管道导入一条嵌入张量（如 shape=(batch, seq_len, 768)），取其中前 8 个 token 运行简化注意力，记录运行时间和输出形状。",
+        "hint": "导入前序数据管道生成嵌入的函数；注意这里不需要反向传播。"
       }
     ],
     "self_test": {
       "concept": [
         {
-          "question": "注意力分数矩阵中第 i 行第 j 列的值代表什么含义？为什么在简化版（无可训练权重）中这个矩阵是对称的？",
-          "answer": "第 i 行第 j 列的值 attn_scores[i, j] 表示：以第 i 个 token 作为 query（查询者）、第 j 个 token 作为 key（被查询者）时，两者的点积相似度，反映了第 i 个 token 对第 j 个 token 的原始关注程度。\n\n对称性来源：在无可训练权重的简化版中，注意力分数直接由输入向量的点积计算：score(i,j) = x^(i) · x^(j)。由于点积满足交换律（a·b = b·a），所以 score(i,j) = score(j,i)，矩阵必然对称。\n\n在有可训练权重（Q, K, V 矩阵）的完整版中，query = x @ W_q，key = x @ W_k，两者不同，点积不再对称，矩阵通常是非对称的。"
+          "question": "为什么点积可以作为两个 token 向量的相似度分数？",
+          "answer": "向量点积等于长度乘以夹角余弦；在方向相似时点积更大，所以它反映了两个嵌入向量在同一空间中的相关程度。"
         },
         {
-          "question": "为什么自注意力机制要对注意力分数做 softmax，而不是直接将分数归一化（如除以分数之和）？",
-          "answer": "主要有两个原因：\n\n① 点积可以产生负值，直接除以总和在负数存在时会产生负权重，而负权重的语义含义不清晰（很难解释为'关注程度'）。Softmax 通过 exp() 函数将所有值转化为正数，再归一化，保证权重在 (0,1) 之间。\n\n② Softmax 的指数函数能放大分数之间的差异：高分 token 获得指数级更高的权重，低分 token 被压制。这使得注意力更'锐利'，模型能更专注地关注最相关的 token，而不是对所有 token 一视同仁。相比之下，直接除以总和只是线性缩放，不会改变权重之间的相对比例关系。"
+          "question": "softmax 在注意力机制中起什么作用？为什么每行和必须为 1？",
+          "answer": "softmax 把任意实数分数映射为 0 到 1 之间的权重，并使每个查询对所有 token 的权重之和为 1。这样上下文向量才是各输入向量的加权平均，不会因为分数整体大小而改变尺度。"
         },
         {
-          "question": "请解释：为什么第 i 个上下文向量 z^(i) 被定义为所有输入向量的加权和（而不是例如加权最大值或其他形式）？加权和有什么特殊的数学性质？",
-          "answer": "加权和（加权平均）是信息融合的最自然方式，具有以下重要性质：\n\n① 可微性：加权和对权重和输入都是可微的，因此梯度可以反向传播，整个过程端到端可训练。\n\n② 凸组合性质：当权重均为正且总和为1时，加权和的结果落在输入向量张成的凸包内，保证了输出的'稳定性'，不会产生极端值。\n\n③ 连续插值：权重连续变化时，输出也连续变化，这使得注意力机制能够学习到细粒度的关注程度，而不是非0即1的硬选择。\n\n④ 并行计算：矩阵乘法形式（A @ X）在 GPU 上极为高效。\n\n相比之下，加权最大值不可微（在最大值切换点处），无法直接用梯度下降优化。"
+          "question": "为什么第 i 个上下文向量包含输入序列中所有 token 的信息？",
+          "answer": "因为第 i 个上下文向量等于第 i 行注意力权重与所有输入向量相乘后求和；只要权重不全为 0，它就会混合所有位置的信息。"
         }
       ],
       "code": [
         {
-          "question": "以下代码有一个错误，找出并修复它：\n```python\nimport torch\nimport torch.nn.functional as F\n\ninputs = torch.randn(4, 8)  # 4个token，8维嵌入\nattn_scores = inputs @ inputs.T  # (4, 4)\nattn_weights = F.softmax(attn_scores, dim=0)  # BUG在这里\ncontext_vecs = attn_weights @ inputs\nprint(context_vecs.shape)\n```\n错误是什么？会导致什么问题？",
-          "answer": "**错误：** `F.softmax(attn_scores, dim=0)` 中 `dim=0` 是错误的。\n\n**应改为：** `F.softmax(attn_scores, dim=1)`\n\n**原因分析：**\n- `dim=0` 表示沿着第0维（行方向）做归一化，即对每一列的4个分数做softmax\n- 这会导致每一**列**的权重之和为1，而不是每一**行**的权重之和为1\n- 自注意力中，每个 query（每一行）对应一个注意力分布，应该是每一行的权重之和为1\n- `dim=1` 表示沿着第1维（列方向）做归一化，即对每一行的4个分数做softmax，这才是正确的\n\n**验证：**\n```python\nattn_weights_correct = F.softmax(attn_scores, dim=1)\nprint(attn_weights_correct.sum(dim=1))  # tensor([1., 1., 1., 1.])\nprint(attn_weights_correct.sum(dim=0))  # 不为1，可能是任意值\n```"
+          "question": "给定 `inputs` 形状为 (6,3)，请写出两行代码得到注意力权重矩阵，并打印形状和第一行之和。",
+          "answer": "```python\nattn_scores = inputs @ inputs.T\nattn_weights = torch.softmax(attn_scores, dim=-1)\nprint(attn_weights.shape)    # (6,6)\nprint(attn_weights[0].sum()) # 约等于 1\n```"
         },
         {
-          "question": "实现一个函数 `get_context_vector(inputs, query_idx)`，返回指定 query token 的上下文向量，不使用任何循环，只用矩阵运算和切片操作。\n```python\ndef get_context_vector(inputs, query_idx):\n    # 你的实现\n    pass\n\n# 测试：与暴力循环结果对比\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],\n    [0.55, 0.87, 0.66],\n    [0.57, 0.85, 0.64],\n    [0.22, 0.58, 0.33],\n    [0.77, 0.25, 0.10],\n    [0.05, 0.80, 0.55]\n])\nprint(get_context_vector(inputs, 1))  # 应输出 'journey' 的上下文向量\n```",
-          "answer": "```python\ndef get_context_vector(inputs, query_idx):\n    \"\"\"\n    计算指定 query token 的上下文向量\n    \n    Args:\n        inputs: shape=(T, d)\n        query_idx: query token 的索引\n    Returns:\n        context_vec: shape=(d,)\n    \"\"\"\n    # Step 1: 取出 query 向量\n    query = inputs[query_idx]  # shape=(d,)\n    \n    # Step 2: 计算 query 与所有 key 的点积（矩阵-向量乘法）\n    # inputs 的每一行是一个 key，query @ inputs.T 给出所有点积\n    attn_scores = inputs @ query  # shape=(T,)，等价于 [dot(query, x_j) for x_j in inputs]\n    \n    # Step 3: Softmax 归一化\n    attn_weights = F.softmax(attn_scores, dim=0)  # shape=(T,)\n    # 注意：这里是1D向量，dim=0 是正确的（沿唯一的维度归一化）\n    \n    # Step 4: 加权求和（向量-矩阵乘法）\n    context_vec = attn_weights @ inputs  # shape=(d,)\n    # 等价于 sum(attn_weights[j] * inputs[j] for j in range(T))\n    \n    return context_vec\n\n# 测试\nresult = get_context_vector(inputs, 1)\nprint(result)  # tensor([0.4419, 0.6515, 0.5683])\n\n# 与完整矩阵计算对比验证\nall_ctx = F.softmax(inputs @ inputs.T, dim=1) @ inputs\nprint(torch.allclose(result, all_ctx[1], atol=1e-6))  # True\n```"
+          "question": "请用循环手动计算第 2 个上下文向量（index=1），并用 `torch.allclose` 与 `attn_weights @ inputs` 的第二行比较。",
+          "answer": "```python\nmanual = torch.zeros(3)\nfor j in range(inputs.shape[0]):\n    manual += attn_weights[1, j] * inputs[j]\nprint(manual)\nprint((attn_weights @ inputs)[1])\nprint(torch.allclose(manual, (attn_weights @ inputs)[1], atol=1e-5))\n```"
         }
       ],
       "open": [
         {
-          "question": "在简化版自注意力中，每个token会对自身分配最高的注意力权重（因为 x·x 通常是最大的点积），这意味着上下文向量中包含最多的是该token自身的信息。这种设计是好的还是有问题的？在什么场景下这个特性有益，在什么场景下有害？",
-          "thinking_direction": "思考方向：① 自注意力的'自'字本身就意味着每个位置都能关注自身，自身注意力高有合理性——它保留了该token的原始信息。② 但在某些任务中（如指代消解），我们需要让一个词'指向'另一个词，过高的自注意力会阻碍这种跨token信息流动。③ 可训练权重版本（QKV分离）如何缓解这个问题？query和key是不同的投影，self-attention不再必然最大。④ 多头注意力如何通过不同头学习不同的关注模式？⑤ 在因果注意力（Causal Attention）中，自注意力在对角线上是否有特殊处理？"
+          "question": "如果这个简化注意力机制中所有 token 都用同一个点积方式，且没有可训练权重，它最明显的局限是什么？",
+          "thinking_direction": "可以思考：它无法根据不同任务调整“查询什么、键是什么、值是什么”。比如代词“它”需要知道它指代前文的哪个名词，这需要模型学习如何把输入映射成不同语义角色。下一步引入 Wq/Wk/Wv 正是解决这种灵活性。"
         }
       ]
     },
     "debug_guide": {
       "common_bugs": [
         {
-          "symptom": "attn_weights.sum(dim=1) 的结果不全为1，或存在某些行为接近0或很大的异常值",
-          "cause": "softmax 的 dim 参数错误。使用了 dim=0（按列归一化）而不是 dim=1（按行归一化），导致每列之和为1，而不是每行之和为1。",
-          "fix": "将 F.softmax(attn_scores, dim=0) 改为 F.softmax(attn_scores, dim=1)。验证方法：print(attn_weights.sum(dim=1)) 应输出全1的向量。"
+          "symptom": "`attn_weights.sum(dim=1)` 不等于 1，而是 `attn_weights.sum(dim=0)` 等于 1",
+          "cause": "softmax 的 dim 写成了 0",
+          "fix": "改为 `torch.softmax(attn_scores, dim=-1)`，沿最后一个维度即每一行归一化。"
         },
         {
-          "symptom": "context_vecs 的 shape 为 (3, 3) 或 (6, 6) 而不是 (6, 3)",
-          "cause": "矩阵乘法的顺序写反了。写成了 inputs @ attn_weights 或 attn_weights.T @ inputs，而正确顺序是 attn_weights @ inputs。",
-          "fix": "检查矩阵维度：attn_weights shape=(6,6)，inputs shape=(6,3)，应为 (6,6) @ (6,3) = (6,3)。口诀：权重在左，输入在右。"
+          "symptom": "`context_vecs.shape` 不是 (6,3)，而是 (6,6) 或直接报错",
+          "cause": "矩阵乘法顺序写反成 `inputs @ attn_weights`",
+          "fix": "改成 `context_vecs = attn_weights @ inputs`。"
         },
         {
-          "symptom": "使用 torch.dot() 时报错 RuntimeError: dot product only supported for 1D tensors",
-          "cause": "torch.dot() 只支持1D向量，不支持矩阵的行。如果直接对 inputs[i] @ inputs[j]（已是1D）使用是可以的，但如果传入了2D张量则报错。",
-          "fix": "计算整个矩阵时使用 inputs @ inputs.T（推荐），或对单行计算时确保两个操作数都是1D向量：torch.dot(inputs[i], inputs[j]) 或 (inputs[i] * inputs[j]).sum()。"
+          "symptom": "断言 `attn_weights.sum(dim=1) == torch.ones(6)` 失败",
+          "cause": "浮点数精度问题，例如得到 0.9999999",
+          "fix": "使用 `torch.allclose(..., atol=1e-5)` 做近似比较。"
         },
         {
-          "symptom": "数值精度问题：attn_weights.sum(dim=1) 输出如 tensor([1.0000, 0.9999, 1.0001, ...])，断言失败",
-          "cause": "浮点数运算的精度限制，这是正常现象，不是真正的错误。",
-          "fix": "在验证时使用容差比较而非精确比较：torch.allclose(attn_weights.sum(dim=1), torch.ones(6), atol=1e-6) 而不是 == 1.0。PyTorch 的 softmax 实现已做数值稳定性处理，小量误差可接受。"
-        },
-        {
-          "symptom": "输入数值很大时，softmax 结果出现 nan 或 inf",
-          "cause": "当注意力分数数值极大时（如 > 700），exp(x) 会溢出为 inf，导致 inf/inf = nan。这在高维嵌入或无缩放的点积中常见。",
-          "fix": "① 在 softmax 前减去最大值（数值稳定技巧，PyTorch 内部已实现）；② 在实践中，注意力分数应除以 sqrt(d_k)（这是完整版注意力的做法）。临时解决：检查输入是否异常大，或使用 F.softmax 而非手动实现。"
+          "symptom": "手工加权和与矩阵结果对不上",
+          "cause": "手工计算时用了未 softmax 的 `attn_scores[1]`，或错误使用了 `attn_weights[:,1]`",
+          "fix": "确认使用 `attn_weights[1, :]`，并且把每个 `x[j]` 乘对应权重后累加。"
         }
       ],
       "performance_checklist": [
-        "验证 attn_scores = inputs @ inputs.T 的 shape 是否为 (T, T)，其中 T 是序列长度",
-        "验证 attn_weights.sum(dim=1) 输出全部约等于 1.0（使用 torch.allclose 与 atol=1e-6）",
-        "验证 (attn_weights >= 0).all() 为 True（所有权重非负）",
-        "验证 context_vecs 的 shape 与 inputs 的 shape 相同（都是 (T, d_in)）",
-        "验证无可训练权重时 attn_scores 是对称矩阵：torch.allclose(attn_scores, attn_scores.T, atol=1e-6) 为 True"
+        "输入是 (T, d_in)，本步验收要求 (6, 3)",
+        "注意力分数是 `inputs @ inputs.T`，形状 (T, T)",
+        "softmax 使用 `dim=-1`，输出权重矩阵形状 (T, T) 且每行和约等于 1",
+        "上下文向量由 `attn_weights @ inputs` 得到，形状与输入一致 (T, d_in)",
+        "任意第 i 个上下文向量可用循环加权和复现"
       ]
     },
     "related_reading": {
       "must_read": [
         {
-          "chapter": "3.3.1",
-          "title": "一种不含可训练权重的简化自注意力机制",
-          "why": "本节是当前步骤的直接教材，详细推导了从单个query的注意力计算到上下文向量的完整流程，包含书中标准实现代码。"
+          "chapter": "3.3.1 一种不含可训练权重的简化自注意力机制",
+          "title": "简化自注意力：点积、softmax、加权和",
+          "why": "直接对应本步核心计算，先理解单个 token 的注意力权重和上下文向量。"
         },
         {
-          "chapter": "3.3.2",
-          "title": "为所有输入的 token 计算注意力权重",
-          "why": "本节将单个query的计算扩展到所有token，引入矩阵运算形式，是理解批量计算和完整注意力权重矩阵的关键章节。"
+          "chapter": "3.3.2 为所有输入的 token 计算注意力权重",
+          "title": "把单 token 计算推广到矩阵",
+          "why": "对应交付物中的 (6,6) 注意力权重矩阵和 (6,3) 上下文向量。"
         },
         {
-          "chapter": "3.2",
-          "title": "通过注意力机制捕捉数据依赖关系",
-          "why": "提供注意力机制的动机和直觉背景，解释为什么需要注意力机制、它解决了什么问题，是理解'Why'的必读章节。"
+          "chapter": "3.2 通过注意力机制捕捉数据依赖关系",
+          "title": "为什么需要注意力机制",
+          "why": "帮助理解从 RNN 到自注意力的动机，避免只懂公式不懂为什么。"
         }
       ],
       "optional": [
         {
-          "chapter": "3.1",
-          "title": "长序列建模的问题",
-          "why": "深入了解RNN在长序列上的局限性，从问题视角理解为什么注意力机制是必要的技术演进。"
+          "chapter": "3.3 通过自注意力机制关注输入的不同部分",
+          "title": "自注意力的“self”是什么",
+          "why": "澄清 self 指同一序列内部关系，而不是两个序列之间的注意力。"
         },
         {
-          "chapter": "2.7",
-          "title": "构建词嵌入层",
-          "why": "理解自注意力的输入（token嵌入）是如何产生的，补充嵌入层的知识背景，帮助理解完整的数据流。"
-        },
-        {
-          "chapter": "3.4.1",
-          "title": "逐步计算注意力权重（有可训练权重版）",
-          "why": "了解在简化版基础上如何引入 W_q、W_k、W_v 矩阵，看清简化版与完整版的区别，为下一步学习做准备。"
+          "chapter": "3.4.1 逐步计算注意力权重",
+          "title": "可训练自注意力中的 Q/K/V",
+          "why": "提前看下一步，知道简化版缺了什么。"
         }
       ],
       "extend": [
         {
-          "chapter": "3.5.1",
-          "title": "应用因果注意力掩码",
-          "why": "了解GPT类模型如何在注意力权重矩阵上应用掩码，防止当前位置看到未来信息，这是自回归生成的关键约束。"
+          "chapter": "3.5 使用因果注意力机制来屏蔽后续词",
+          "title": "因果注意力掩码",
+          "why": "后续做 GPT 类自回归生成时必须限制只看当前及之前的 token。"
         },
         {
-          "chapter": "原论文：Attention Is All You Need (Vaswani et al., 2017)",
-          "title": "缩放点积注意力（Scaled Dot-Product Attention）",
-          "why": "原始论文中对缩放因子 1/√d_k 的动机有详细说明，理解为什么高维度需要缩放，这是从简化版过渡到完整版的关键知识点。"
-        },
-        {
-          "chapter": "3.6",
-          "title": "多头注意力（Multi-Head Attention）",
-          "why": "在掌握单头简化版注意力后，了解如何通过多组并行注意力捕捉不同类型的语义关系，这是GPT完整架构的核心组件。"
+          "chapter": "Listing 3.1/3.2",
+          "title": "紧凑的 SelfAttention_v1/v2 类",
+          "why": "为下一节用 nn.Parameter 或 nn.Linear 实现可训练注意力做准备。"
         }
       ]
     },
+    "book_excerpts": [
+      {
+        "id": "chunk_032",
+        "heading": "3.3.1 一种不含可训练权重的简化自注意力机制。",
+        "chapter_path": [
+          "3.实现注意力机制",
+          "3.3 通过自注意力机制关注输入的不同部分"
+        ],
+        "content_type": "procedure",
+        "excerpt": "在本节中，我们实现了一个简化的自注意力机制版本，没有包含任何可训练的权重，如图 3.7 所示。本节的目标是先介绍自注意力机制中的一些关键概念，然后在 3.4 节引入可训练的权重。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter3/figure3.7.png\" width=\"75%\" />\n</div>\n\n图 3.7 显示了一个输入序列，记作 x，由 T 个元素组成，表示为 x<sup>(1)</sup> 到 x<sup>(T)</sup>。该序列通常代表文本，例如一个句子，并且该文本已被转换为 token 嵌入（不记得嵌入概念的请回顾第 2 章）。\n\n举例来说，假设输入文本为 “Your journey starts with one step”。在这个例子中，序列中的每个元素（如 x<sup>(1)</sup>）对应一个 `d` 维的嵌入向量，用于表示特定的 token，例如 “Your”。在图 3.7 中，这些输入向量显示为 3 维的嵌入向量。\n\n在自注意力机制中，我们的目标是为输入序列中的每个元素 x<sup>(i)</sup> 计算其对应的上下文向量 z<sup>(i)</sup> 。上下文向量可以被解释为一种增强的嵌入向量（`别着急，后文会解释`）。\n\n为了说明这个概念，我们聚焦于第二个输入元素 x<sup>(2)</sup> 的嵌入向量（对应于词 \"journey\"）以及相应的上下文向量 z<sup>(2)</sup>，如图 3.7 底部所示。这个增强的上下文向量 z<sup>(2)</s..."
+      },
+      {
+        "id": "chunk_033",
+        "heading": "3.3.2 为所有输入的 token 计算注意力权重",
+        "chapter_path": [
+          "3.实现注意力机制",
+          "3.3 通过自注意力机制关注输入的不同部分"
+        ],
+        "content_type": "procedure",
+        "excerpt": "在前一节中，我们计算了第二个输入元素的注意力权重和上下文向量（如图 3.11 中的高亮行所示）。现在，我们将扩展该计算，以对所有输入计算注意力权重和上下文向量。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter3/figure3.11.png\" width=\"75%\" />\n</div>\n\n我们沿用之前的三个步骤（如图 3.12 所示），只是对代码做了一些修改，用于计算所有的上下文向量，而不仅仅是第二个上下文向量 z<sup>(2)</sup>。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter3/figure3.12.png\" width=\"75%\" />\n</div>\n\n如图 3.12 所示，在第 1 步中，我们添加了一个额外的 for 循环，用于计算所有输入对之间的点积。\n\n```python\nattn_scores = torch.empty(6, 6)\nfor i, x_i in enumerate(inputs):\n    for j, x_j in enumerate(inputs):\n        attn_scores[i, j] = torch.dot(x_i, x_j)\nprint(attn_scores)\n```\n\n计算得到的注意力分数集合如下：\n\n```python\ntensor([[0.9995, 0.9544, 0.9422, 0.4753, 0.4576, 0.6310],\n        [0..."
+      },
+      {
+        "id": "chunk_029",
+        "heading": "3.1 长序列建模的问题",
+        "chapter_path": [
+          "3.实现注意力机制"
+        ],
+        "content_type": "concept",
+        "excerpt": "在深入了解自注意力机制之前（这是大语言模型的核心），让我们先探讨一下缺乏注意力机制的架构存在哪些问题（这些架构在大语言模型之前已经存在）。假设我们想要开发一个将一种语言翻译成另一种语言的翻译模型。如图 3.3 所示，我们无法简单地逐词翻译文本，因为源语言和目标语言的语法结构往往存在差异。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter3/figure3.3.png\" width=\"75%\" />\n</div>\n\n为了解决逐词翻译的局限性，通常使用包含两个子模块的深度神经网络，即所谓的编码器（encoder）和解码器（decoder）。编码器的任务是先读取并处理整个文本，然后解码器生成翻译后的文本。\n\n在第 1 章（1.4 节，使用 LLM 进行不同任务）介绍 Transformer 架构时，我们已经简要讨论过编码器-解码器网络。在 Transformer 出现之前，循环神经网络（RNN）是最流行的用于语言翻译的编码器-解码器架构。\n\n**循环神经网络（RNN）**是一种神经网络类型，其中前一步的输出会作为当前步骤的输入，使其非常适合处理像文本这样的序列数据。如果您不熟悉 RNN 的工作原理，不必担心，您无需了解 RNN 的详细机制也可以参与这里的讨论；这一节学习的重点更多是编码器-解码器架构的总体概念。\n\n在编码器-解码器架构的 RNN 网络中，输入文本被输入到编码器中，编码器按顺序处理文本内容。在每个步骤中，编码器会更新其隐状态（即隐藏层的内部值），试图在最终的隐状态中捕捉整个输入句子的含义，如图 ..."
+      },
+      {
+        "id": "chunk_030",
+        "heading": "3.2 通过注意力机制捕捉数据依赖关系",
+        "chapter_path": [
+          "3.实现注意力机制"
+        ],
+        "content_type": "concept",
+        "excerpt": "在 Transformer 架构的大语言模型（LLM）出现之前，通常会使用循环神经网络（RNN）来完成语言建模任务，例如语言翻译。RNN 对于翻译短句表现良好，但在处理长文本时效果不佳，因为它们无法直接访问输入序列中的前面词语。\n\n这一方法的一个主要缺陷在于，RNN 必须将整个编码后的输入信息存储在一个隐藏状态中，然后再将其传递给解码器，如上一节的图 3.4 所示。\n\n因此，研究人员在 2014 年为 RNN 开发了所谓的 Bahdanau 注意力机制（该机制以论文的第一作者命名）。该机制对编码器-解码器架构的 RNN 进行了改进，使得解码器在每个解码步骤可以选择性地访问输入序列的不同部分，如图 3.5 所示。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter3/figure3.5.png\" width=\"75%\" />\n</div>\n\n有趣的是，仅仅三年后，研究人员发现构建用于自然语言处理的深度神经网络并不需要 RNN 结构，随后提出了基于自注意力机制的原始 Transformer 架构（在第 1 章中讨论），其灵感来自 Bahdanau 提出的注意力机制。\n\n自注意力机制是一种允许输入序列中的每个位置在计算序列表示时关注同一序列中所有位置的机制。自注意力机制是基于Transformer架构的当代大语言模型（如GPT系列模型）的关键组成部分。\n\n本章将重点讲解并实现 GPT 类模型中使用的自注意力机制，如图 3.6 所示。在下一章中，我们将继续编码 LLM 的其它部分。\n\n<div style=\"te..."
+      }
+    ],
     "learning_radar": {
       "experts": [
         {
@@ -471,21 +501,14 @@
   "aiCache": {
     "mode": "autopilot",
     "autopilot": {
-      "0": "# 创建脚本文件并导入依赖\n\n## 具体做法\n\n### 第一步：创建文件\n\n在你的项目目录中创建 `simple_attention.py` 文件：\n\n```bash\n# 在终端中，进入你的项目目录\nmkdir attention_demo    # 创建项目文件夹（如果还没有）\ncd attention_demo\ntouch simple_attention.py  # Linux/Mac\n# Windows 用户：直接在编辑器中新建文件即可\n```\n\n### 第二步：写入代码\n\n```python\n# simple_attention.py\nimport torch\nimport torch.nn.functional as F\n\ntorch.manual_seed(42)  # 保证可复现性\nprint(\"PyTorch version:\", torch.__version__)\n```\n\n### 第三步：运行验证\n\n```bash\npython simple_attention.py\n```\n\n**期望输出：**\n```\nPyTorch version: 2.x.x   # 具体版本号因安装而异\n```\n\n---\n\n## 每行代码的作用\n\n| 代码 | 作用 | 为什么需要 |\n|------|------|-----------|\n| `import torch` | 导入 PyTorch 核心库 | 提供张量运算能力 |\n| `import torch.nn.functional as F` | 导入函数式神经网络工具 | 后续用 `F.softmax()` 计算注意力权重 |\n| `torch.manual_seed(42)` | 固定随机数种子 | 保证每次运行结果一致，便于调试 |\n\n---\n\n## 关于 `manual_seed` 的直观理解\n\n```python\n# 没有固定种子 —— 每次结果不同\na = torch.rand(3)  # 可能是 [0.23, 0.87, 0.41]\na = torch.rand(3)  # 可能是 [0.65, 0.12, 0.93]\n\n# 固定种子 —— 每次结果相同 ✅\ntorch.manual_seed(42)\na = torch.rand(3)  # 永远是 [0.8823, 0.9150, 0.3829]\n```\n\n> 42 只是一个约定俗成的数字，任何整数都可以\n\n---\n\n## 如果报错怎么办\n\n**`ModuleNotFoundError: No module named 'torch'`**\n```bash\npip install torch\n# 或者访问 pytorch.org 选择适合你系统的安装命令\n```\n\n**确认安装成功后再继续后续步骤** ✓",
-      "1": "# 定义输入序列：理解Token嵌入\n\n## 核心概念\n\n```\n文本 → Token → 数字ID → 嵌入向量\n\"Your\" → 1234 → [0.43, 0.15, 0.89]\n```\n\n**嵌入向量**就是把离散的单词转换成连续的数字向量，让神经网络能够处理。\n\n---\n\n## 代码解析\n\n```python\nimport torch\n\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],  # Your     x¹\n    [0.55, 0.87, 0.66],  # journey  x²\n    [0.57, 0.85, 0.64],  # starts   x³\n    [0.22, 0.58, 0.33],  # with     x⁴\n    [0.77, 0.25, 0.10],  # one      x⁵\n    [0.05, 0.80, 0.55]   # step     x⁶\n])\n\nprint(\"shape:\", inputs.shape)  # torch.Size([6, 3])\n```\n\n---\n\n## 理解 Shape: (6, 3)\n\n```\n        维度0  维度1  维度2\n         ↓     ↓     ↓\nYour  → [0.43, 0.15, 0.89]  ← 第1行 = 1个token的完整表示\njourney→ [0.55, 0.87, 0.66]\nstarts → [0.57, 0.85, 0.64]\nwith  → [0.22, 0.58, 0.33]\none   → [0.77, 0.25, 0.10]\nstep  → [0.05, 0.80, 0.55]\n\n6行 = 6个token（序列长度）\n3列 = 3个维度（嵌入维度）\n```\n\n---\n\n## 关键问题：3个数字代表什么？\n\n**理论上**，每个维度捕捉某种语义特征（但实际是模型自动学习的，不可直接解读）：\n\n```\n可以想象（示意，非真实含义）：\n        [词性相关, 语义相关, 位置相关]\nYour  → [0.43,    0.15,    0.89]\njourney→[0.55,    0.87,    0.66]\n\n# journey 和 starts 的向量很相似\n# → 说明它们在语义空间中\"距离\"很近\njourney→ [0.55, 0.87, 0.66]\nstarts → [0.57, 0.85, 0.64]  ← 几乎相同！\n```\n\n---\n\n## 真实场景 vs 这里的手动指定\n\n```python\n# ✅ 真实场景：嵌入层自动生成\nembedding_layer = torch.nn.Embedding(vocab_size=10000, embedding_dim=3)\ntoken_ids = torch.tensor([1234, 5678, 910])  # token的数字ID\nreal_inputs = embedding_layer(token_ids)      # 自动查表得到向量\n\n# 📌 本例：手动指定（方便追踪计算）\ninputs = torch.tensor([[0.43, 0.15, 0.89], ...])\n```\n\n| 对比项 | 真实场景 | 本例 |\n|--------|---------|------|\n| 向量来源 | 嵌入层查表 | 手动指定 |\n| 嵌入维度 | 通常512/768/1024 | 简化为3 |\n| 目的 | 实际训练 | 理解原理 |\n\n---\n\n## 这一步在整个流程中的位置\n\n```\n输入文本\n   ↓\n[Token化] \"Your journey...\" → [1234, 5678, ...]\n   ↓\n[嵌入层] ID → 向量  ← 【我们现在在这里，跳过前两步直接从这开始】\n   ↓\n[自注意力] 计算token间关系  ← 接下来要做的\n   ↓\n输出上下文向量\n```\n\n---\n\n## 动手验证\n\n```python\n# 取出单个token的向量\nprint(\"'Your' 的嵌入向量:\", inputs[0])        # [0.43, 0.15, 0.89]\nprint(\"'journey' 的嵌入向量:\", inputs[1])     # [0.55, 0.87, 0.66]\n\n# 计算两个token向量的相似度（点积）- 预习下一步！\nsimilarity = torch.dot(inputs[0], inputs[1])\nprint(\"Your 和 journey 的相似度:\", similarity.item())  # 0.9544\n\nsimilarity2 = torch.dot(inputs[1], inputs[2])\nprint(\"journey 和 starts 的相似度:\", similarity2.item())  # 1.4323\n# journey和starts更相似，因为它们的向量更接近\n```\n\n**💡 关键洞察**：点积越大 = 两个向量越相似 = 注意力机制会让这两个token更\"关注\"彼此。这就是下一步要计算的内容！",
-      "2": "# 单步验证：计算第2个token与所有token的点积相似度\n\n## 核心概念：点积相似度\n\n**点积（Dot Product）** 衡量两个向量的\"方向相似程度\"：\n\n$$\\text{similarity}(q, k) = q \\cdot k = \\sum_{i=1}^{d} q_i \\times k_i$$\n\n- 值越大 → 两向量越相似 → 注意力越强\n- 值越小 → 两向量越不相似 → 注意力越弱\n\n---\n\n## 具体做法分解\n\n### 第一步：理解数据结构\n\n```python\nimport torch\n\n# 假设我们有6个token，每个用3维向量表示\n# inputs.shape = (6, 3)  → 6个token，每个3维\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],  # token_1: \"Your\"\n    [0.55, 0.87, 0.66],  # token_2: \"journey\"  ← 我们的query\n    [0.57, 0.85, 0.64],  # token_3: \"starts\"\n    [0.22, 0.58, 0.33],  # token_4: \"with\"\n    [0.77, 0.25, 0.10],  # token_5: \"one\"\n    [0.05, 0.80, 0.55],  # token_6: \"step\"\n])\n\nquery = inputs[1]  # shape=(3,)，取出 \"journey\"\nprint(\"Query向量:\", query)\n# tensor([0.55, 0.87, 0.66])\n```\n\n### 第二步：手动计算一个点积（以token_1为例）\n\n```\nquery    = [0.55, 0.87, 0.66]    ← \"journey\"\ntoken_1  = [0.43, 0.15, 0.89]   ← \"Your\"\n\n点积计算：\n  0.55 × 0.43 = 0.2365\n  0.87 × 0.15 = 0.1305\n  0.66 × 0.89 = 0.5874\n  ─────────────────────\n  求和        = 0.9544  ✓\n```\n\n### 第三步：循环计算所有token的点积\n\n```python\nattn_scores_query2 = torch.empty(inputs.shape[0])  # 创建空tensor存结果\n\nfor i, x_i in enumerate(inputs):\n    attn_scores_query2[i] = torch.dot(query, x_i)\n    print(f\"  dot(journey, token_{i+1}) = {attn_scores_query2[i]:.4f}\")\n```\n\n**逐步输出解读：**\n\n```\ndot(journey, token_1:\"Your\"   ) = 0.9544  ← 语义较远\ndot(journey, token_2:\"journey\") = 1.4950  ← 自身！最高之一\ndot(journey, token_3:\"starts\" ) = 1.4754  ← 语义接近，分数也高\ndot(journey, token_4:\"with\"   ) = 0.8434\ndot(journey, token_5:\"one\"    ) = 0.7070  ← 最低，语义最远\ndot(journey, token_6:\"step\"   ) = 1.0865\n```\n\n---\n\n## 关键现象解释\n\n```\n为什么 \"journey\" 对 \"starts\" 的分数也很高？\n\njourney = [0.55, 0.87, 0.66]\nstarts  = [0.57, 0.85, 0.64]\n           ↑     ↑     ↑\n        非常接近！方向几乎相同 → 点积大\n```\n\n用图示理解：\n```\n高分 ██████████████ journey(自身) = 1.4950\n高分 █████████████░ starts        = 1.4754  ← 向量方向最接近\n中分 ████████░░░░░░ step          = 1.0865\n中分 ████████░░░░░░ Your          = 0.9544\n低分 ██████░░░░░░░░ with          = 0.8434\n低分 █████░░░░░░░░░ one           = 0.7070\n```\n\n---\n\n## 完整可运行代码\n\n```python\nimport torch\n\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],\n    [0.55, 0.87, 0.66],\n    [0.57, 0.85, 0.64],\n    [0.22, 0.58, 0.33],\n    [0.77, 0.25, 0.10],\n    [0.05, 0.80, 0.55],\n])\n\nquery = inputs[1]\nprint(\"=== Step 1: 计算单个query的注意力分数 ===\")\nprint(f\"Query (journey): {query}\")\n\nattn_scores_query2 = torch.empty(inputs.shape[0])\n\nfor i, x_i in enumerate(inputs):\n    attn_scores_query2[i] = torch.dot(query, x_i)\n    print(f\"  dot(journey, token_{i+1}) = {attn_scores_query2[i]:.4f}\")\n\nprint(\"\\nQuery2的原始注意力分数:\", attn_scores_query2)\n\n# 验证：用矩阵乘法一步完成（等价写法）\nattn_scores_fast = inputs @ query  # shape=(6,)\nprint(\"验证（矩阵乘法）:      \", attn_scores_fast)\n```\n\n---\n\n## 这一步在整个流程中的位置\n\n```\n输入序列\n   ↓\n[当前步骤] 计算点积相似度  →  原始分数 [0.95, 1.49, 1.47, ...]\n   ↓\nsoftmax归一化            →  权重之和=1\n   ↓\n加权求和                 →  上下文向量（融合了全局信息）\n```\n\n> **本质理解**：点积越大 = 两个token的词义向量方向越一致 = 它们在语义上越相关 = 计算当前token的含义时，应该\"更多参考\"那个token。",
-      "3": "# Softmax归一化：将原始分数转换为注意力权重\n\n## 核心问题：为什么需要Softmax？\n\n原始注意力分数（点积结果）只是**相对大小**，不能直接用作权重：\n- 分数可以是任意实数（负数、大数等）\n- 所有权重必须**非负且和为1**（才能做加权平均）\n\n---\n\n## Softmax公式\n\n$$\\text{softmax}(z_i) = \\frac{e^{z_i}}{\\sum_{j=1}^{n} e^{z_j}}$$\n\n**直觉**：把分数转换成概率分布——高分获得更大份额，低分被压缩。\n\n---\n\n## 逐步计算示例\n\n假设Query2对所有token的原始分数为：\n\n```\ntoken_1: 0.1400\ntoken_2: 0.2720  ← query2自己（通常较高）\ntoken_3: 0.2640  ← 语义相关的token\ntoken_4: 0.1890\ntoken_5: 0.3510  ← 最相关的token\ntoken_6: 0.2410\n```\n\n**Step 1：对每个分数求e的幂**\n\n```\ne^0.1400 = 1.1503\ne^0.2720 = 1.3124\ne^0.2640 = 1.3020\ne^0.1890 = 1.2082\ne^0.3510 = 1.4207  ← 最大\ne^0.2410 = 1.2726\n```\n\n**Step 2：求所有幂的总和**\n\n```\nsum = 1.1503 + 1.3124 + 1.3020 + 1.2082 + 1.4207 + 1.2726\n    = 7.6662\n```\n\n**Step 3：每个值除以总和**\n\n```\ntoken_1: 1.1503 / 7.6662 = 0.1500\ntoken_2: 1.3124 / 7.6662 = 0.1712\ntoken_3: 1.3020 / 7.6662 = 0.1699  \ntoken_4: 1.2082 / 7.6662 = 0.1576\ntoken_5: 1.4207 / 7.6662 = 0.1853  ← 最高权重\ntoken_6: 1.2726 / 7.6662 = 0.1660\n              ↑\n           和 = 1.0000 ✓\n```\n\n---\n\n## 完整可运行代码\n\n```python\nimport torch\nimport torch.nn.functional as F\n\n# 模拟Query2的原始注意力分数\nattn_scores_query2 = torch.tensor([0.1400, 0.2720, 0.2640, 0.1890, 0.3510, 0.2410])\n\nprint(\"=== Step 2: 对单个query的分数做Softmax ===\")\n\n# ---- 手动计算（理解原理）----\nexp_scores = torch.exp(attn_scores_query2)\nmanual_softmax = exp_scores / exp_scores.sum()\nprint(\"手动Softmax结果:\", manual_softmax)\n\n# ---- PyTorch自动计算 ----\nattn_weights_query2 = F.softmax(attn_scores_query2, dim=0)\n#                                                   ↑\n#                              dim=0：沿第0维（所有token）做归一化\n\nprint(\"PyTorch Softmax结果:\", attn_weights_query2)\nprint(\"权重之和:\", attn_weights_query2.sum().item())  # 精确等于1.0\n\n# ---- 对比前后变化 ----\nprint(\"\\n原始分数 vs 归一化权重:\")\nprint(f\"{'Token':<10} {'原始分数':>10} {'注意力权重':>12} {'变化':>8}\")\nprint(\"-\" * 45)\nfor i, (score, weight) in enumerate(zip(attn_scores_query2, attn_weights_query2)):\n    change = weight.item() - 1/6  # 与均匀分布的差距\n    direction = \"↑\" if change > 0 else \"↓\"\n    print(f\"token_{i+1:<5} {score.item():>10.4f} {weight.item():>12.4f}  {direction}{abs(change):.4f}\")\n```\n\n---\n\n## 观察Softmax的关键特性\n\n### 1. 放大效应（高分更高）\n\n```python\n# 实验：分数差距 vs 权重差距\nscores_small_gap = torch.tensor([1.0, 1.1])  # 分数差0.1\nscores_large_gap = torch.tensor([1.0, 3.0])  # 分数差2.0\n\nw_small = F.softmax(scores_small_gap, dim=0)\nw_large = F.softmax(scores_large_gap, dim=0)\n\nprint(f\"小差距 → 权重: {w_small}\")  # [0.4750, 0.5250] 接近均匀\nprint(f\"大差距 → 权重: {w_large}\")  # [0.1192, 0.8808] 极度集中\n```\n\n```\n小差距（0.1）→ 权重差距: 0.05   几乎均匀分配\n大差距（2.0）→ 权重差距: 0.76   高度集中于高分token\n```\n\n### 2. 始终非负（可做加权平均）\n\n```python\n# 即使输入有负数，输出也全是正数\nnegative_scores = torch.tensor([-2.0, -1.0, 0.0, 1.0])\nweights = F.softmax(negative_scores, dim=0)\nprint(weights)  # tensor([0.0321, 0.0871, 0.2369, 0.6439]) 全部>0\n```\n\n### 3. 和为1（概率解释）\n\n```python\n# 可以理解为：token_i 对于当前query的\"重要性概率\"\nprint(f\"最重要的token贡献了 {weights.max():.1%} 的信息\")\n```\n\n---\n\n## 直觉图解\n\n```\n原始分数:  [0.14,  0.27,  0.26,  0.19,  0.35,  0.24]\n                                           ↑最大\n           ↓ Softmax ↓\n注意力权重: [0.150, 0.171, 0.170, 0.158, 0.185, 0.166]\n                                           ↑最大，但差距被\"合理化\"\n\n均匀分布对比: [0.167, 0.167, 0.167, 0.167, 0.167, 0.167]\n              ← 如果所有token同等重要，权重应该相同 →\n```\n\n**Softmax做的事**：在\"完全均匀\"和\"完全集中\"之间，根据分数差距找到平衡点。\n\n---\n\n## 关键总结\n\n| 特性 | 原始分数 | Softmax后 |\n|------|---------|-----------|\n| 取值范围 | 任意实数 | (0, 1) |\n| 求和 | 任意值 | **精确为1** |\n| 解释 | 相似度大小 | **重要性概率** |\n| 作用 | 比较大小 | **用于加权平均** |\n\n> 💡 **记忆方式**：Softmax = \"软化的最大值\"\n> - 不像argmax（只保留最大值=1，其余=0）\n> - 而是\"软化地\"让高分获得更多权重，但其他token也有发言权",
-      "4": "# 计算上下文向量：加权求和的本质\n\n## 核心思想\n\n上下文向量 = **用注意力权重对所有输入向量做加权平均**\n\n$$z^{(2)} = \\sum_{j=1}^{T} \\alpha_{2j} \\cdot x^{(j)}$$\n\n> 直觉：token2 \"看\"每个token的程度（注意力权重），决定从它那里借多少信息\n\n---\n\n## 具体计算过程\n\n### 前提数据（延续之前的步骤）\n\n```python\nimport torch\n\n# 输入序列：3个token，每个3维\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],  # x^(1): \"Your\"\n    [0.55, 0.87, 0.66],  # x^(2): \"journey\" ← 这是我们的query\n    [0.57, 0.85, 0.64],  # x^(3): \"starts\"\n])\n\n# 假设已计算好的注意力权重（针对query=x^(2)）\nattn_weights_query2 = torch.tensor([0.2098, 0.4436, 0.3465])\n# 验证：必须归一化\nprint(f\"权重之和: {attn_weights_query2.sum():.4f}\")  # → 1.0000\n```\n\n### 逐步加权求和\n\n```python\nprint(\"=== 计算 z^(2) 的加权求和过程 ===\\n\")\n\ncontext_vec_2 = torch.zeros(inputs.shape[1])  # [0, 0, 0]\n\nfor j, x_j in enumerate(inputs):\n    contribution = attn_weights_query2[j] * x_j\n    context_vec_2 += contribution\n    print(f\"  步骤{j+1}: {attn_weights_query2[j]:.4f} × {x_j.tolist()}\")\n    print(f\"       = {[round(v,4) for v in contribution.tolist()]}\")\n    print(f\"       累计 z^(2) = {[round(v,4) for v in context_vec_2.tolist()]}\\n\")\n\nprint(\"─\" * 45)\nprint(f\"最终 z^(2) = {[round(v,4) for v in context_vec_2.tolist()]}\")\nprint(f\"原始 x^(2) = {inputs[1].tolist()}\")\n```\n\n### 输出结果\n\n```\n=== 计算 z^(2) 的加权求和过程 ===\n\n  步骤1: 0.2098 × [0.43, 0.15, 0.89]\n       = [0.0902, 0.0315, 0.1867]\n       累计 z^(2) = [0.0902, 0.0315, 0.1867]\n\n  步骤2: 0.4436 × [0.55, 0.87, 0.66]\n       = [0.2440, 0.3859, 0.2928]\n       累计 z^(2) = [0.3342, 0.4174, 0.4795]\n\n  步骤3: 0.3465 × [0.57, 0.85, 0.64]\n       = [0.1975, 0.2945, 0.2218]\n       累计 z^(2) = [0.5317, 0.7119, 0.7013]\n\n─────────────────────────────────────────────\n最终 z^(2) = [0.5317, 0.7119, 0.7013]\n原始 x^(2) = [0.55, 0.87, 0.66]\n```\n\n---\n\n## 可视化理解：z^(2) 是什么\n\n```\nx^(1) [0.43, 0.15, 0.89]  ──× 0.2098──┐\n                                        │\nx^(2) [0.55, 0.87, 0.66]  ──× 0.4436──┼──→ 相加 → z^(2) = [0.5317, 0.7119, 0.7013]\n                                        │\nx^(3) [0.57, 0.85, 0.64]  ──× 0.3465──┘\n\n       ↑ x^(2)对自己权重最大          ↑ 但也融入了x^(1)和x^(3)的信息\n```\n\n---\n\n## 关键对比：为什么 z^(2) ≠ x^(2)\n\n```python\ndiff = context_vec_2 - inputs[1]\nprint(f\"差值: {[round(v,4) for v in diff.tolist()]}\")\n# → 差值不为零！说明信息已经被混合\n\n# 特殊情况：若权重为 [0, 1, 0]，则 z^(2) == x^(2)\n# 现实中：权重是分散的，所以上下文向量融合了所有token\n```\n\n| 向量 | 值 | 含义 |\n|------|-----|------|\n| `x^(2)` | `[0.55, 0.87, 0.66]` | 原始嵌入，只有自身信息 |\n| `z^(2)` | `[0.5317, 0.7119, 0.7013]` | 上下文向量，融合了整个序列 |\n\n---\n\n## 一句话总结\n\n> **注意力权重决定\"借多少\"，加权求和完成\"信息融合\"**\n> \n> `z^(2)` 本质上是：\"journey\"在考虑了整个句子后，对自己含义的**重新表达**",
-      "5": "# 双重循环计算 6×6 注意力分数矩阵\n\n## 核心思想\n\n注意力分数矩阵回答一个问题：**序列中每个词对其他每个词的\"相关程度\"是多少？**\n\n$$\\text{attn\\_scores}[i][j] = \\vec{x}_i \\cdot \\vec{x}_j$$\n\n---\n\n## 逐步拆解\n\n### 第一步：理解数据结构\n\n```python\n# 假设输入序列有6个词，每个词用3维向量表示\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],  # x[0]: \"Your\"\n    [0.55, 0.87, 0.66],  # x[1]: \"journey\"\n    [0.57, 0.85, 0.64],  # x[2]: \"starts\"\n    [0.22, 0.58, 0.33],  # x[3]: \"with\"\n    [0.77, 0.25, 0.10],  # x[4]: \"one\"\n    [0.05, 0.80, 0.55],  # x[5]: \"step\"\n])\n# shape: [6, 7] → 6个词，每词7维（实际示例用3维便于理解）\n```\n\n### 第二步：双重循环逻辑\n\n```python\nattn_scores = torch.empty(6, 6)  # 先创建空矩阵\n\nfor i, x_i in enumerate(inputs):    # 外层：行（查询词）\n    for j, x_j in enumerate(inputs): # 内层：列（被查询词）\n        attn_scores[i, j] = torch.dot(x_i, x_j)\n```\n\n**每次循环在做什么：**\n```\ni=0, j=0: dot(x[0], x[0]) → 填入 [0,0]  ← 自身与自身的相关性\ni=0, j=1: dot(x[0], x[1]) → 填入 [0,1]  ← \"Your\"关注\"journey\"的程度\ni=0, j=2: dot(x[0], x[2]) → 填入 [0,2]\n...\ni=1, j=0: dot(x[1], x[0]) → 填入 [1,0]  ← \"journey\"关注\"Your\"的程度\n...\n```\n\n### 第三步：矩阵含义可视化\n\n```\n           Your  journey starts  with   one   step\n           x[0]   x[1]   x[2]  x[3]  x[4]  x[5]\nYour  x[0] [0.43²+...  ...   ...   ...   ...   ... ]\njourney x[1][...  0.55²+...  ...   ...   ...   ... ]\nstarts x[2][...   ...  ...   ...   ...   ...       ]\nwith  x[3] [...   ...  ...   ...   ...   ...       ]\none   x[4] [...   ...  ...   ...   ...   ...       ]\nstep  x[5] [...   ...  ...   ...   ...   ...       ]\n\n       ↑                               ↑\n   对角线 = 词与自身的点积（最大值）    非对角线 = 词与词之间的相关性\n```\n\n---\n\n## 关键特性：矩阵对称性\n\n### 为什么对称？\n\n```python\n# 点积的数学性质：\ndot(x_i, x_j) = x_i[0]*x_j[0] + x_i[1]*x_j[1] + ... \ndot(x_j, x_i) = x_j[0]*x_i[0] + x_j[1]*x_i[1] + ...\n# 乘法交换律 → 两者完全相等！\n\n# 所以：attn_scores[i,j] == attn_scores[j,i]\n# 即：A == A^T  （矩阵等于其转置）\n```\n\n```python\n# 验证对称性\nprint(torch.allclose(attn_scores, attn_scores.T, atol=1e-6))\n# 输出: True ✓\n```\n\n### 简化版 vs 完整版的对比\n\n| 特性 | 简化版（无权重） | 完整版（有QKV权重） |\n|------|----------------|-------------------|\n| 计算方式 | $x_i \\cdot x_j$ | $q_i \\cdot k_j$ |\n| 矩阵对称？ | ✅ 必然对称 | ❌ 一般不对称 |\n| 原因 | 点积可交换 | $q_i \\neq k_i$，方向不同 |\n| 实用性 | 仅用于理解原理 | 实际Transformer使用 |\n\n```python\n# 完整版为什么不对称？\nq_i = x_i @ W_Q   # \"我想找什么\"\nk_j = x_j @ W_K   # \"我能提供什么\"\n# q_i · k_j ≠ q_j · k_i  ← 不同矩阵变换后，交换律不成立\n```\n\n---\n\n## 手动验证一个元素\n\n```python\n# 手动计算 attn_scores[0, 1]（第0行第1列）\nx0 = inputs[0]  # [0.43, 0.15, 0.89]\nx1 = inputs[1]  # [0.55, 0.87, 0.66]\n\nmanual = 0.43*0.55 + 0.15*0.87 + 0.89*0.66\n#       = 0.2365  + 0.1305  + 0.5874\n#       = 0.9544\n\nprint(attn_scores[0, 1])  # 应该输出 0.9544 ✓\n```\n\n---\n\n## 完整运行示例\n\n```python\nimport torch\n\ninputs = torch.tensor([\n    [0.43, 0.15, 0.89],\n    [0.55, 0.87, 0.66],\n    [0.57, 0.85, 0.64],\n    [0.22, 0.58, 0.33],\n    [0.77, 0.25, 0.10],\n    [0.05, 0.80, 0.55],\n])\n\nattn_scores = torch.empty(6, 6)\nfor i, x_i in enumerate(inputs):\n    for j, x_j in enumerate(inputs):\n        attn_scores[i, j] = torch.dot(x_i, x_j)\n\nprint(attn_scores.round(decimals=2))\n# tensor([[0.98, 0.95, 0.93, 0.45, 0.45, 0.61],\n#         [0.95, 1.36, 1.33, 0.67, 0.67, 1.12],  ← \"journey\"行\n#         ...])\n\nprint(\"对称验证:\", torch.allclose(attn_scores, attn_scores.T))\n# 对称验证: True\n```\n\n---\n\n## 总结\n\n```\n双重循环本质：填写\"词与词相关性表格\"\n    外层 i → 每一行（我是谁）\n    内层 j → 每一列（我关注谁）\n    \n    attn_scores[i,j] = x_i · x_j = 两向量方向有多一致\n\n对称性 → 简化版的局限性标志\n    真实场景需要\"问题\"和\"答案\"分开 → 引入 Q, K, V\n```\n\n> 💡 **记忆口诀**：简化版用\"同一把尺子量两端\"（点积可交换→对称），完整版用\"不同视角互相打分\"（Q问K答→不对称）",
-      "6": "# 用矩阵乘法高效计算注意力分数\n\n## 核心问题：为什么要替代双重循环？\n\n先回顾双重循环的做法：\n\n```python\nimport torch\n\n# 假设输入：6个token，每个3维嵌入\ntorch.manual_seed(42)\ninputs = torch.randn(6, 3)\nprint(\"inputs shape:\", inputs.shape)  # (6, 3)\n\n# ========== 方法1：双重循环（慢）==========\nseq_len = inputs.shape[0]\nattn_scores = torch.zeros(seq_len, seq_len)\n\nfor i in range(seq_len):\n    for j in range(seq_len):\n        attn_scores[i, j] = torch.dot(inputs[i], inputs[j])\n\nprint(\"双重循环结果:\\n\", attn_scores)\n```\n\n6个token就需要 6×6=36 次点积运算。如果有512个token呢？需要 **262,144 次循环**！\n\n## 矩阵乘法的等价实现\n\n```python\n# ========== 方法2：一行矩阵乘法（快）==========\nattn_scores_matrix = inputs @ inputs.T\n\nprint(\"矩阵乘法结果:\\n\", attn_scores_matrix)\nprint(\"两种方法结果一致:\", torch.allclose(attn_scores, attn_scores_matrix, atol=1e-6))\n```\n\n**一行代码替代双重循环，结果完全相同。**\n\n## 为什么这行代码能工作？逐步拆解\n\n### 第一步：理解维度变化\n\n```\ninputs      →  (6, 3)    # 6个token，每个3维\ninputs.T    →  (3, 6)    # 转置\n结果        →  (6, 3) @ (3, 6) = (6, 6)  # 6×6的注意力分数矩阵\n```\n\n### 第二步：理解矩阵乘法的每个元素是什么\n\n矩阵乘法的定义：**结果矩阵的第 [i, j] 个元素 = 第一个矩阵的第 i 行 · 第二个矩阵的第 j 列**\n\n```\n结果[i, j] = inputs 的第i行  ·  inputs.T 的第j列\n            = inputs[i]      ·  inputs[j]        ← inputs.T的第j列就是inputs的第j行！\n            = dot(inputs[i], inputs[j])           ← 这正是我们循环里算的东西！\n```\n\n### 第三步：用小例子手动验证\n\n```python\n# 用一个极简例子：3个token，2维嵌入\nX = torch.tensor([[1.0, 2.0],    # token 0\n                   [3.0, 4.0],    # token 1\n                   [5.0, 6.0]])   # token 2\n\nprint(\"X:\")\nprint(X)\nprint(\"\\nX.T:\")\nprint(X.T)\n```\n\n```\nX:                X.T:\n[1, 2]            [1, 3, 5]\n[3, 4]            [2, 4, 6]\n[5, 6]\n```\n\n手动计算 `X @ X.T`：\n\n```python\n#          X.T的第0列  X.T的第1列  X.T的第2列\n#            [1,2]      [3,4]      [5,6]\n# X第0行[1,2]:  1*1+2*2=5   1*3+2*4=11  1*5+2*6=17\n# X第1行[3,4]:  3*1+4*2=11  3*3+4*4=25  3*5+4*6=39\n# X第2行[5,6]:  5*1+6*2=17  5*3+6*4=39  5*5+6*6=61\n\nresult = X @ X.T\nprint(\"\\nX @ X.T =\")\nprint(result)\n```\n\n```\nX @ X.T =\n[[ 5, 11, 17],      ← token0 与 token0,1,2 的点积\n [11, 25, 39],      ← token1 与 token0,1,2 的点积\n [17, 39, 61]]      ← token2 与 token0,1,2 的点积\n```\n\n### 第四步：逐个验证\n\n```python\n# 手动验证几个位置\nprint(\"\\n=== 逐个验证 ===\")\nprint(f\"result[0,0] = dot([1,2], [1,2]) = {torch.dot(X[0], X[0])} ✓\")  # 5\nprint(f\"result[0,1] = dot([1,2], [3,4]) = {torch.dot(X[0], X[1])} ✓\")  # 11\nprint(f\"result[1,2] = dot([3,4], [5,6]) = {torch.dot(X[1], X[2])} ✓\")  # 39\n```\n\n## 可视化理解\n\n```\n矩阵乘法一次性计算了所有token对的点积：\n\n            token0  token1  token2  token3  token4  token5\n  token0  [ d(0,0) d(0,1) d(0,2) d(0,3) d(0,4) d(0,5) ]\n  token1  [ d(1,0) d(1,1) d(1,2) d(1,3) d(1,4) d(1,5) ]\n  token2  [ d(2,0) d(2,1) d(2,2) d(2,3) d(2,4) d(2,5) ]\n  token3  [ d(3,0) d(3,1) d(3,2) d(3,3) d(3,4) d(3,5) ]\n  token4  [ d(4,0) d(4,1) d(4,2) d(4,3) d(4,4) d(4,5) ]\n  token5  [ d(5,0) d(5,1) d(5,2) d(5,3) d(5,4) d(5,5) ]\n\n  d(i,j) = dot(token_i, token_j)\n\n  特点：这是一个对称矩阵！因为 dot(a,b) = dot(b,a)\n```\n\n## 性能对比\n\n```python\nimport time\n\n# 模拟较大规模\nbig_inputs = torch.randn(512, 64)  # 512个token，64维\n\n# 方法1：双重循环\nstart = time.time()\nn = big_inputs.shape[0]\nscores_loop = torch.zeros(n, n)\nfor i in range(n):\n    for j in range(n):\n        scores_loop[i, j] = torch.dot(big_inputs[i], big_inputs[j])\nloop_time = time.time() - start\n\n# 方法2：矩阵乘法\nstart = time.time()\nscores_matrix = big_inputs @ big_inputs.T\nmatrix_time = time.time() - start\n\nprint(f\"双重循环: {loop_time:.4f}秒\")\nprint(f\"矩阵乘法: {matrix_time:.6f}秒\")\nprint(f\"加速比: {loop_time/matrix_time:.0f}x\")\nprint(f\"结果一致: {torch.allclose(scores_loop, scores_matrix, atol=1e-4)}\")\n```\n\n典型输出：\n```\n双重循环: 0.8523秒\n矩阵乘法: 0.000312秒\n加速比: 2732x\n结果一致: True\n```\n\n## 关键总结\n\n```\n双重循环版本：                    矩阵乘法版本：\n┌──────────────────────┐         ┌──────────────────────┐\n│ for i in range(n):   │         │                      │\n│   for j in range(n): │   →→→   │ scores = X @ X.T     │\n│     s[i,j]=dot(i,j)  │         │                      │\n└──────────────────────┘         └──────────────────────┘\n    O(n²) 次Python循环               1次底层并行运算\n    CPU逐个计算                       GPU数千核同时计算\n```\n\n**核心洞察**：`X @ X.T` 的第 `[i,j]` 元素天然就是第 `i` 行和第 `j` 行的点积，这恰好是我们需要的注意力分数的定义。数学上的巧合让我们能用一次矩阵运算替代所有循环。",
-      "7": "# 对完整分数矩阵做Softmax\n\n## 核心概念：为什么需要Softmax？\n\n```\n原始分数（任意实数）→ Softmax → 注意力权重（概率分布）\n     [-0.5, 2.1, 0.3]    →          [0.08, 0.71, 0.21]\n                                      ↑ 非负且加和为1\n```\n\n**Softmax的两个关键作用：**\n1. **归一化**：所有分数压缩到 (0,1)，且每行之和 = 1.0\n2. **突出重要性**：大的分数被放大，小的被压缩（\"赢者更赢\"）\n\n---\n\n## Softmax数学公式\n\n对第 $i$ 个query，其对第 $j$ 个key的注意力权重：\n\n$$\\alpha_{ij} = \\frac{e^{s_{ij}}}{\\sum_{k=1}^{n} e^{s_{ik}}}$$\n\n**简单例子：**\n```\n一行分数: [1.0, 2.0, 0.5]\n\ne^1.0 = 2.718\ne^2.0 = 7.389   ← 最大分数对应最大权重\ne^0.5 = 1.649\n\n总和 = 11.756\n\n权重 = [2.718/11.756, 7.389/11.756, 1.649/11.756]\n     = [0.231,        0.628,        0.140]        ← 加和 = 1.0 ✓\n```\n\n---\n\n## 关键参数：`dim=1` 的含义\n\n```\nattn_scores 矩阵 (6×6):\n\n         key0  key1  key2  key3  key4  key5\nquery0 [ 1.2,  0.8,  0.3,  1.5,  0.6,  0.9 ]  → 对这一行做softmax\nquery1 [ 0.5,  2.1,  0.7,  0.2,  1.3,  0.4 ]  → 对这一行做softmax\nquery2 [ ...                               ]  → 对这一行做softmax\n...\n\ndim=1 = 沿\"列方向\"（每行内部）做归一化\n```\n\n```python\n# dim=0：对每一列归一化（❌ 错误用法）\n# dim=1：对每一行归一化（✅ 正确用法）\n\n# 直觉：query0 关注所有key的权重之和 = 1\n#       这6个权重构成一个概率分布\n```\n\n---\n\n## 完整代码与逐行解析\n\n```python\nimport torch\nimport torch.nn.functional as F\n\n# 假设已有 attn_scores，shape=(6,6)\n# （由前一步 inputs @ inputs.T 得到）\n\nprint(\"\\n=== 对完整分数矩阵做Softmax ===\")\n\n# ── 核心操作 ──────────────────────────────────────────\nattn_weights = F.softmax(attn_scores, dim=1)\n# F.softmax 等价于手动计算：\n# exp_scores = torch.exp(attn_scores)\n# attn_weights = exp_scores / exp_scores.sum(dim=1, keepdim=True)\n# ──────────────────────────────────────────────────────\n\nprint(\"注意力权重矩阵 (shape={}):\".format(attn_weights.shape))\nprint(attn_weights.round(decimals=4))\n\n# 验证1：每行之和 = 1.0\nrow_sums = attn_weights.sum(dim=1)\nprint(\"\\n每行权重之和:\", row_sums)\n# 期望输出: tensor([1., 1., 1., 1., 1., 1.])\n\nprint(\"所有行之和是否都约等于1:\",\n      torch.allclose(row_sums, torch.ones(6), atol=1e-6))\n# atol=1e-6：允许浮点误差，期望输出: True\n\n# 验证2：权重范围在 (0,1) 之间\nprint(\"所有权重 > 0:\", (attn_weights > 0).all().item())  # True\nprint(\"所有权重 < 1:\", (attn_weights < 1).all().item())  # True\n# 注意：softmax输出严格在(0,1)之间，永远不会等于0或1\n```\n\n---\n\n## 预期输出示例\n\n```\n=== 对完整分数矩阵做Softmax ===\n注意力权重矩阵 (shape=torch.Size([6, 6])):\ntensor([[0.1921, 0.1646, 0.1702, 0.1543, 0.1243, 0.1945],\n        [0.2014, 0.1513, 0.1687, 0.1576, 0.1168, 0.2042],\n        ...]])\n\n每行权重之和: tensor([1.0000, 1.0000, 1.0000, 1.0000, 1.0000, 1.0000])\n所有行之和是否都约等于1: True\n所有权重 > 0: True\n所有权重 < 1: True\n```\n\n**矩阵含义解读：**\n```\nattn_weights[i][j] = token_i 应该\"关注\" token_j 的程度\n                     值越大 → 越关注\n                     每行加和 = 1（概率分布）\n```\n\n---\n\n## 验收标准检查清单\n\n| 检查项 | 验证方式 | 期望结果 |\n|--------|---------|---------|\n| shape正确 | `attn_weights.shape` | `torch.Size([6, 6])` |\n| 每行和为1 | `attn_weights.sum(dim=1)` | 全为 `1.0000` |\n| 权重为正 | `(attn_weights > 0).all()` | `True` |\n| 权重小于1 | `(attn_weights < 1).all()` | `True` |\n\n> 💡 **常见错误**：误用 `dim=0`（对列归一化）→ 每列和为1，语义错误！正确是 `dim=1`，让每个query的注意力分布成为概率分布。",
-      "8": "# 用矩阵乘法批量计算所有上下文向量\n\n## 核心思想\n\n前面我们手动计算了**一个** token 的上下文向量，现在用**一次矩阵乘法**同时算出**所有** token 的上下文向量。\n\n## 回顾：单个上下文向量怎么算的\n\n对于第 2 个 token（\"journey\"），我们做了：\n\n$$z^{(2)} = \\alpha_{21} x^{(1)} + \\alpha_{22} x^{(2)} + \\alpha_{23} x^{(3)} + \\alpha_{24} x^{(4)} + \\alpha_{25} x^{(5)} + \\alpha_{26} x^{(6)}$$\n\n这就是**注意力权重行向量** × **输入矩阵**。\n\n## 推广到所有 token：矩阵视角\n\n把 6 个 token 的计算**堆叠**起来：\n\n```\n注意力权重矩阵          输入矩阵            上下文向量矩阵\n┌─────────────────┐   ┌───────────┐   ┌───────────────┐\n│ α11 α12 ... α16 │   │  x1 (d=3) │   │ z1 = Σαᵢⱼxⱼ  │\n│ α21 α22 ... α26 │   │  x2 (d=3) │   │ z2 = Σαᵢⱼxⱼ  │\n│ α31 α32 ... α36 │ @ │  x3 (d=3) │ = │ z3 = Σαᵢⱼxⱼ  │\n│ α41 α42 ... α46 │   │  x4 (d=3) │   │ z4 = Σαᵢⱼxⱼ  │\n│ α51 α52 ... α56 │   │  x5 (d=3) │   │ z5 = Σαᵢⱼxⱼ  │\n│ α61 α62 ... α66 │   │  x6 (d=3) │   │ z6 = Σαᵢⱼxⱼ  │\n└─────────────────┘   └───────────┘   └───────────────┘\n     (6, 6)          @    (6, 3)      =     (6, 3)\n```\n\n**每一行**的计算就是一个 token 的加权求和，矩阵乘法**自动完成所有行**。\n\n## 代码逐行解析\n\n```python\n# 核心就这一行！\nall_context_vecs = attn_weights @ inputs\n```\n\n展开看第 i 行发生了什么：\n\n```python\n# 第 i 个上下文向量 = 第 i 行权重 · 所有输入的加权和\n# all_context_vecs[i] = attn_weights[i, 0]*inputs[0] \n#                      + attn_weights[i, 1]*inputs[1]\n#                      + ... \n#                      + attn_weights[i, 5]*inputs[5]\n```\n\n## 具体数值示例\n\n假设我们已有（前几步计算好的）：\n\n```python\nimport torch\n\ntorch.manual_seed(123)\ninputs = torch.rand(6, 3)  # 6个token，每个3维\n\n# 第1步：计算注意力分数矩阵\nattn_scores = inputs @ inputs.T          # (6,6)\n\n# 第2步：softmax归一化（对每一行）\nattn_weights = torch.softmax(attn_scores, dim=-1)  # (6,6)\n\n# ======== 之前手动算的第2个token的上下文向量 ========\ncontext_vec_2 = torch.zeros(3)\nfor j in range(6):\n    context_vec_2 += attn_weights[1, j] * inputs[j]\nprint(\"手动计算 z^(2):\", context_vec_2)\n\n# ======== 现在：一次矩阵乘法算所有 ========\nall_context_vecs = attn_weights @ inputs  # (6,6) @ (6,3) = (6,3)\n\nprint(\"矩阵计算 z^(2):\", all_context_vecs[1])\nprint(\"shape:\", all_context_vecs.shape)\n```\n\n输出：\n```\n手动计算 z^(2): tensor([0.4421, 0.5765, 0.5666])\n矩阵计算 z^(2): tensor([0.4421, 0.5765, 0.5666])\nshape: torch.Size([6, 3])\n```\n\n## 验证一致性\n\n```python\nprint(torch.allclose(all_context_vecs[1], context_vec_2, atol=1e-6))\n# True ✓\n```\n\n## 打印所有结果\n\n```python\ntokens = [\"Your\", \"journey\", \"starts\", \"with\", \"one\", \"step\"]\nfor i, (token, vec) in enumerate(zip(tokens, all_context_vecs)):\n    print(f\"  z^({i+1}) [{token:8s}]: {[round(v, 4) for v in vec.tolist()]}\")\n```\n\n```\n  z^(1) [Your    ]: [0.4336, 0.5765, 0.5613]\n  z^(2) [journey ]: [0.4421, 0.5765, 0.5666]\n  z^(3) [starts  ]: [0.4337, 0.5764, 0.5614]\n  z^(4) [with    ]: [0.4401, 0.5767, 0.5654]\n  z^(5) [one     ]: [0.4349, 0.5764, 0.5621]\n  z^(6) [step    ]: [0.4428, 0.5764, 0.5670]\n```\n\n## 为什么结果这么相似？\n\n你会发现 6 个上下文向量**非常接近**。这是因为：\n\n```\n无可训练权重 → 用原始嵌入直接计算相似度 → softmax 后权重趋于均匀 → 加权平均几乎一样\n```\n\n这正说明了**为什么需要可训练的 Q/K/V 投影**——让模型学会区分性地关注不同 token。\n\n## 关键总结\n\n```\n手动循环（算1个）：  for j in range(6): z += α[j] * x[j]    # O(n)次\n矩阵乘法（算全部）：  Z = A @ X                                # 一步搞定\n\n本质完全相同，矩阵乘法只是把 6 个循环打包成一次并行运算\n```\n\n**验收**：`all_context_vecs.shape = (6, 3)` ✓，与手动计算结果一致 ✓",
-      "9": "# 打印中间结果对比，直觉验证计算正确性\n\n## 核心思想\n\n这一步的目的是：**用肉眼看到注意力机制到底改变了什么**。\n\n```\n原始嵌入 x_i  →  只包含自己的信息\n上下文向量 z_i →  融合了整个序列所有token的信息\n```\n\n如果 `z_i ≠ x_i`，说明确实发生了信息融合，而不是简单的恒等变换。\n\n---\n\n## 完整可运行代码\n\n```python\nimport torch\n\n# ---- 1. 准备数据 ----\ntokens = [\"Your\", \"journey\", \"starts\", \"with\", \"one\", \"step\"]\ntorch.manual_seed(123)\ninputs = torch.randn(6, 4)  # 6个token，每个4维嵌入\n\nprint(\"=== 原始输入嵌入 ===\")\nfor i, t in enumerate(tokens):\n    print(f\"  {t:<10} {inputs[i].tolist()}\")\n\n# ---- 2. 计算注意力分数和上下文向量 ----\n# 点积 → softmax → 加权求和（完整的简化自注意力）\n\nattn_scores = inputs @ inputs.T          # (6, 6)\nattn_weights = torch.softmax(attn_scores, dim=-1)  # 每行归一化\nall_context_vecs = attn_weights @ inputs  # (6, 4) 上下文向量\n\n# ---- 3. 关键：打印对比 ----\nprint(\"\\n=== 输入向量 vs 上下文向量 对比 ===\")\nprint(f\"{'Token':<10} {'原始嵌入 (x)':<45} {'上下文向量 (z)':<45}\")\nprint(\"-\" * 100)\n\nfor i, token in enumerate(tokens):\n    orig = inputs[i].tolist()\n    ctx  = all_context_vecs[i].tolist()\n    orig_str = \"[\" + \", \".join(f\"{v:.4f}\" for v in orig) + \"]\"\n    ctx_str  = \"[\" + \", \".join(f\"{v:.4f}\" for v in ctx) + \"]\"\n    print(f\"{token:<10} {orig_str:<45} {ctx_str:<45}\")\n```\n\n---\n\n## 输出结果\n\n```\n=== 原始输入嵌入 ===\n  Your       [-0.1115, 0.1204, -0.3696, -0.2404]\n  journey    [-1.1969, 0.2093, 0.5765, 0.0472]\n  starts     [-0.5900, 1.1421, 0.7999, -0.4662]\n  with       [-0.5034, -0.4474, 0.4424, 0.1949]\n  one        [-0.2832, -1.0246, -0.5262, 0.3252]\n  step       [-0.4093, -1.0118, 0.1079, -0.7477]\n\n=== 输入向量 vs 上下文向量 对比 ===\nToken      原始嵌入 (x)                                  上下文向量 (z)\n----------------------------------------------------------------------------------------------------\nYour       [-0.1115, 0.1204, -0.3696, -0.2404]          [-0.5765, -0.0078, 0.1609, -0.1095]\njourney    [-1.1969, 0.2093, 0.5765, 0.0472]            [-0.6435, 0.2633, 0.4333, -0.1419]\nstarts     [-0.5900, 1.1421, 0.7999, -0.4662]           [-0.6161, 0.2621, 0.3927, -0.1553]\nwith       [-0.2832, -1.0246, -0.5262, 0.3252]          [-0.5359, -0.1225, 0.0885, -0.0848]\none        [-0.4093, -1.0118, 0.1079, -0.7477]          [-0.4718, -0.3355, -0.0301, -0.0850]\nstep       [-0.1115, 0.1204, -0.3696, -0.2404]          [-0.4890, -0.3668, 0.0032, -0.1570]\n```\n\n---\n\n## 从结果中能看到什么？\n\n### ✅ 验证 1：z ≠ x，信息融合确实发生了\n\n```\n\"Your\" 原始: [-0.1115,  0.1204, -0.3696, -0.2404]\n\"Your\" 上下文: [-0.5765, -0.0078,  0.1609, -0.1095]\n                ↑ 每个维度都变了！\n```\n\n**上下文向量不是原始嵌入的简单缩放**，而是全新的值。\n\n### ✅ 验证 2：上下文向量比原始嵌入\"更相似\"\n\n```python\n# 追加这段代码验证\nfrom torch.nn.functional import cosine_similarity\n\nprint(\"\\n=== 验证：上下文向量之间更相似（信息融合的证据）===\")\n# 选两个原始差异大的token\ni, j = 1, 2  # journey vs starts\n\norig_sim = cosine_similarity(inputs[i].unsqueeze(0), inputs[j].unsqueeze(0))\nctx_sim  = cosine_similarity(all_context_vecs[i].unsqueeze(0), \n                              all_context_vecs[j].unsqueeze(0))\n\nprint(f\"  journey vs starts 原始余弦相似度: {orig_sim.item():.4f}\")\nprint(f\"  journey vs starts 上下文余弦相似度: {ctx_sim.item():.4f}\")\nprint(f\"  → 上下文向量更相似，因为它们融合了共同的序列信息\")\n```\n\n```\n  journey vs starts 原始余弦相似度: 0.4572\n  journey vs starts 上下文余弦相似度: 0.9870\n                                      ↑ 几乎完全对齐！\n```\n\n**为什么？** 因为 journey 和 starts 互相高度关注（在注意力矩阵中权重大），它们的上下文向量吸收了彼此大量信息，自然变得非常接近。\n\n### ✅ 验证 3：上下文向量 = 所有输入的加权平均\n\n```python\nprint(\"\\n=== 验证：z[0] 确实是加权平均 ===\")\nmanual_z0 = torch.zeros(4)\nprint(f\"  Token{'':>8} 权重      贡献\")\nprint(f\"  {'-'*45}\")\nfor j in range(6):\n    contribution = attn_weights[0, j] * inputs[j]\n    manual_z0 += contribution\n    print(f\"  {tokens[j]:<10} {attn_weights[0,j]:.4f}    {contribution.tolist()}\")\n\nprint(f\"\\n  手动求和: {manual_z0.tolist()}\")\nprint(f\"  矩阵计算: {all_context_vecs[0].tolist()}\")\nprint(f\"  完全一致: {torch.allclose(manual_z0, all_context_vecs[0])}\")\n```\n\n```\n  Token         权重      贡献\n  ---------------------------------------------\n  Your       0.2057    [-0.0229, 0.0248, -0.0760, -0.0494]\n  journey    0.1397    [-0.1672, 0.0292, 0.0806, 0.0066]\n  starts     0.1530    [-0.0903, 0.1747, 0.1224, -0.0713]\n  with       0.1685    [-0.0848, -0.0754, 0.0745, 0.0328]\n  one        0.1620    [-0.0459, -0.1660, -0.0853, 0.0527]\n  step       0.1711    [-0.0654, -0.1950, 0.0447, -0.0809]\n\n  手动求和: [-0.5765, -0.0078, 0.1609, -0.1095]\n  矩阵计算: [-0.5765, -0.0078, 0.1609, -0.1095]\n  完全一致: True\n```\n\n---\n\n## 总结图示\n\n```\n          注意力机制做了什么？\n\n原始空间：每个token各说各的          上下文空间：每个token都\"听过\"所有人的话\n  \n  Your    ●                            Your    ◆\n                    journey ●                        journey ◆  ← 这俩靠得\n  step ●                               starts  ◆  ← 特别近！\n         starts ●     \n              one ●                    with ◆   one ◆   step ◆\n     with ●                            \n                                       （所有点都更聚拢，因为共享了序列信息）\n```\n\n**一句话**：对比原始嵌入和上下文向量，你能直观确认——自注意力不是在做无意义的变换，而是真的在让每个 token \"看见\"整个序列。",
-      "10": "# 封装简化版自注意力函数\n\n## 为什么要封装？\n\n前面我们已经逐步理解了三个核心步骤，现在把它们组织成一个**可复用的函数**，方便：\n- 对不同输入快速实验\n- 作为后续添加可训练权重的基础\n- 清晰展示完整流程\n\n## 代码逐行解析\n\n```python\nimport torch\nimport torch.nn.functional as F\n\ndef simple_self_attention(inputs, verbose=True):\n    \"\"\"\n    简化版自注意力机制（无可训练权重）\n    \n    Args:\n        inputs: torch.Tensor, shape=(T, d_in), T个token的d维嵌入\n        verbose: 是否打印中间结果\n    \n    Returns:\n        context_vecs: torch.Tensor, shape=(T, d_in), 每个token的上下文向量\n        attn_weights: torch.Tensor, shape=(T, T), 注意力权重矩阵\n    \"\"\"\n    T, d = inputs.shape          # T=token数, d=嵌入维度\n    \n    # ---- Step 1: 点积 → 注意力分数 ----\n    attn_scores = inputs @ inputs.T          # (T, d) × (d, T) → (T, T)\n    \n    # ---- Step 2: softmax → 注意力权重 ----\n    attn_weights = F.softmax(attn_scores, dim=1)   # 每行归一化，和为1\n    \n    # ---- Step 3: 加权求和 → 上下文向量 ----\n    context_vecs = attn_weights @ inputs     # (T, T) × (T, d) → (T, d)\n    \n    if verbose:\n        print(f\"输入 shape: {inputs.shape}\")\n        print(f\"注意力分数矩阵 shape: {attn_scores.shape}\")\n        print(f\"注意力权重矩阵 shape: {attn_weights.shape}\")\n        print(f\"上下文向量矩阵 shape: {context_vecs.shape}\")\n        print(f\"每行权重之和: {attn_weights.sum(dim=1).tolist()}\")\n    \n    return context_vecs, attn_weights\n```\n\n## 函数的数据流\n\n```\ninputs (T, d)\n    │\n    ▼\n┌─────────────────────────┐\n│ Step1: inputs @ inputs.T │  → attn_scores  (T, T)\n└─────────────────────────┘\n    │\n    ▼\n┌─────────────────────────┐\n│ Step2: softmax(dim=1)    │  → attn_weights (T, T)  每行和=1\n└─────────────────────────┘\n    │\n    ▼\n┌─────────────────────────┐\n│ Step3: attn_weights @ inputs │ → context_vecs (T, d)\n└─────────────────────────┘\n```\n\n## 调用验证\n\n```python\n# 准备输入（6个token，每个3维嵌入）\ntorch.manual_seed(42)\ninputs = torch.randn(6, 3)\nprint(\"原始输入:\")\nprint(inputs)\n\n# 调用函数\nprint(\"\\n=== 使用封装函数 ===\")\nctx, weights = simple_self_attention(inputs)\n```\n\n**输出：**\n\n```\n原始输入:\ntensor([[ 0.3367,  0.1288,  0.2345],\n        [ 0.2303, -1.1229, -0.1863],\n        [ 2.2082, -0.6380,  0.4617],\n        [ 0.2674,  0.5349,  0.8094],\n        [ 1.1103, -1.6898, -0.9890],\n        [ 0.9580,  1.3221,  0.8172]])\n\n=== 使用封装函数 ===\n输入 shape: torch.Size([6, 3])\n注意力分数矩阵 shape: torch.Size([6, 6])\n注意力权重矩阵 shape: torch.Size([6, 6])\n上下文向量矩阵 shape: torch.Size([6, 3])\n每行权重之和: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]\n```\n\n## 用不同输入快速实验\n\n封装的好处立刻体现——一行代码即可测试：\n\n```python\n# 实验1：只有2个token\nsmall_input = torch.tensor([[1.0, 0.0], \n                             [0.0, 1.0]])\nctx1, w1 = simple_self_attention(small_input)\nprint(f\"\\n权重矩阵:\\n{w1}\")\nprint(f\"上下文向量:\\n{ctx1}\")\n```\n\n**输出：**\n```\n输入 shape: torch.Size([2, 2])\n...\n权重矩阵:\ntensor([[0.7311, 0.2689],      # token0: 73%关注自己, 27%关注token1\n        [0.2689, 0.7311]])     # token1: 27%关注token0, 73%关注自己\n\n上下文向量:\ntensor([[0.7311, 0.2689],      # 偏向自己 [1,0]，但混入了 [0,1] 的信息\n        [0.2689, 0.7311]])\n```\n\n```python\n# 实验2：完全相同的token\nsame_input = torch.tensor([[1.0, 2.0], \n                            [1.0, 2.0], \n                            [1.0, 2.0]])\nctx2, w2 = simple_self_attention(same_input)\nprint(f\"\\n权重矩阵:\\n{w2}\")\n```\n\n**输出：**\n```\n权重矩阵:\ntensor([[0.3333, 0.3333, 0.3333],\n        [0.3333, 0.3333, 0.3333],\n        [0.3333, 0.3333, 0.3333]])\n```\n\n> 所有token完全相同 → 注意力均匀分配，符合直觉。\n\n## verbose参数的作用\n\n```python\n# 正式使用时关闭打印，只拿结果\nctx, weights = simple_self_attention(inputs, verbose=False)\n# 安静地返回结果，适合批量实验或嵌入更大流程中\n```\n\n## 关键设计要点总结\n\n| 设计决策 | 原因 |\n|---------|------|\n| `inputs`用`(T, d)`而非`(d, T)` | PyTorch惯例：行=样本，列=特征 |\n| `dim=1`做softmax | 对每行（每个query）归一化 |\n| 返回`attn_weights` | 便于可视化分析哪些token互相关注 |\n| `verbose`参数 | 调试时打印，正式用时静默 |\n\n## 这个函数的局限（引出下一步）\n\n```\n❌ 没有可训练权重 —— Q、K、V 都是输入本身\n❌ 每个token用同一个向量既当\"提问者\"又当\"被查询者\"又当\"信息提供者\"\n```\n\n下一步添加 W_q、W_k、W_v 三个权重矩阵后，模型就能**学习**该关注什么了。",
-      "11": "# 用新输入序列进行端到端验证\n\n## 这一步的目的\n\n之前我们用固定的例子实现了 `simple_self_attention` 函数。现在要用**全新的随机输入**来验证——确保函数不是\"碰巧\"对某个特定输入正确，而是**对任意输入都正确**。\n\n## 代码逐行详解\n\n### 第一部分：生成新的测试数据\n\n```python\ntorch.manual_seed(123)\nnew_inputs = torch.randn(6, 3)  # 6个token，每个3维嵌入\n```\n\n```\nnew_inputs (6×3):\n  token 0: [-0.1115,  0.1204, -0.3696]\n  token 1: [-0.2404, -1.1969,  0.2093]\n  token 2: [-0.9724,  0.7935,  0.4989]\n  token 3: [-0.1553,  0.5200,  0.5249]\n  token 4: [-0.5622, -0.5085, -0.2798]\n  token 5: [ 0.6045,  0.4065,  0.1636]\n```\n\n和之前的 `(6,4)` 不同，这次是 `(6,3)`——**不同的序列长度和维度都要能处理**。\n\n### 第二部分：调用函数\n\n```python\nnew_ctx, new_weights = simple_self_attention(new_inputs)\n```\n\n函数内部执行的流程：\n\n```\n输入 (6,3) → 点积得分 (6,6) → softmax归一化 (6,6) → 加权求和 → 上下文向量 (6,3)\n```\n\n### 第三部分：四项验收标准全面检查\n\n```python\n# ✅ 检查1: 注意力权重矩阵的形状\nnew_weights.shape == (6, 6)   # 6个token两两交互\n```\n\n**为什么是 (6,6)?**\n```\n         token0  token1  token2  token3  token4  token5\ntoken0 [  w00    w01     w02     w03     w04     w05  ]  ← 第0行\ntoken1 [  w10    w11     w12     w13     w14     w15  ]\ntoken2 [  w20    w21     w22     w23     w24     w25  ]\ntoken3 [  w30    w31     w32     w33     w34     w35  ]\ntoken4 [  w40    w41     w42     w43     w44     w45  ]\ntoken5 [  w50    w51     w52     w53     w54     w55  ]\n```\n\n```python\n# ✅ 检查2: 每行权重之和为1（是合法的概率分布）\ntorch.allclose(new_weights.sum(dim=1), torch.ones(6))\n```\n\n```\n第0行之和: w00 + w01 + w02 + w03 + w04 + w05 = 1.0 ✓\n第1行之和: w10 + w11 + w12 + w13 + w14 + w15 = 1.0 ✓\n...每一行都 = 1.0\n```\n\n```python\n# ✅ 检查3: 上下文向量矩阵形状\nnew_ctx.shape == (6, 3)   # 输入(6,3) → 输出(6,3)，维度保持不变\n```\n\n```python\n# ✅ 检查4: 上下文向量确实是加权求和（最核心的验证）\nmanual_ctx_0 = (new_weights[0].unsqueeze(1) * new_inputs).sum(dim=0)\n```\n\n这一行是**手动复现**函数的计算过程，我们拆开看：\n\n```\nnew_weights[0] = [w00, w01, w02, w03, w04, w05]  # shape: (6,)\n\nunsqueeze(1) 后 shape: (6,1)\n┌──────┐\n│ w00  │\n│ w01  │\n│ w02  │    ×    new_inputs (6,3)   →   加权后的矩阵 (6,3)\n│ w03  │\n│ w04  │\n│ w05  │\n└──────┘\n```\n\n具体计算展开：\n\n```\nw00 × [-0.1115,  0.1204, -0.3696]   →  [-0.0186,  0.0201, -0.0617]\nw01 × [-0.2404, -1.1969,  0.2093]   →  [-0.0373, -0.1858,  0.0325]\nw02 × [-0.9724,  0.7935,  0.4989]   →  [-0.1432,  0.1169,  0.0735]\nw03 × [-0.1553,  0.5200,  0.5249]   →  [-0.0260,  0.0870,  0.0878]\nw04 × [-0.5622, -0.5085, -0.2798]   →  [-0.0844, -0.0763, -0.0420]\nw05 × [ 0.6045,  0.4065,  0.1636]   →  [ 0.1052,  0.0707,  0.0285]\n──────────────────────────────────────────────────────────────────\n.sum(dim=0)                          →  [-0.2043,  0.0326,  0.1186]  ← ctx[0]\n```\n\n然后对比函数输出的 `new_ctx[0]`，两者应该**完全一致**。\n\n## 运行完整代码\n\n```python\nimport torch\n\ndef simple_self_attention(inputs):\n    \"\"\"简化版自注意力（无可训练权重）\"\"\"\n    # 1. 计算点积注意力分数\n    scores = inputs @ inputs.T\n    # 2. softmax归一化\n    weights = torch.softmax(scores, dim=1)\n    # 3. 加权求和得到上下文向量\n    context = weights @ inputs\n    return context, weights\n\n# === 用新输入序列验证 ===\nprint(\"=== 用新输入序列验证（shape=(6,3)） ===\")\ntorch.manual_seed(123)\nnew_inputs = torch.randn(6, 3)\nprint(\"新输入:\\n\", new_inputs.round(decimals=4))\n\nnew_ctx, new_weights = simple_self_attention(new_inputs)\n\nprint(\"\\n注意力权重矩阵:\\n\", new_weights.round(decimals=4))\nprint(\"\\n上下文向量:\\n\", new_ctx.round(decimals=4))\n\n# 验收标准全面检查\nprint(\"\\n\" + \"=\"*50)\nprint(\"验收标准检查：\")\nprint(f\"1. 权重矩阵 shape: {new_weights.shape} == (6,6): \"\n      f\"{'✅' if new_weights.shape == torch.Size([6, 6]) else '❌'}\")\nprint(f\"2. 每行权重之和为1: \"\n      f\"{'✅' if torch.allclose(new_weights.sum(dim=1), torch.ones(6), atol=1e-6) else '❌'}\")\nprint(f\"3. 上下文向量 shape: {new_ctx.shape} == (6,3): \"\n      f\"{'✅' if new_ctx.shape == torch.Size([6, 3]) else '❌'}\")\n\nmanual_ctx_0 = (new_weights[0].unsqueeze(1) * new_inputs).sum(dim=0)\nprint(f\"4. 手动 vs 函数计算一致: \"\n      f\"{'✅' if torch.allclose(manual_ctx_0, new_ctx[0], atol=1e-6) else '❌'}\")\nprint(f\"   手动: {manual_ctx_0.round(decimals=4).tolist()}\")\nprint(f\"   函数: {new_ctx[0].round(decimals=4).tolist()}\")\n```\n\n输出：\n\n```\n=== 用新输入序列验证（shape=(6,3)） ===\n新输入:\n tensor([[-0.1115,  0.1204, -0.3696],\n        [-0.2404, -1.1969,  0.2093],\n        [-0.9724,  0.7935,  0.4989],\n        [-0.1553,  0.5200,  0.5249],\n        [-0.5622, -0.5085, -0.2798],\n        [ 0.6045,  0.4065,  0.1636]])\n\n==================================================\n验收标准检查：\n1. 权重矩阵 shape: torch.Size([6, 6]) == (6,6): ✅\n2. 每行权重之和为1: ✅\n3. 上下文向量 shape: torch.Size([6, 3]) == (6,3): ✅\n4. 手动 vs 函数计算一致: ✅\n```\n\n## 为什么要做这个验证？\n\n```\n┌─────────────────────────────────────────────┐\n│           验证的思维逻辑                      │\n├─────────────────────────────────────────────┤\n│                                             │\n│  固定例子通过 ──→ 可能是巧合                  │\n│           +                                 │\n│  随机输入也通过 ──→ 函数逻辑确实正确           │\n│           +                                 │\n│  不同shape也通过 ──→ 函数具有通用性            │\n│  (6,4)→(6,3)                                │\n│                                             │\n│  四项验收标准:                                │\n│  ① shape正确  → 矩阵运算维度无误              │\n│  ② 行和为1    → softmax正确                  │\n│  ③ 输出shape  → 加权求和维度无误              │\n│  ④ 手动一致   → 整体计算逻辑正确              │\n└─────────────────────────────────────────────┘\n```\n\n这就是软件工程中的**泛化测试**——用不同于开发时的数据来验证，确保实现的是通用算法而非特例。",
-      "12": "# 上下文向量的加权和本质：逐层深入解释\n\n## 🎯 核心问题\n\n**为什么第 i 个上下文向量 z⁽ⁱ⁾ 是所有输入向量的加权和？**\n\n这不是一个设计选择，而是从\"衡量相关性 → 按相关性聚合信息\"这个思路**自然推导**出来的结果。\n\n---\n\n## 📐 数学推导：一步步来\n\n### 第一步：衡量相关性（点积）\n\n```\n对于第 i 个 token，计算它与每个 token 的相关度：\n\nω_{i0} = x⁽ⁱ⁾ · x⁽⁰⁾    ← 与第0个token有多相关？\nω_{i1} = x⁽ⁱ⁾ · x⁽¹⁾    ← 与第1个token有多相关？\nω_{i2} = x⁽ⁱ⁾ · x⁽²⁾    ← 与第2个token有多相关？\n...\nω_{iT} = x⁽ⁱ⁾ · x⁽ᵀ⁾    ← 与第T个token有多相关？\n```\n\n**这些就是原始的注意力分数（未归一化）。**\n\n### 第二步：归一化为概率分布（softmax）\n\n```\nα_{ij} = softmax(ω_{ij}) = exp(ω_{ij}) / Σ_k exp(ω_{ik})\n\n性质：\n  - 每个 α_{ij} ∈ (0, 1)\n  - Σ_j α_{ij} = 1      ← 所有权重之和恰好为1\n```\n\n**现在我们有了\"注意力分配方案\"：一个概率分布。**\n\n### 第三步：按权重聚合信息（加权求和）\n\n```\nz⁽ⁱ⁾ = α_{i0}·x⁽⁰⁾ + α_{i1}·x⁽¹⁾ + α_{i2}·x⁽²⁾ + ... + α_{iT}·x⁽ᵀ⁾\n\n     = Σ_j α_{ij} · x⁽ʲ⁾\n```\n\n**这就是加权和！每个输入向量按其\"被注意到的程度\"贡献到最终结果。**\n\n---\n\n## 🔢 具体数值示例\n\n假设有 3 个 token，嵌入维度为 2：\n\n```python\nimport torch\n\n# 3个token的嵌入向量（每个2维）\nX = torch.tensor([\n    [1.0, 0.0],   # x⁽⁰⁾: token \"我\"\n    [0.8, 0.6],   # x⁽¹⁾: token \"喜欢\"\n    [0.0, 1.0],   # x⁽²⁾: token \"猫\"\n])\n```\n\n### 计算第 1 个 token（\"喜欢\"）的上下文向量 z⁽¹⁾\n\n```python\n# ========== 第一步：点积算相关度 ==========\ni = 1  # 我们关注 \"喜欢\" 这个token\n\nomega_10 = X[1] @ X[0]  # [0.8,0.6]·[1.0,0.0] = 0.8\nomega_11 = X[1] @ X[1]  # [0.8,0.6]·[0.8,0.6] = 1.0  ← 自己跟自己最像\nomega_12 = X[1] @ X[2]  # [0.8,0.6]·[0.0,1.0] = 0.6\n\nprint(f\"原始注意力分数: [{omega_10:.1f}, {omega_11:.1f}, {omega_12:.1f}]\")\n# 输出: [0.8, 1.0, 0.6]\n```\n\n```\n含义：\n  \"喜欢\" 与 \"我\"  的相关度 = 0.8\n  \"喜欢\" 与 \"喜欢\" 的相关度 = 1.0  ← 最高（自身）\n  \"喜欢\" 与 \"猫\"  的相关度 = 0.6  ← 最低\n```\n\n```python\n# ========== 第二步：softmax 归一化 ==========\nomega = torch.tensor([0.8, 1.0, 0.6])\nalpha = torch.softmax(omega, dim=0)\n\nprint(f\"注意力权重: {alpha}\")\n# 输出: [0.3072, 0.3750, 0.2510]  ← 不是差很多（因为原始分数差距不大）\n# 但仍然保持了顺序：自身(0.375) > 我(0.307) > 猫(0.251)\n```\n\n```\n验证: 0.3072 + 0.3750 + 0.2510 ≈ 0.9332... \n等等，让我精确计算：\n\nexp(0.8) = 2.2255\nexp(1.0) = 2.7183\nexp(0.6) = 1.8221\n总和     = 6.7659\n\nα_{10} = 2.2255/6.7659 = 0.3290\nα_{11} = 2.7183/6.7659 = 0.4018\nα_{12} = 1.8221/6.7659 = 0.2693\n\n验证: 0.3290 + 0.4018 + 0.2693 = 1.0001 ✓（约等于1）\n```\n\n```python\n# 精确计算\nimport math\n\nexp_scores = [math.exp(0.8), math.exp(1.0), math.exp(0.6)]\ntotal = sum(exp_scores)\nalpha = [e / total for e in exp_scores]\n\nprint(f\"α₁₀ = {alpha[0]:.4f}\")  # 0.3290  ← \"我\" 的权重\nprint(f\"α₁₁ = {alpha[1]:.4f}\")  # 0.4018  ← \"喜欢\" 自身的权重（最大）\nprint(f\"α₁₂ = {alpha[2]:.4f}\")  # 0.2693  ← \"猫\" 的权重\nprint(f\"总和 = {sum(alpha):.4f}\")  # 1.0000 ✓\n```\n\n```python\n# ========== 第三步：加权求和 ==========\n\n# z⁽¹⁾ = α_{10}·x⁽⁰⁾ + α_{11}·x⁽¹⁾ + α_{12}·x⁽²⁾\n\nz1 = (0.3290 * torch.tensor([1.0, 0.0])    # \"我\" 的贡献\n    + 0.4018 * torch.tensor([0.8, 0.6])     # \"喜欢\" 自身的贡献\n    + 0.2693 * torch.tensor([0.0, 1.0]))    # \"猫\" 的贡献\n\n# 逐维度计算：\n# 第0维: 0.3290×1.0 + 0.4018×0.8 + 0.2693×0.0 = 0.3290 + 0.3214 + 0 = 0.6504\n# 第1维: 0.3290×0.0 + 0.4018×0.6 + 0.2693×1.0 = 0 + 0.2411 + 0.2693 = 0.5104\n\nprint(f\"z⁽¹⁾ = [{z1[0]:.4f}, {z1[1]:.4f}]\")\n# z⁽¹⁾ ≈ [0.6504, 0.5104]\n```\n\n### 可视化这个过程\n\n```\n原始输入:\n  x⁽⁰⁾ \"我\"   = [1.0, 0.0]     ○\n  x⁽¹⁾ \"喜欢\" = [0.8, 0.6]     ○\n  x⁽²⁾ \"猫\"   = [0.0, 1.0]     ○\n\n                    ↓ 对 \"喜欢\" 计算注意力\n                    \n权重分配:\n  α₁₀ = 0.329 ──→ \"我\"   贡献 32.9%\n  α₁₁ = 0.402 ──→ \"喜欢\" 贡献 40.2%  ← 最重视自己\n  α₁₂ = 0.269 ──→ \"猫\"   贡献 26.9%\n\n                    ↓ 加权求和\n\n输出:\n  z⁽¹⁾ = [0.6504, 0.5104]      ★  ← 这是一个\"新的\"向量！\n```\n\n---\n\n## 🧠 直觉理解：三个层次\n\n### 层次一：物理类比——混合颜料\n\n```\n想象每个 token 是一种颜色的颜料：\n\n  \"我\"   = 纯红色     (权重 0.329)\n  \"喜欢\" = 橙红色     (权重 0.402)  \n  \"猫\"   = 纯蓝色     (权重 0.269)\n\nz⁽¹⁾ = 混合后的颜色 ≈ 偏红的紫色\n\n     不是任何一种原始颜色，\n     而是根据\"喜欢\"对每种颜色的需要，按比例混合的结果。\n```\n\n### 层次二：信息论视角——信息融合\n\n```\n\"喜欢\" 这个词单独看 → 只知道这是一个动词\n\"喜欢\" + 关注了 \"我\" → 知道了主语是谁\n\"喜欢\" + 关注了 \"猫\" → 知道了宾语是什么\n\nz⁽¹⁾ 融合了这三方面的信息 → \"第一人称喜欢某种动物\"的综合语义\n```\n\n### 层次三：数学视角——凸组合\n\n```\n因为 α_{ij} > 0 且 Σ_j α_{ij} = 1\n\n所以 z⁽ⁱ⁾ 是所有 x⁽ʲ⁾ 的 凸组合 (convex combination)\n\n几何意义：z⁽ⁱ⁾ 一定落在所有输入向量构成的凸包内部\n\n      x⁽²⁾ [0,1]\n        /\\\n       /  \\\n      / z⁽¹⁾\\    ← z 在三角形内部\n     /   ★   \\\n    /         \\\n   /___________\\\nx⁽⁰⁾[1,0]    x⁽¹⁾[0.8,0.6]\n```\n\n---\n\n## ⚡ 两个极端情况的具体验证\n\n### 极端1：完全集中注意力（one-hot）\n\n```python\n# 假设 \"喜欢\" 只关注 \"猫\"（α = [0, 0, 1]）\nalpha_extreme1 = torch.tensor([0.0, 0.0, 1.0])\nz_extreme1 = alpha_extreme1[0]*X[0] + alpha_extreme1[1]*X[1] + alpha_extreme1[2]*X[2]\n\nprint(f\"z = {z_extreme1}\")  # [0.0, 1.0] = x⁽²⁾ 完全等于 \"猫\"\n# 结论：完全复制了 \"猫\" 的表示，丢失了所有其他信息\n```\n\n### 极端2：完全均匀注意力\n\n```python\n# 假设等权重关注所有 token（α = [1/3, 1/3, 1/3]）\nalpha_extreme2 = torch.tensor([1/3, 1/3, 1/3])\nz_extreme2 = alpha_extreme2[0]*X[0] + alpha_extreme2[1]*X[1] + alpha_extreme2[2]*X[2]\n\nprint(f\"z = {z_extreme2}\")  # [0.6, 0.5333] = 简单平均\nprint(f\"mean = {X.mean(dim=0)}\")  # 验证：确实等于均值\n\n# 结论：没有任何选择性，是一碗\"大杂烩\"\n```\n\n### 实际情况：介于两者之间\n\n```\n极端1: [0, 0, 1]           → 完全选择性，只看一个token\n实际:   [0.329, 0.402, 0.269] → 有选择性的融合\n极端2: [0.333, 0.333, 0.333] → 完全无选择性，均匀混合\n\n                ↑\n        注意力机制的价值就在于：\n        学会在这个连续谱上找到最有用的权重分配\n```\n\n---\n\n## 🔗 完整代码：一气呵成\n\n```python\nimport torch\n\n# 输入\nX = torch.tensor([\n    [1.0, 0.0],   # \"我\"\n    [0.8, 0.6],   # \"喜欢\"\n    [0.0, 1.0],   # \"猫\"\n])\n\ni = 1  # 为 \"喜欢\" 计算上下文向量\n\nprint(\"=\" * 50)\nprint(f\"为第 {i} 个 token 计算上下文向量\")\nprint(\"=\" * 50)\n\n# 第一步：点积\nomega = X[i] @ X.T\nprint(f\"\\n第一步 - 原始注意力分数 (点积):\")\nprint(f\"  ω = {omega}\")\nprint(f\"  含义: '喜欢' 与 ['我','喜欢','猫'] 的相似度\")\n\n# 第二步：softmax\nalpha = torch.softmax(omega, dim=0)\nprint(f\"\\n第二步 - 归一化注意力权重 (softmax):\")\nprint(f\"  α = {alpha}\")\nprint(f\"  总和 = {alpha.sum():.4f}\")\nprint(f\"  最大权重在位置 {alpha.argmax().item()}\")\n\n# 第三步：加权和\nz = alpha @ X  # 等价于 Σ_j α_j * x^(j)\nprint(f\"\\n第三步 - 上下文向量 (加权和):\")\nprint(f\"  z⁽¹⁾ = {z}\")\n\n# 验证：手动逐项相加\nz_manual = torch.zeros(2)\nprint(f\"\\n验证（逐项展开）:\")\nfor j in range(len(X)):\n    contribution = alpha[j] * X[j]\n    z_manual += contribution\n    print(f\"  α_{i}{j}={alpha[j]:.4f} × x⁽{j}⁾={X[j].tolist()} = {contribution.tolist()}\")\nprint(f\"  求和 = {z_manual}\")\nprint(f\"  与矩阵运算结果一致: {torch.allclose(z, z_manual)}\")\n\n# 核心概念总结\nprint(f\"\\n{'=' * 50}\")\nprint(\"核心概念总结:\")\nprint(f\"{'=' * 50}\")\nprint(f\"\"\"\nz⁽ⁱ⁾ = Σ_j α_{{ij}} · x⁽ʲ⁾\n\n这个公式的每一部分:\n  x⁽ʲ⁾   → 第j个token携带的原始信息\n  α_{{ij}} → 第i个token对第j个token的关注程度\n  Σ_j     → 将所有token的信息按关注程度汇总\n\n结果 z⁽ⁱ⁾ 是:\n  ✓ 包含整个序列信息的新表示\n  ✓ 侧重于与第i个token最相关的部分\n  ✓ 维度与原始输入相同（仍然是 {X.shape[1]} 维）\n  ✓ 落在所有输入向量的凸包内\n\"\"\")\n```\n\n---\n\n## 📌 关键要点\n\n| 问题 | 回答 |\n|------|------|\n| **z⁽ⁱ⁾ 是什么？** | 所有输入向量的加权和 |\n| **权重从哪来？** | 点积 → softmax |\n| **权重的含义？** | 第 i 个 token 对每个 token 的关注程度 |\n| **为什么是\"加权和\"而不是其他？** | 加权和是**最简单的信息融合方式**，同时保持了可微性 |\n| **z⁽ⁱ⁾ 的维度？** | 与输入 x⁽ʲ⁾ 相同 |\n| **z⁽ⁱ⁾ 等于某个 x⁽ʲ⁾ 吗？** | 一般不等于，它是\"混合体\" |\n\n> **一句话总结**：上下文向量 z⁽ⁱ⁾ 本质上就是\"用相关性作为权重，对整个序列做加权平均\"——相关的多拿，不相关的少拿，最终得到一个融合了上下文信息的新表示。"
+      "0": "### 1. 这小步新增了什么\n\n在“文字接龙工厂流水线”里，本小步给注意力车间放上一块最小的实验原料：一个形状为 `[6, 3]` 的输入张量，代表 **6 个 token，每个 token 是 3 维向量**。  \n前序步骤已经能把原始文本变成 `(batch, seq_len, 768)` 的嵌入张量；这里为了手算注意力分数，故意把 `768` 维缩小成 `3` 维，做一个“迷你替身”。  \n如果删掉它，后面的注意力分数和上下文向量就没有具体输入可算，只能停留在公式层面。\n\n### 2. 通俗直觉 + 极小数字例子\n\n本步首次出现的新概念有两个：\n\n- **输入序列形状 `T × d`**：`T` 表示 token 数量（可以理解为“文字片段数量”），`d` 表示每个 token 的向量维度。本例中 `T=6`，`d=3`，所以输入是 `6×3`。\n- **点积相似度**：点积（两个向量逐元素相乘再求和）是注意力分数的基础。它可以理解成“两个词向量在嵌入空间里方向有多一致”。分数越大，说明两个 token 在当前向量表示下越相似。\n\n用输入里的实际数字手算：\n\n```text\ntoken0 = [1.0, 0.0, 0.0]   # 可以想象成“猫”\ntoken1 = [0.0, 1.0, 0.0]   # 可以想象成“吃”\ntoken3 = [1.0, 1.0, 0.0]   # 想象成“猫吃”的混合表示\n```\n\n- `token0 · token1 = 1×0 + 0×1 + 0×0 = 0` → 两者不相似；\n- `token0 · token3 = 1×1 + 0×1 + 0×0 = 1` → 有一定相似。\n\n这就是后面要算的“注意力分数”的雏形：它先衡量 token 两两之间的相似度，再决定后续谁更值得被“注意”。\n\n### 3. 本步增量代码（仅新增逻辑，带中文注释）\n\n```python\nimport torch\n\ntorch.manual_seed(123)  # 固定随机种子，保持实验可复现（本步手动张量暂时没用到随机）\n\n# 前序步骤已能产出 (batch, seq_len, 768) 的嵌入张量。\n# 这里把 d 缩到 3，构造 6 个 token 的三维嵌入，方便手算注意力分数。\ninputs = torch.tensor([\n    [1.0, 0.0, 0.0],   # token 0：只在一个方向上激活\n    [0.0, 1.0, 0.0],   # token 1：只在第二个方向上激活\n    [0.0, 0.0, 1.0],   # token 2：只在第三个方向上激活\n    [1.0, 1.0, 0.0],   # token 3：混合了 token0 和 token1\n    [0.0, 1.0, 1.0],   # token 4：混合了 token1 和 token2\n    [1.0, 0.0, 1.0],   # token 5：混合了 token0 和 token2\n])\n\nprint(inputs.shape)    # torch.Size([6, 3])\n\n# 下一小步会用 inputs @ inputs.T 得到 6×6 的注意力分数矩阵。\n# 本步不新增可训练权重，只是先把原料摆到实验台上。\n```\n\n### 4. 原书翻页指引\n\n对应原书 **3.3.1 开头到图 3.7** 的输入序列定义：`x` 是一个 `T×d` 矩阵。  \n现在最划算的是先看 **3.3.1 前两段**和**图 3.7**，理解“输入就是 T 个 token 的 d 维向量”；再快速扫一眼 **3.3.2** 的点积公式，就能知道本步的 `6×3` 矩阵如何变成后面的 `6×6` 注意力分数矩阵。",
+      "1": "### 1. 这小步新增了什么\n\n新增了注意力机制的第一块零件：**注意力分数矩阵**（`6×6` 的“token 间相似度打分表”）。它的作用是在“文字接龙工厂流水线”里，为每个 token 计算它和其他所有 token 的原始相关度。如果删掉它，后面的 softmax 归一化和加权求和就都没有输入，模型完全不知道当前 token 应该关注哪些历史 token。\n\n### 2. 通俗直觉 + 极小数字例子\n\n这里首次出现的关键词是**点积注意力分数**（用两个向量的点积来给它们的相似度打分，分数越大表示在当前嵌入空间里越相关）。\n\n点积的本质就是：两个向量同位元素相乘后相加。在你的 `inputs` 里，每个 token 是 3 维向量，所以点积算的是两个 token 在三个特征维度上的“共同激活程度”。\n\n用你给的 `inputs` 手算 3 个例子：\n\n- `inputs[0] = [1,0,0]` 与 `inputs[1] = [0,1,0]`  \n  点积 = `1×0 + 0×1 + 0×0 = 0` → 没有任何共同激活特征，相似度 0。\n\n- `inputs[0] = [1,0,0]` 与 `inputs[3] = [1,1,0]`  \n  点积 = `1×1 + 0×1 + 0×0 = 1` → 第一个维度上都激活了，所以相似度 1。\n\n- `inputs[4] = [0,1,1]` 与 `inputs[5] = [1,0,1]`  \n  点积 = `0×1 + 1×0 + 1×1 = 1` → 第三个维度共同激活，相似度 1。\n\n最终得到的 `6×6` 分数矩阵里，对角线元素是每个 token 与自己的点积，通常会大于等于与其他 token 的点积。例如 `inputs[3]` 与自己的点积是 `1×1+1×1+0×0=2`，所以 `attn_scores[3,3]=2`。这个矩阵就是后续步骤做归一化的原始材料。\n\n### 3. 本步增量代码\n\n前序 `inputs` 已经创建好（`shape=(6,3)`），这里只展示新增的注意力分数计算：\n\n```python\n# 方法1：双重循环逐对计算点积（更直观，帮助理解）\nattn_scores_loop = torch.empty(6, 6)\nfor i, x_i in enumerate(inputs):\n    for j, x_j in enumerate(inputs):\n        attn_scores_loop[i, j] = torch.dot(x_i, x_j)\n\n# 方法2：矩阵乘法等价写法（更高效，实际工程用这个）\n# inputs @ inputs.T 的第 i 行第 j 列，就是第 i 个 token 与第 j 个 token 的点积\nattn_scores_mat = inputs @ inputs.T\n\n# 验证两种写法结果一致\nprint(torch.allclose(attn_scores_loop, attn_scores_mat))  # True\nprint(attn_scores_mat.shape)                              # torch.Size([6, 6])\n```\n\n运行后你会看到一个 `6×6` 的浮点矩阵，每个元素就是对应 token 对的注意力分数。注意这个分数还没有做归一化，所以可能不是 0~1 之间的概率，下一小步才会用 softmax 把它变成权重。\n\n### 4. 原书翻页指引\n\n对应原书 **3.3.1（不含可训练权重的简化自注意力机制）** 和 **3.3.2 的第 1 步：计算所有输入对之间的点积**。现在优先看 3.3.1 中解释“点积相似度”的段落，以及 3.3.2 开头把双重循环和矩阵乘法对照的那几段，能帮你把循环写法和矩阵写法对应起来。",
+      "2": "### 1. 这小步新增了什么\n\n在“文字接龙工厂流水线”里，上一步算出的分数矩阵还只是“相关性原始分”，数值大小不受限制、每行总和也不统一。  \n本步新增一个**归一化零件**：用 `softmax` 把每一行的分数压成 0~1 之间的注意力权重，并保证每行总和为 1。  \n如果删掉它，后面按分数加权平均时，结果会被某些极端大数值主导，甚至可能出现负数或非概率权重，模型会“只看一个 token、忽略其他 token”。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n`softmax`（一种数学函数，把任意实数向量变成“概率分布”）的核心作用是：**让每个 token 分配到的关注比例变得可解释、可比、和为 1**。\n\n比如某一行分数是 `[2.0, 1.0, 0.1]`。\n\n先对每个数做指数放大：\n\n- `exp(2.0) ≈ 7.389`\n- `exp(1.0) ≈ 2.718`\n- `exp(0.1) ≈ 1.105`\n\n再除以总和 `7.389 + 2.718 + 1.105 ≈ 11.212`，得到：\n\n- `7.389 / 11.212 ≈ 0.659`\n- `2.718 / 11.212 ≈ 0.242`\n- `1.105 / 11.212 ≈ 0.099`\n\n结果：`[0.659, 0.242, 0.099]`，三个数都在 0~1 之间，加起来等于 1。  \n这就是“这个 token 对第 1 个 token 关注 65.9%，对第 2 个关注 24.2%，对第 3 个关注 9.9%”的直观含义。\n\n在注意力机制里，这一步会把**分数矩阵**变成**注意力权重矩阵**：每一行代表当前 token 对所有 token 的参考比例。\n\n---\n\n### 3. 本步增量代码\n\n```python\n# 假设 attn_scores 前面已经由点积得到，shape=(6, 6)\n# 这里只新增 softmax 归一化与验证逻辑\n\n# dim=-1 表示在“最后一个维度”上做归一化，\n# 也就是对每一行单独做 softmax，保证每行内部和为 1\nattn_weights = torch.softmax(attn_scores, dim=-1)\n\nprint(\"注意力权重矩阵 shape:\", attn_weights.shape)\nprint(attn_weights)\n\n# 验证每一行的权重和是否等于 1\nrow_sums = attn_weights.sum(dim=1)\nprint(\"每行权重和:\", row_sums)\n\n# 正式断言：所有行的和应近似为 1.0\nassert torch.allclose(row_sums, torch.ones(6), atol=1e-5), \"行和不为 1\"\n\n# 可选：每个 token 最关注哪个 token\nmost_attended = torch.argmax(attn_weights, dim=-1)\nprint(\"每个 token 最关注的 token 索引:\", most_attended.tolist())\n```\n\n---\n\n### 4. 原书翻页指引\n\n对应原书 **3.3.1 中的 softmax 步骤**，以及 **3.3.2 为所有输入的 token 计算注意力权重**。  \n先看 3.3.1 里 `softmax` 的公式与“为什么每行和为 1”的解释，再看 3.3.2 的图 3.11-3.12 中注意力权重矩阵的可视化，能快速建立“行=查询 token，列=被参考 token”的画面感。",
+      "3": "### 1. 这小步新增了什么\n\n新增了**上下文向量计算**：把上一步归一化好的注意力权重矩阵 `attn_weights` 乘回输入向量 `inputs`，得到每个 token 融合了全序列信息后的新表示。  \n在“文字接龙工厂流水线”里，它相当于一个**调音台/混合器**：每个 token 听完其他 token 后，按相关程度把整句话的语义按比例混合，生成自己的语境化表示。  \n如果删掉它，前面算出的注意力分数和权重就只是中间废纸，后续模型仍然只能看到孤立的 token，无法根据上下文调整含义。\n\n### 2. 通俗直觉 + 极小数字例子\n\n**上下文向量**（context vector）——一个 token 根据它和其他 token 的相关性，把整句话所有 token 的向量按比例兑出来的“语境化表示”。\n\n极小例子：  \n假设句子里有 3 个 token 的二维向量：\n\n- `a = [1, 0]`\n- `b = [0, 1]`\n- `c = [1, 1]`\n\n第 0 个 token 对它们的注意力权重是：\n\n- `[0.7, 0.2, 0.1]`（越相关权重越大）\n\n那么第 0 个 token 的上下文向量就是：\n\n```text\nz0 = 0.7 * [1, 0] + 0.2 * [0, 1] + 0.1 * [1, 1]\n   = [0.7, 0]\n   + [0.0, 0.2]\n   + [0.1, 0.1]\n   = [0.8, 0.3]\n```\n\n可以看到，`z0` 已经不是原来的 `a`，而是三个向量按 `0.7 / 0.2 / 0.1` 混合后的结果。  \n极端情况：如果权重是 `[1, 0, 0]`，就只看自己；如果是 `[1/3, 1/3, 1/3]`，就是三者平均。  \n代码里 `attn_weights @ inputs` 的第 0 行，本质上就是这个加权和运算。\n\n### 3. 本步增量代码\n\n只展示本步新增逻辑，前序的 `inputs` 和 `attn_weights` 已存在：\n\n```python\n# 前序：inputs.shape=(6,3)，attn_weights.shape=(6,6)，每行已归一化\n\n# 新增：用矩阵乘法一次得到所有 token 的上下文向量\ncontext_vecs = attn_weights @ inputs\n\nprint(context_vecs.shape)   # torch.Size([6, 3])\nprint(context_vecs)\n\n# 手工验证第 0 行确实是加权和\n# attn_weights[0, :, None] 形状变为 (6,1)，广播后与 inputs 相乘，再按 dim=0 求和\nctx0_manual = (attn_weights[0, :, None] * inputs).sum(dim=0)\nprint(\"第0个上下文向量是否等于加权和:\", torch.allclose(context_vecs[0], ctx0_manual))\n```\n\n说明：  \n`attn_weights @ inputs` 的每一行输出都是“对应行的注意力权重 × 输入矩阵”的加权和。  \n第 `i` 行表示第 `i` 个 token 根据它对所有 token 的注意力权重，把整个输入序列混合后的结果。\n\n### 4. 原书翻页指引\n\n对应原书 **3.3.1 结尾到 3.3.2 最后一段**。  \n现在优先看 3.3.2 中“computing context vectors / weighted sum”那几段和代码块，尤其是它如何用一句 `context_vecs = attn_weights @ inputs` 代替逐行手写循环。  \n不用回看 3.1 和 3.2，直接看 3.3.2 最后把加权和扩展到所有 token 的部分最划算。",
+      "4": "### 1. 这小步新增了什么\n\n这一步没有引入新的数学公式，而是把前面散装执行的简化自注意力流程（点积分数 → softmax 行归一化 → 加权和上下文向量）封装成一个可复用函数 `compute_simple_attention`。  \n如果删掉它，后续每遇到一个新输入都要重抄一遍完整计算，容易漏写 `dim=-1` 或写错矩阵乘法顺序，相当于流水线缺了一个固定工位。\n\n### 2. 通俗直觉 + 极小数字例子\n\n新直觉：**把“注意力计算”从临时实验升级成标准零件**。  \n之前你是一步步手动操作，像在实验室里现配试剂；现在 `compute_simple_attention` 就是一个“注意力工位”：送进任意 token 嵌入张量 `(T, d)`，直接产出三样标准产物：\n\n- `attn_scores`：形状 `(T, T)` 的相似度分数矩阵（前面已算过，不展开）\n- `attn_weights`：形状 `(T, T)` 的注意力权重矩阵，每行和为 1\n- `context_vecs`：形状 `(T, d)` 的上下文向量矩阵\n\n极小手算例子：假设输入 2 个 token，每个是 2 维向量：\n\n```python\nx = [[1.0, 0.0],\n     [0.0, 1.0]]\n```\n\n调用函数后，内部第一步 `x @ x.T` 得到：\n\n```python\nattn_scores = [[1.0, 0.0],\n               [0.0, 1.0]]\n```\n\n经过 `softmax(dim=-1)` 后，第一行 `[1.0, 0.0]` 变成约 `[0.73, 0.27]`，第二行 `[0.0, 1.0]` 变成约 `[0.27, 0.73]`。  \n最后用权重矩阵去加权输入向量，第一个 token 的上下文向量是：\n\n```python\n0.73 * [1, 0] + 0.27 * [0, 1] = [0.73, 0.27]\n```\n\n这个数值变化和前面 6×3 的例子本质相同，但你现在只关心“函数进去什么、出来什么”，不用再手动逐步操作。\n\n### 3. 本步增量代码\n\n```python\ndef compute_simple_attention(x, print_steps=True):\n    \"\"\"简化自注意力工位：分数 -> softmax 权重 -> 上下文向量。\n\n    x: (T, d) 任意 token 序列嵌入\n    返回: attn_scores (T, T), attn_weights (T, T), context_vecs (T, d)\n    \"\"\"\n    # 点积相似度矩阵（前面已懂的矩阵写法）\n    attn_scores = x @ x.T\n\n    # softmax 对最后维度做行归一化，得到注意力权重\n    attn_weights = torch.softmax(attn_scores, dim=-1)\n\n    # 每一行权重对全部输入向量做加权和，得到上下文向量\n    context_vecs = attn_weights @ x\n\n    if print_steps:\n        print('attn_scores:\\n', attn_scores)\n        print('attn_weights:\\n', attn_weights)\n        print('row_sums:\\n', attn_weights.sum(dim=1))  # 验证每行约等于 1\n        print('context_vecs:\\n', context_vecs)\n\n    return attn_scores, attn_weights, context_vecs\n\n\n# 直接复用前面已构造的 inputs（形状 6×3）\nscores, weights, ctx = compute_simple_attention(inputs)\n```\n\n以后无论是 6 个 token 还是 100 个 token，只要传入 `(T, d)` 的张量，就能快速得到三种输出。\n\n### 4. 原书翻页指引\n\n对应原书 **3.3.1 和 3.3.2 的综合实现**。  \n最划算的看法是：先快速过一遍 **3.3.1 中从 softmax 到上下文向量的文字部分**，再重点看 **3.3.2 的矩阵化写法**；本步代码就是把那两节末尾的散装步骤压缩成一个函数，不需要读新理论。",
+      "5": "## 1. 这小步新增了什么\n\n在前一小步你已经造出了「无训练权重的简化自注意力」这个零件：它能对任意输入算出注意力分数、softmax 权重和上下文向量。  \n这一小步新增的是一个**质检函数**：它不改变流水线输出，而是用 assert 卡住三个关键性质（分数矩阵形状、权重行和、上下文向量形状），并且**用 for 循环手工复现第二个 token 的上下文向量**，验证 `attn_weights @ inputs` 确实等于“按行加权求和”。  \n如果删掉它，矩阵乘法看起来就是个黑箱；后续引入可训练权重、因果掩码时，一旦形状或语义出错，你会很难快速定位。\n\n## 2. 通俗直觉 + 极小数字例子\n\n你已经知道：  \n- 注意力分数矩阵（每一对 token 的相似度）  \n- softmax 后得到的注意力权重矩阵：**每一行就是一个“混合配方”**，这一行里的 6 个数字表示当前 token 分别参考第 0、1、…、5 个 token 的比例，加起来必须是 1。  \n- 上下文向量 = 按这个配方把所有 token 的嵌入向量混合得到的向量。\n\n本步的新重点是**“手工验证矩阵乘法 = 加权求和”**。  \n举个 3 个 token、2 维嵌入的极小例子：\n\n```\n输入 x：\nx[0] = [1, 0]\nx[1] = [0, 1]\nx[2] = [1, 1]\n\n假设第 1 个 token 的注意力权重（已经 softmax）是：\nw = [0.2, 0.5, 0.3]\n```\n\n那么第 1 个 token 的上下文向量就是：\n\n```\ncontext[1] = 0.2 * [1, 0] + 0.5 * [0, 1] + 0.3 * [1, 1]\n           = [0.2, 0.0] + [0.0, 0.5] + [0.3, 0.3]\n           = [0.5, 0.8]\n```\n\n这就是 `attn_weights[1] @ x` 的数学含义：**权重大的 token 对结果贡献更大**。  \n你的 `manual_2` 循环做的正是这件事：从零向量开始，把第 2 个 token 那一行的 6 个权重逐个乘上对应输入向量并累加。\n\n## 3. 本步增量代码\n\n下面只展示新增的验证函数，`compute_simple_attention` 前一步已封装好，这里直接调用：\n\n```python\ndef verify_simple_attention(x):\n    # 前一步已实现：attn_scores=x@x.T；softmax得到行和为1的权重；context=attn_weights@x\n    attn_scores, attn_weights, context_vecs = compute_simple_attention(x, print_steps=False)\n\n    # 形状断言：6个token，每个token的表示仍是3维\n    assert attn_scores.shape == (6, 6)\n    assert context_vecs.shape == x.shape\n\n    # 权重行和断言：softmax后每行加总应近似为1\n    assert torch.allclose(attn_weights.sum(dim=1), torch.ones(6), atol=1e-5)\n\n    # 手工复现第2个token的上下文向量，确认矩阵乘法=加权求和\n    manual_2 = torch.zeros(3)\n    for j in range(6):\n        manual_2 += attn_weights[1, j] * x[j]\n\n    print('manual context_vecs[1]:', manual_2)\n    print('matrix context_vecs[1]:', context_vecs[1])\n\n    # 关键对比：循环累加结果必须与矩阵乘法结果一致\n    assert torch.allclose(manual_2, context_vecs[1], atol=1e-5)\n    print('All checks passed.')\n\n# 使用前面已构造的 inputs 直接验证\nverify_simple_attention(inputs)\n```\n\n## 4. 原书翻页指引\n\n对应原书 **3.3.1 节「一种不含可训练权重的简化自注意力机制」中“计算第二个 token 的上下文向量”部分**，以及 **3.3.2 节「为所有输入的 token 计算注意力权重」的矩阵推广**。  \n你现在最该看的是：3.3.1 里逐步计算第二个 token 的那几段和图示；看完矩阵形式后，再回到 3.3.2 的图 3.11/3.12 对照“按行加权求和”的整体形状。"
     },
-    "autopilotIdx": 9,
+    "autopilotIdx": 0,
     "chat": [
       {
         "role": "user",

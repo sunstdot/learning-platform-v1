@@ -1292,13 +1292,59 @@ html, body, #root {
 .md-content pre {
   background: #1e293b;
   color: #e2e8f0;
-  border-radius: var(--td-radius);
-  padding: 16px 18px;
+  border-radius: 0 0 var(--td-radius) var(--td-radius);
+  padding: 14px 16px;
   overflow-x: auto;
-  margin-bottom: 14px;
+  margin: 0;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.65;
+}
+
+.md-code-block {
+  margin: 10px 0 14px;
+  border-radius: var(--td-radius);
+  overflow: hidden;
   box-shadow: var(--td-shadow);
+  border: 1px solid #334155;
+}
+
+.md-code-block__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+  background: #0f172a;
+  border-bottom: 1px solid #334155;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.md-code-block__lang {
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 600;
+}
+
+.md-code-block__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  border-radius: 5px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.md-code-block__copy:hover {
+  background: rgba(13, 148, 136, 0.25);
+  border-color: var(--td-primary);
+  color: #fff;
 }
 
 .md-content pre code {
@@ -1436,4 +1482,195 @@ html, body, #root {
 
 .fade-in {
   animation: fadeIn 0.3s ease;
+}
+
+/* ============================================
+   Incremental Learning, Book Guide, Visual TODOs & Checkpoints
+   ============================================ */
+.step-nav-progress {
+  padding: 6px 14px 10px;
+  border-bottom: 1px solid var(--td-border-light);
+  margin-bottom: 8px;
+}
+
+.checkpoint-bar {
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.06), rgba(124, 58, 237, 0.04));
+  border: 1px solid var(--td-primary-border);
+  border-radius: var(--td-radius);
+  padding: 10px 14px;
+  margin-bottom: 14px;
+}
+
+.checkpoint-bar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.checkpoint-bar__note {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--td-text-secondary);
+  background: var(--td-surface);
+  padding: 6px 10px;
+  border-radius: var(--td-radius-sm);
+  border-left: 3px solid var(--td-primary);
+}
+
+.micro-section--book {
+  background: rgba(13, 148, 136, 0.03);
+  border-color: var(--td-primary-border);
+}
+
+.book-refs-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.reading-guide-item {
+  padding: 6px 10px;
+  background: var(--td-surface);
+  border: 1px solid var(--td-border-light);
+  border-radius: var(--td-radius-sm);
+  margin-bottom: 6px;
+}
+
+.book-excerpt-card {
+  padding: 10px 12px;
+  background: var(--td-surface);
+  border: 1px solid var(--td-border);
+  border-left: 3px solid var(--td-primary);
+  border-radius: var(--td-radius-sm);
+}
+
+.km-flow-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--td-surface-alt);
+  border-radius: var(--td-radius-sm);
+  margin-bottom: 10px;
+}
+
+.km-flow-banner__label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--td-text-muted);
+}
+
+.km-why-now {
+  background: var(--td-primary-bg);
+  border-radius: var(--td-radius-sm);
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  color: var(--td-text-secondary);
+}
+
+.ap-book-tip {
+  font-size: 12px;
+  color: var(--td-primary-hover);
+  background: var(--td-primary-bg);
+  padding: 5px 10px;
+  border-radius: var(--td-radius-sm);
+  margin-bottom: 8px;
+}
+
+.ap-concept-capsule {
+  background: rgba(124, 58, 237, 0.04);
+  border: 1px solid var(--td-purple-border);
+  border-radius: var(--td-radius-sm);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.visual-todo-card {
+  border: 1.5px dashed rgba(249, 115, 22, 0.55);
+  background: rgba(249, 115, 22, 0.04);
+  border-radius: var(--td-radius);
+  padding: 12px 14px;
+}
+
+.visual-todo-card--done {
+  border-style: solid;
+  border-color: var(--td-success-border);
+  background: var(--td-success-light);
+}
+
+.visual-todo-card--ready {
+  border-style: solid;
+  border-color: var(--td-primary-border);
+  background: rgba(13, 148, 136, 0.03);
+}
+
+.visual-embed-wrap {
+  margin-top: 8px;
+  border-radius: var(--td-radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--td-border);
+  background: #fff;
+}
+
+.visual-embed-frame {
+  width: 100%;
+  border: 0;
+  display: block;
+}
+
+.visual-todo-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.visual-todo-card__body {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--td-text-secondary);
+  margin-bottom: 6px;
+}
+
+.visual-todo-card__controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.visual-todo-card__why {
+  font-size: 12px;
+  color: var(--td-text-muted);
+}
+
+.visual-todo-form {
+  background: var(--td-surface-alt);
+  border: 1px solid var(--td-border);
+  border-radius: var(--td-radius-sm);
+  padding: 10px;
+  margin-bottom: 10px;
+}
+
+.visual-todo-empty {
+  font-size: 12.5px;
+  color: var(--td-text-muted);
+  padding: 10px 12px;
+  border: 1px dashed var(--td-border);
+  border-radius: var(--td-radius-sm);
+}
+
+.micro-exp-card {
+  padding: 10px 12px;
+  background: rgba(245, 158, 11, 0.05);
+  border: 1px solid var(--td-accent-border);
+  border-radius: var(--td-radius-sm);
 }

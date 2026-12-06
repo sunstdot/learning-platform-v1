@@ -1,10 +1,13 @@
 import inspect
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional
 from dotenv import load_dotenv
 from openai import OpenAI
+
+logger = logging.getLogger(__name__)
 
 
 def _load_env_files() -> None:

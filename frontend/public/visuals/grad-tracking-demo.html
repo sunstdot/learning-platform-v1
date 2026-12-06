@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>训练追踪 vs 推理暂停 · 交互演示</title>
+<!--
+  TopDown《从零构建一个大模型》第 2 步 交互演示组件
+  纯 HTML + CSS + 原生 JS，无外部依赖，可直接嵌入或 iframe。
+-->
+<style>
+:root{
+  --bg:#f4f6f6;--paper:#fff;--line:#e5e9e8;--line-2:#d5dbda;
+  --ink:#151a19;--ink-2:#3c4746;--muted:#78837f;--faint:#a4aeaa;
+  --teal:#0f9d8f;--teal-d:#0a7c71;--teal-s:#e6f6f4;--teal-line:#a5ded8;
+  --violet:#5b5bd6;--violet-d:#4646b8;--violet-s:#eeeefc;--violet-line:#c9c9f2;
+  --red:#cf4139;--red-d:#a32f28;--red-s:#fdecea;--red-line:#f0c3bf;
+  --green:#17864b;--green-s:#e9f6ee;--green-d:#14663c;
+  --amber:#a86a12;--amber-s:#fdf6e8;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+.page{max-width:1120px;margin:0 auto;padding:24px 24px 64px}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.crumb b{color:var(--ink-2);font-weight:550}
+.crumb .sep{opacity:.4}
+
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 1px 2px rgba(16,24,24,.04),0 12px 28px -22px rgba(16,24,24,.4)}
+.viz{padding:20px 22px 18px}
+.viz-head{margin-bottom:14px}
+.kicker{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;
+  letter-spacing:.08em;color:var(--teal-d);text-transform:uppercase}
+.kicker .dot{width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px var(--teal-s)}
+h2{margin:6px 0 4px;font-size:19.5px;font-weight:650;letter-spacing:-.01em}
+.sub{margin:0;font-size:13px;color:var(--muted)}
+
+/* ---------- toolbar ---------- */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 12px;
+  padding-bottom:12px;border-bottom:1px dashed var(--line)}
+.tbtn{font:inherit;font-size:12.5px;color:var(--ink-2);background:#fff;cursor:pointer;
+  border:1px solid var(--line-2);border-radius:8px;padding:6px 11px;display:inline-flex;
+  align-items:center;gap:6px;transition:.16s;white-space:nowrap}
+.tbtn:hover{border-color:#bcc6c4;background:#fafbfb}
+.tbtn[aria-pressed="true"]{background:var(--teal-s);border-color:#9fd8d2;color:var(--teal-d)}
+.tbtn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.tbtn.dark:hover{background:#000;border-color:#000}
+.tbtn.red{background:#fff;border-color:var(--red-line);color:var(--red-d)}
+.tbtn.red:hover{background:var(--red-s);border-color:#e6aaa5}
+.tbtn.ghost{border-style:dashed;color:var(--muted);background:transparent}
+.tbtn.ghost:hover{color:var(--teal-d);border-color:#9fd8d2;background:var(--teal-s)}
+.tbtn:disabled{opacity:.5;cursor:not-allowed;background:#f6f8f7;border-color:var(--line-2);color:var(--muted)}
+.tbtn.dark:disabled{background:#f6f8f7;border-color:var(--line-2);color:var(--muted)}
+.tbtn.red:disabled{background:#f6f8f7;border-color:var(--line-2);color:var(--muted)}
+.spacer{flex:1}
+.step-pill{font-family:var(--mono);font-size:11px;color:var(--muted);padding:5px 9px;
+  border-radius:6px;background:#f6f8f7;border:1px solid var(--line)}
+.step-pill b{color:var(--ink-2)}
+
+/* ---------- switches ---------- */
+.switchbar{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.sw{font:inherit;font-size:12.5px;color:var(--ink-2);background:#fff;cursor:pointer;
+  border:1px solid var(--line-2);border-radius:10px;padding:8px 12px;display:inline-flex;
+  align-items:center;gap:10px;text-align:left;transition:.16s}
+.sw:hover{border-color:#c2cecb;background:#fafbfb}
+.sw .knob{position:relative;width:30px;height:17px;border-radius:20px;background:#dde5e3;flex:none;transition:.18s}
+.sw .knob::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.22);transition:.18s}
+.sw[aria-pressed="true"] .knob{background:var(--teal)}
+.sw[aria-pressed="true"] .knob::after{left:15px}
+.sw.vio[aria-pressed="true"]{border-color:var(--violet-line)}
+.sw.vio[aria-pressed="true"] .knob{background:var(--violet)}
+.sw .lbl{display:flex;flex-direction:column;gap:1px;line-height:1.35}
+.sw .lbl b{font-family:var(--mono);font-size:11.5px;color:var(--ink);font-weight:650}
+.sw .lbl em{font-style:normal;font-size:11px;color:var(--muted)}
+
+/* ---------- tracks ---------- */
+.tracks{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.trk{border:1px solid var(--line);border-radius:12px;padding:11px 13px 13px;
+  background:linear-gradient(180deg,#fbfdfc,#fff);transition:.2s}
+.trk.isB{background:linear-gradient(180deg,#fbfbfe,#fff)}
+.trk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:11px}
+.trk-title{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:650;color:var(--ink-2)}
+.trk-title i{width:7px;height:7px;border-radius:50%;background:var(--teal);flex:none}
+.isB .trk-title i{background:var(--violet)}
+.chip{font-family:var(--mono);font-size:10.5px;font-weight:650;padding:2px 7px;border-radius:5px;
+  border:1px solid;white-space:nowrap}
+.chip.on{color:var(--teal-d);background:var(--teal-s);border-color:var(--teal-line)}
+.isB .chip.on{color:var(--violet-d);background:var(--violet-s);border-color:var(--violet-line)}
+.chip.off{color:var(--muted);background:#f4f6f6;border-color:var(--line)}
+
+.nd{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;
+  border:1px solid var(--line-2);border-radius:10px;padding:7px 10px;background:#fff;
+  cursor:pointer;transition:border-color .18s,box-shadow .18s,opacity .18s}
+.nd:hover{border-color:#c2cecb}
+.nd .l{min-width:0}
+.nd .nm{font-family:var(--mono);font-size:12.5px;font-weight:700;color:var(--ink);line-height:1.35}
+.nd .sub{font-family:var(--mono);font-size:9.5px;color:var(--faint);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;line-height:1.5}
+.nd .r{flex:none;text-align:right;min-width:96px;max-width:118px}
+.nd .val{font-family:var(--mono);font-size:12px;font-weight:650;color:#0a6b62}
+.nd .fn{font-family:var(--mono);font-size:9px;color:#a3b3af;line-height:1.5;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nd .fn.none{color:#b9c4c1}
+.nd .gd{font-family:var(--mono);font-size:10px;font-weight:700;color:var(--red-d);
+  background:var(--red-s);border:1px solid var(--red-line);border-radius:4px;padding:0 4px;
+  display:none;margin-top:2px;white-space:nowrap}
+.nd.hasgrad .gd{display:inline-block}
+.nd.on{border-color:var(--teal-line);box-shadow:0 0 0 3px rgba(15,157,143,.10)}
+.isB .nd.on{border-color:var(--violet-line);box-shadow:0 0 0 3px rgba(91,91,214,.10)}
+.nd.tracked{border-left:3px solid var(--teal)}
+.isB .nd.tracked{border-left:3px solid #d7d7ef}
+.nd.untracked{border-left:3px solid #d7e0de;background:#fcfdfd}
+.nd.untracked .val{color:#7b8b87}
+.nd.hover{border-color:var(--ink-2)}
+
+.conn{height:17px;position:relative}
+.conn::before{content:'';position:absolute;top:0;bottom:6px;left:50%;width:1.5px;background:#dbe3e1;transition:background .2s}
+.conn::after{content:'';position:absolute;bottom:1px;left:50%;width:6px;height:6px;
+  transform:translateX(-50%) rotate(45deg);border-right:1.5px solid #cfd8d5;border-bottom:1.5px solid #cfd8d5;transition:.2s}
+.conn.live::before{background:#9fd8d2}
+.conn.live::after{border-color:#9fd8d2}
+.conn.back::before{background:var(--red)}
+.conn.back::after{border-color:var(--red)}
+
+/* ---------- stats ---------- */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fff}
+.stat .k{font-size:10.5px;color:var(--muted);font-family:var(--mono)}
+.stat .v{font-family:var(--mono);font-size:15.5px;font-weight:650;color:var(--ink);margin-top:1px;letter-spacing:-.01em}
+.stat .v em{font-style:normal;color:var(--teal-d)}
+.stat.b .v em{color:var(--violet-d)}
+.stat .bar{height:5px;border-radius:3px;background:#eef2f1;margin-top:7px;overflow:hidden}
+.stat .bar i{display:block;height:100%;width:0;border-radius:3px;background:var(--teal);
+  transition:width .5s cubic-bezier(.3,.8,.3,1)}
+.stat.b .bar i{background:var(--violet)}
+.stat .note-l{font-size:10px;color:var(--faint);font-family:var(--mono);margin-top:3px}
+
+/* ---------- lower ---------- */
+.lower{display:grid;grid-template-columns:.92fr 1.08fr;gap:14px;margin-top:14px;align-items:start}
+.insp{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff;min-height:186px}
+.insp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.insp-title{font-size:12px;font-weight:650;color:var(--ink-2);display:flex;align-items:center;gap:6px}
+.insp-title .kbd{font-family:var(--mono);font-size:9.5px;color:var(--faint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 4px}
+.insp-node{font-family:var(--mono);font-size:12.5px;font-weight:700;color:var(--teal-d)}
+.rows{display:grid;grid-template-columns:78px 1fr;gap:4px 10px;font-size:11.5px;margin:2px 0 0}
+.rows dt{color:var(--muted);font-family:var(--mono);font-size:10.5px}
+.rows dd{margin:0;font-family:var(--mono);font-size:11.5px;color:var(--ink-2);word-break:break-all}
+.rows dd.dim{color:#b3bfbb}
+.rows dd.grad{color:var(--red-d);font-weight:700}
+.insp-hint{font-size:11.5px;color:var(--muted);line-height:1.7;margin:6px 0 0}
+.insp-hint b{color:var(--ink-2);font-weight:600}
+
+.term{border-radius:11px;background:#0c1211;border:1px solid #1c2927;overflow:hidden}
+.term-head{display:flex;align-items:center;gap:6px;padding:7px 11px;background:#111917;
+  border-bottom:1px solid #1c2927;font-family:var(--mono);font-size:10.5px;color:#61746f}
+.term-head .d{width:7px;height:7px;border-radius:50%;background:#2b3b37}
+.term-head .t{margin-left:6px}
+.term-body{padding:9px 11px 11px;font-family:var(--mono);font-size:11.3px;line-height:1.75;
+  max-height:196px;overflow:auto;color:#a9bab5}
+.term-body::-webkit-scrollbar{width:8px}
+.term-body::-webkit-scrollbar-thumb{background:#22302d;border-radius:4px}
+.ln{white-space:pre-wrap;word-break:break-all}
+.prompt{color:#4ec9a8}
+.ln.out{color:#7d918c}.ln.okc{color:#5fd08a}.ln.warn{color:#e3a75c}.ln.err{color:#ef8b84}
+
+.verdict{display:flex;gap:11px;align-items:flex-start;margin-top:14px;padding:12px 14px;
+  border-radius:11px;border:1px solid;font-size:13px;transition:.2s}
+.verdict[data-state="idle"]{background:#f7f9f9;border-color:var(--line);color:var(--ink-2)}
+.verdict[data-state="ok"]{background:var(--green-s);border-color:#c2e4cf;color:var(--green-d)}
+.verdict[data-state="go"]{background:var(--violet-s);border-color:var(--violet-line);color:var(--violet-d)}
+.verdict[data-state="warn"]{background:var(--amber-s);border-color:#f0dfb9;color:var(--amber)}
+.v-ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;margin-top:1px;background:currentColor}
+.verdict[data-state="ok"] .v-ic{color:var(--green)}
+.verdict[data-state="go"] .v-ic{color:var(--violet)}
+.verdict[data-state="warn"] .v-ic{color:var(--amber)}
+.verdict[data-state="idle"] .v-ic{color:#c3cdc9}
+.v-ic span{color:#fff}
+.v-title{font-weight:650;font-size:13.5px;letter-spacing:-.01em}
+.v-body{font-size:12.5px;line-height:1.68;margin-top:2px;opacity:.93}
+.v-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag-mono{font-family:var(--mono);font-size:10.8px;padding:3px 7px;border-radius:5px;
+  background:rgba(255,255,255,.74);border:1px solid rgba(0,0,0,.07)}
+
+.note{margin-top:15px;padding-top:13px;border-top:1px dashed var(--line);font-size:12.5px;
+  color:var(--muted);line-height:1.75}
+.note b{color:var(--ink-2);font-weight:600}
+.note code{font-family:var(--mono);font-size:11.5px;background:#f1f4f3;color:var(--ink-2);
+  padding:1.5px 5px;border-radius:4px;border:1px solid #e6ebe9;white-space:nowrap}
+
+@media (max-width:880px){
+  .lower{grid-template-columns:1fr}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .tracks{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .page{padding:16px 12px 48px}
+  .viz{padding:16px 14px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="crumb">
+    <span>学习计划</span><span class="sep">/</span>
+    <span>从零构建一个大模型</span><span class="sep">/</span>
+    <b>2. 理解张量操作与自动微分基础</b>
+  </div>
+
+  <section class="card viz">
+    <div class="viz-head">
+      <div class="kicker"><span class="dot"></span>交互演示 · 第 7 小步</div>
+      <h2>训练追踪 vs 推理暂停：一次开关的代价</h2>
+      <p class="sub">同一段计算跑两遍：左边照常记录计算图，右边关掉追踪。数值一模一样，留下的东西却完全不同。</p>
+    </div>
+
+    <div class="toolbar">
+      <button class="tbtn dark" id="btnFwd">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M4 2.6l9 5.4-9 5.4z"/></svg>
+        单步执行前向
+      </button>
+      <button class="tbtn red" id="btnBwd" disabled>
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M12 2.6L3 8l9 5.4z"/></svg>
+        单步执行反向
+      </button>
+      <button class="tbtn" id="btnAuto">⚡ 自动跑完</button>
+      <button class="tbtn ghost" id="btnReset">↺ 重来</button>
+      <span class="spacer"></span>
+      <span class="step-pill" id="stepPill">等待开始</span>
+    </div>
+
+    <div class="switchbar">
+      <button class="sw" id="swReq" aria-pressed="true">
+        <span class="knob"></span>
+        <span class="lbl"><b>w1.requires_grad = <span id="swReqVal">True</span></b><em>轨道 A · 训练侧</em></span>
+      </button>
+      <button class="sw vio" id="swNoGrad" aria-pressed="true">
+        <span class="knob"></span>
+        <span class="lbl"><b>with torch.no_grad(): <span id="swNoGradVal">开</span></b><em>轨道 B · 推理侧</em></span>
+      </button>
+    </div>
+
+    <div class="tracks">
+      <div class="trk isA" id="trkA">
+        <div class="trk-head">
+          <span class="trk-title"><i></i>轨道 A · 训练</span>
+          <span class="chip on" id="chipA">会建图</span>
+        </div>
+        <div class="chain" id="chainA"></div>
+      </div>
+      <div class="trk isB" id="trkB">
+        <div class="trk-head">
+          <span class="trk-title"><i></i>轨道 B · 推理</span>
+          <span class="chip off" id="chipB">不建图</span>
+        </div>
+        <div class="chain" id="chainB"></div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><div class="k">A · 图上的节点</div><div class="v"><em id="sAGraph">0</em> 个</div></div>
+      <div class="stat b"><div class="k">B · 图上的节点</div><div class="v"><em id="sBGraph">0</em> 个</div></div>
+      <div class="stat"><div class="k">A · 中间激活保留</div><div class="v" id="sAMem">3 个</div>
+        <div class="bar"><i id="barA" style="width:72%"></i></div><div class="note-l">z₁ · z · a 存着等反向用</div></div>
+      <div class="stat b"><div class="k">B · 中间激活保留</div><div class="v" id="sBMem">0 个</div>
+        <div class="bar"><i id="barB" style="width:4%"></i></div><div class="note-l">算完即丢，没有回头的需要</div></div>
+    </div>
+
+    <div class="lower">
+      <div class="insp" id="insp">
+        <div class="insp-head">
+          <span class="insp-title">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.2v4M8 5.2v.9"/></svg>
+            节点详情 <span class="kbd">点或悬停</span>
+          </span>
+          <span class="insp-node" id="inspNode">—</span>
+        </div>
+        <div id="inspBody">
+          <p class="insp-hint">点两条轨道上的任意节点，看它到底有没有 <b>grad_fn</b>。<br>
+          同一个运算，在轨道 A 里是 <code>&lt;SigmoidBackward0&gt;</code>，在轨道 B 里是 <code>None</code> —— 差别不在算法，只在有没有记账。</p>
+        </div>
+      </div>
+
+      <div class="term">
+        <div class="term-head">
+          <span class="d"></span><span class="d"></span><span class="d"></span>
+          <span class="t">python — torch</span>
+        </div>
+        <div class="term-body" id="termBody"></div>
+      </div>
+    </div>
+
+    <div class="verdict" data-state="idle" id="verdict">
+      <div class="v-ic"><span id="vIc">·</span></div>
+      <div style="flex:1">
+        <div class="v-title" id="vTitle">先看看默认配置</div>
+        <div class="v-body" id="vBody"></div>
+        <div class="v-tags" id="vTags"></div>
+      </div>
+    </div>
+
+    <p class="note">
+      <b>两个开关不是一回事。</b><code>requires_grad=False</code> 只管<b>这一个张量</b>，它不参与建图；
+      <code>torch.no_grad()</code> 管<b>整个代码块</b>，里面的运算一律不记账。
+      推理时忘了加 <code>no_grad</code>，图照样会建起来、中间激活照样留着，白白吃内存；
+      反过来，在 <code>no_grad</code> 里调用 <code>.backward()</code> 会直接报错，因为图根本不存在。
+    </p>
+  </section>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s,r){ return (r||document).querySelector(s); };
+  var $$ = function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+  var esc = function(s){ return String(s).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); };
+  var sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+
+  /* ================= 真实的数值 ================= */
+  var X1 = 0.5, W1 = 0.8, B = -0.2, Y = 1;
+  function sigmoid(z){ return 1/(1+Math.exp(-z)); }
+  var Z1 = X1 * W1;
+  var Z  = Z1 + B;
+  var A  = sigmoid(Z);
+  var L  = -(Y*Math.log(A) + (1-Y)*Math.log(1-A));
+  var DZ  = A - Y;          // BCE + sigmoid 化简后的 dL/dz
+  var DB  = DZ;
+  var DW1 = DZ * X1;
+  var DZ1 = DZ;
+  var DA  = -(Y/A) + (1-Y)/(1-A);
+
+  function f4(n){ return (n >= 0 ? '' : '−') + Math.abs(n).toFixed(4); }
+  function shortFn(fn){ return fn.length <= 18 ? fn : fn.slice(0, 17) + '…'; }
+
+  /* ================= 两条轨道的同一条链 ================= */
+  var CHAIN = [
+    { id:'w1',   nm:'w1 · b', sub:'叶子 · requires_grad', val:null, fn:null,                          leaf:true, grad:DW1 },
+    { id:'mul',  nm:'×',      sub:'z₁ = x1 * w1',         val:Z1,   fn:'MulBackward0',                 grad:DZ1 },
+    { id:'add',  nm:'+',      sub:'z = z₁ + b',           val:Z,    fn:'AddBackward0',                 grad:DZ },
+    { id:'sig',  nm:'σ',      sub:'a = sigmoid(z)',       val:A,    fn:'SigmoidBackward0',             grad:DA },
+    { id:'loss', nm:'BCE',    sub:'L = BCE(a, y)',        val:L,    fn:'BinaryCrossEntropyBackward0',  grad:1 }
+  ];
+
+  var CFG = { reqGrad:true, noGrad:true };
+  var ST  = { fwd:0, bwd:0, busy:false, hovered:null };
+  var LOG = [];
+
+  /* 反向的顺序：从 loss 出发，一路问回到叶子 */
+  var BWD_STEPS = [
+    { id:'loss', note:'dL/dL = 1' },
+    { id:'sig',  note:'dL/da = ' + f4(DA) },
+    { id:'add',  note:'dL/dz = ' + f4(DZ) },
+    { id:'mul',  note:'dL/dz₁ = ' + f4(DZ1) },
+    { id:'w1',   note:'dL/dw1 = ' + f4(DW1) + ' ,  dL/db = ' + f4(DB) }
+  ];
+
+  /* 轨道 A：不进 no_grad，只有 requires_grad=False 时才会失去图 */
+  /* 轨道 B：叶子始终 requires_grad=True，靠 no_grad 关掉 */
+  function hasGraph(track){
+    return track === 'a' ? CFG.reqGrad : !CFG.noGrad;
+  }
+  function fnOf(track, name){
+    return hasGraph(track) ? '<' + name + '>' : 'None';
+  }
+
+  /* ================= 终端 ================= */
+  function tcmd(t){ LOG.push({t:'cmd',s:t}); }
+  function tout(t,c){ LOG.push({t:'out',s:t,c:c||'out'}); }
+  function renderTerm(){
+    var body = $('#termBody');
+    body.innerHTML = LOG.slice(-40).map(function(l){
+      if(l.t === 'cmd'){
+        return '<div class="ln"><span class="prompt">&gt;&gt;&gt; </span>' +
+               '<span style="color:#dbe7e3">' + esc(l.s) + '</span></div>';
+      }
+      return '<div class="ln ' + l.c + '">' + esc(l.s) + '</div>';
+    }).join('');
+    body.scrollTop = body.scrollHeight;
+  }
+
+  /* ================= 画轨道 ================= */
+  function buildChains(){
+    ['a','b'].forEach(function(track){
+      var host = $('#chain' + track.toUpperCase());
+      var g = hasGraph(track);
+      var html = '';
+      CHAIN.forEach(function(n, i){
+        if(i > 0) html += '<div class="conn" id="cn_' + track + '_' + n.id + '"></div>';
+        var fnText = n.leaf
+          ? 'None（叶子）'
+          : (g ? '<' + shortFn(n.fn) + '>' : 'None');
+        html += '<div class="nd ' + (g ? 'tracked' : 'untracked') + '" ' +
+                  'data-track="' + track + '" data-id="' + n.id + '" tabindex="0" ' +
+                  'role="button" aria-label="' + esc(n.nm + ' ' + n.sub) + '">' +
+                  '<div class="l"><div class="nm">' + esc(n.nm) + '</div>' +
+                  '<div class="sub">' + esc(n.sub) + '</div></div>' +
+                  '<div class="r"><div class="val" data-val>' + (n.leaf ? f4(track==='b' ? W1 : W1) : '?') + '</div>' +
+                  '<div class="fn' + (g || n.leaf ? '' : ' none') + '">' + esc(fnText) + '</div>' +
+                  '<div class="gd" data-gd></div></div>' +
+                '</div>';
+      });
+      host.innerHTML = html;
+      bindNodes(track);
+    });
+    // 叶子那一行直接显示值（无论是否建图，前向都会算）
+    $$('.nd[data-id="w1"] .val').forEach(function(el){ el.textContent = f4(W1); });
+  }
+
+  function bindNodes(track){
+    $$('.nd[data-track="' + track + '"]').forEach(function(el){
+      var id = el.dataset.id;
+      el.addEventListener('mouseenter', function(){ hoverNode(track, id); });
+      el.addEventListener('focus', function(){ hoverNode(track, id); });
+      el.addEventListener('click', function(){ hoverNode(track, id); });
+      el.addEventListener('mouseleave', clearHover);
+      el.addEventListener('blur', clearHover);
+    });
+  }
+
+  function clearHover(){
+    $$('.nd').forEach(function(el){ el.classList.remove('hover'); });
+  }
+
+  /* ================= 状态渲染 ================= */
+  function paintChrome(){
+    var ga = hasGraph('a'), gb = hasGraph('b');
+    var chipA = $('#chipA'), chipB = $('#chipB');
+    chipA.textContent = ga ? '会建图' : '不建图';
+    chipA.className = 'chip ' + (ga ? 'on' : 'off');
+    chipB.textContent = gb ? '会建图' : '不建图';
+    chipB.className = 'chip ' + (gb ? 'on' : 'off');
+
+    $('#sAGraph').textContent = ga ? 4 : 0;
+    $('#sBGraph').textContent = gb ? 4 : 0;
+    $('#sAMem').textContent = ga ? '3 个' : '0 个';
+    $('#sBMem').textContent = gb ? '3 个' : '0 个';
+    $('#barA').style.width = (ga ? 72 : 4) + '%';
+    $('#barB').style.width = (gb ? 72 : 4) + '%';
+
+    $('#swReq').setAttribute('aria-pressed', String(CFG.reqGrad));
+    $('#swReqVal').textContent = CFG.reqGrad ? 'True' : 'False';
+    $('#swNoGrad').setAttribute('aria-pressed', String(CFG.noGrad));
+    $('#swNoGradVal').textContent = CFG.noGrad ? '开' : '关';
+
+    $('#btnBwd').disabled = !(ST.fwd >= CHAIN.length && ga) || ST.busy;
+    $('#btnFwd').disabled = ST.fwd >= CHAIN.length || ST.busy;
+
+    var pill = $('#stepPill');
+    if(ST.bwd > 0) pill.innerHTML = '反向 <b>' + ST.bwd + '/' + BWD_STEPS.length + '</b>';
+    else if(ST.fwd > 0) pill.innerHTML = '前向 <b>' + ST.fwd + '/' + CHAIN.length + '</b>';
+    else pill.textContent = '等待开始';
+  }
+
+  function paintValues(){
+    CHAIN.forEach(function(n){
+      if(!n.val && !n.leaf) return;
+      ['a','b'].forEach(function(track){
+        var el = $('.nd[data-track="' + track + '"][data-id="' + n.id + '"] [data-val]');
+        if(!el) return;
+        var revealed = n.leaf || ST.fwd >= indexOfNode(n.id) + 1;
+        el.textContent = revealed ? f4(n.leaf ? W1 : n.val) : '?';
+      });
+    });
+  }
+
+  function indexOfNode(id){
+    for(var i=0;i<CHAIN.length;i++){ if(CHAIN[i].id === id) return i; }
+    return -1;
+  }
+
+  /* ================= 悬停详情 ================= */
+  function hoverNode(track, id){
+    clearHover();
+    var el = $('.nd[data-track="' + track + '"][data-id="' + id + '"]');
+    if(el) el.classList.add('hover');
+    var n = CHAIN.filter(function(x){ return x.id === id; })[0];
+    if(!n) return;
+    var g = hasGraph(track);
+    var idx = indexOfNode(id);
+    var revealed = n.leaf || ST.fwd > idx;
+    var bwdIdx = -1;
+    BWD_STEPS.forEach(function(s, i){ if(s.id === id) bwdIdx = i; });
+    var gradShown = track === 'a' && g && bwdIdx >= 0 && ST.bwd > bwdIdx && n.grad != null;
+
+    $('#inspNode').textContent = (track === 'a' ? 'A · ' : 'B · ') + n.nm;
+
+    var fnTxt = n.leaf ? 'None（它是叶子）' : (g ? '<' + n.fn + '>' : 'None');
+    var req = n.leaf ? (track === 'a' ? CFG.reqGrad : true) : (track === 'a' ? CFG.reqGrad : !CFG.noGrad);
+
+    var html = '<dl class="rows">' +
+      '<dt>值</dt><dd>' + (revealed ? f4(n.leaf ? W1 : n.val) : '<span class="dim">还没算</span>') + '</dd>' +
+      '<dt>requires_grad</dt><dd>' + (req ? 'True' : 'False') + '</dd>' +
+      '<dt>grad_fn</dt><dd class="' + (fnTxt === 'None' ? 'dim' : '') + '">' + esc(fnTxt) + '</dd>' +
+      '<dt>is_leaf</dt><dd>' + (n.leaf ? 'True' : 'False') + '</dd>' +
+      '<dt>grad</dt><dd class="' + (gradShown ? 'grad' : 'dim') + '">' +
+        (gradShown ? f4(n.grad) : '还没有') + '</dd>' +
+    '</dl>';
+    html += '<p class="insp-hint">' + descOf(track, n, g) + '</p>';
+    $('#inspBody').innerHTML = html;
+  }
+
+  function descOf(track, n, g){
+    if(n.leaf){
+      return track === 'a'
+        ? '叶子变量：<b>grad_fn 永远是 None</b>，因为它是图的源头，不是任何运算的产物。真正的梯度会存进它的 <code>.grad</code>。'
+        : '叶子变量的 grad_fn 也是 None —— 判据不是「有没有 grad_fn」，而是节点在不在图里、后面的运算有没有被记账。';
+    }
+    if(!g) return '这个节点在轨道 ' + (track === 'a' ? 'A' : 'B') + ' 上没有 grad_fn：运算照常算出了值，但没有记录「怎么反着算」，所以反向到不了这里。';
+    return '运算被记了一笔：grad_fn 指向反着算的实现 <code>&lt;' + n.fn + '&gt;</code>，同时它的输入会被保存下来，等反向时用。';
+  }
+
+  /* ================= 前向 / 反向 ================= */
+  function stepForward(){
+    if(ST.fwd >= CHAIN.length || ST.busy) return false;
+    var idx = ST.fwd;
+    var n = CHAIN[idx];
+
+    ['a','b'].forEach(function(track){
+      var el = $('.nd[data-track="' + track + '"][data-id="' + n.id + '"]');
+      if(el) el.classList.add('on');
+      if(idx > 0){
+        var c = $('#cn_' + track + '_' + n.id);
+        if(c) c.classList.add('live');
+      }
+    });
+
+    if(idx === 0){
+      tcmd('w1 = torch.tensor(' + W1 + ', requires_grad=' + (CFG.reqGrad ? 'True' : 'False') + ')   # 轨道 A 的叶子');
+      tcmd('with torch.no_grad():   # 轨道 B · ' + (CFG.noGrad ? '开启' : '关闭'));
+      tout('  轨道 A：' + (hasGraph('a') ? '会记录计算图' : '不记录计算图'), hasGraph('a') ? 'out' : 'warn');
+      tout('  轨道 B：' + (hasGraph('b') ? '会记录计算图' : '不记录计算图') +
+           (CFG.noGrad ? '（no_grad 覆盖了叶子的 requires_grad=True）' : '（退出 no_grad，和训练一样记账）'),
+           hasGraph('b') ? 'warn' : 'out');
+    }
+    if(idx === 1){
+      tcmd('z1 = x1 * w1');
+      tout('  ' + f4(Z1) + '   A: grad_fn=' + fnOf('a','MulBackward0') + '   B: grad_fn=' + fnOf('b','MulBackward0'));
+    }
+    if(idx === 2){
+      tcmd('z = z1 + b');
+      tout('  ' + f4(Z) + '   A: grad_fn=' + fnOf('a','AddBackward0') + '   B: grad_fn=' + fnOf('b','AddBackward0'));
+    }
+    if(idx === 3){
+      tcmd('a = torch.sigmoid(z)' + (CFG.noGrad ? '    # ← 轨道 B 这一段在 with torch.no_grad(): 里' : ''));
+      tout('  ' + f4(A) + '   A: grad_fn=' + fnOf('a','SigmoidBackward0') + '   B: grad_fn=' + fnOf('b','SigmoidBackward0'));
+    }
+    if(idx === 4){
+      tcmd('loss = F.binary_cross_entropy(a, y)');
+      tout('  ' + f4(L) + '   A: grad_fn=' + fnOf('a','BinaryCrossEntropyBackward0') +
+           '   B: grad_fn=' + fnOf('b','BinaryCrossEntropyBackward0'), 'okc');
+      tout('  数值完全一样 —— 前向计算并不受追踪开关影响', 'okc');
+    }
+
+    ST.fwd++;
+    paintValues();
+    paintChrome();
+    renderTerm();
+
+    if(ST.fwd === CHAIN.length){
+      updateVerdictAfterForward();
+    } else if(idx === 0){
+      setVerdict('idle','两个轨道同时开跑',
+        '左边是训练时的默认状态，右边是包在 no_grad 里的推理。注意看两边的数值会不会不一样。',
+        ['w1 = ' + W1, 'x1 = ' + X1, 'y = ' + Y]);
+    }
+    return true;
+  }
+
+  async function stepBackward(){
+    if(ST.fwd < CHAIN.length || ST.busy || !hasGraph('a')) return;
+    if(ST.bwd >= BWD_STEPS.length) return;
+    ST.busy = true;
+    paintChrome();
+
+    if(ST.bwd === 0){
+      tcmd('loss.backward()');
+      tout('  只在轨道 A 上反向 —— B 没有图，backward 会报错', 'warn');
+    }
+
+    var cur = BWD_STEPS[ST.bwd];
+    var el = $('.nd[data-track="a"][data-id="' + cur.id + '"]');
+    var node = CHAIN.filter(function(x){ return x.id === cur.id; })[0];
+
+    if(el){
+      el.classList.add('on','hasgrad');
+      var gd = el.querySelector('[data-gd]');
+      var gval = cur.id === 'loss' ? 1 : node.grad;
+      if(gd) gd.textContent = '∇ ' + f4(gval);
+    }
+    // 让梯度离开当前节点的那条箭头变红（loss 是最上游，没有入边）
+    if(cur.id !== 'loss'){
+      var c = $('#cn_a_' + cur.id);
+      if(c) c.classList.add('back');
+    }
+
+    await sleep(430);
+
+    tout('  ' + cur.note, 'okc');
+    if(cur.id === 'w1'){
+      tout('  w1.grad = ' + f4(DW1) + '   b.grad = ' + f4(DB) + '   ← 参数拿到梯度了', 'warn');
+    }
+    renderTerm();
+
+    ST.bwd++;
+    ST.busy = false;
+    paintChrome();
+
+    if(ST.bwd >= BWD_STEPS.length){
+      setVerdict('ok','梯度回到叶子了',
+        '只有轨道 A 的 w1 和 b 拿到了 .grad，optimizer 可以用它们更新参数。轨道 B 里这些值从始至终没有出现过 —— 它本来就不需要。',
+        ['w1.grad = ' + f4(DW1), 'b.grad = ' + f4(DB), 'B: 无图、无梯度']);
+    }
+  }
+
+  /* ================= 结论 ================= */
+  function updateVerdictAfterForward(){
+    var ga = hasGraph('a'), gb = hasGraph('b');
+    var tags = ['A 图节点 ' + (ga ? 4 : 0), 'B 图节点 ' + (gb ? 4 : 0)];
+
+    if(ga && !gb){
+      setVerdict('ok','这就是想要的样子',
+        '训练侧建了图，参数能拿到梯度；推理侧什么都没留下，省下的是每个中间张量的内存。数值两边一模一样。',
+        tags);
+    } else if(!ga && !gb){
+      setVerdict('warn','两边都没建图 —— 训练会失败',
+        'requires_grad=False 让轨道 A 也不记账了。这时对 loss 调 backward() 会报错：tensor does not require grad and does not have a grad_fn。',
+        tags);
+    } else if(ga && gb){
+      setVerdict('warn','推理侧忘了关追踪',
+        '两个轨道都在建图。推理本不需要反向，这些图节点和中间激活是纯浪费 —— 这就是 no_grad 存在的理由。',
+        tags);
+    } else {
+      setVerdict('go','开关反过来了',
+        '轨道 A 关掉了 requires_grad，轨道 B 却退出了 no_grad：能反向的变成了推理侧那条。概念没错，但配置显然不是想要的。',
+        tags);
+    }
+  }
+
+  function setVerdict(state, title, body, tags){
+    var v = $('#verdict');
+    v.dataset.state = state;
+    $('#vIc').textContent = state === 'ok' ? '✓' : (state === 'warn' ? '!' : (state === 'go' ? '·' : '·'));
+    $('#vTitle').textContent = title;
+    $('#vBody').textContent = body || '';
+    $('#vTags').innerHTML = (tags||[]).map(function(t){
+      return '<span class="tag-mono">' + esc(t) + '</span>';
+    }).join('');
+  }
+
+  /* ================= 控制 ================= */
+  function reset(keepConfig){
+    ST.fwd = 0; ST.bwd = 0; ST.busy = false;
+    LOG = [];
+    tcmd('import torch, torch.nn.functional as F');
+    tout('  A: requires_grad=' + (CFG.reqGrad ? 'True' : 'False') +
+         '   B: torch.no_grad() ' + (CFG.noGrad ? '开启' : '关闭'));
+    buildChains();
+    paintValues();
+    paintChrome();
+    renderTerm();
+    $('#inspNode').textContent = '—';
+    $('#inspBody').innerHTML =
+      '<p class="insp-hint">点两条轨道上的任意节点，看它到底有没有 <b>grad_fn</b>。<br>' +
+      '同一个运算，在轨道 A 里是 <code>&lt;SigmoidBackward0&gt;</code>，在轨道 B 里是 <code>None</code> —— ' +
+      '差别不在算法，只在有没有记账。</p>';
+    setVerdict('idle','先看看默认配置',
+      '左边是训练时的常规写法，右边包在 with torch.no_grad() 里。点「单步执行前向」，两边会同时往前走。',
+      ['A: requires_grad=True', 'B: with torch.no_grad()']);
+  }
+
+  function toggleConfig(which){
+    if(ST.busy) return;
+    if(which === 'req') CFG.reqGrad = !CFG.reqGrad;
+    else CFG.noGrad = !CFG.noGrad;
+    reset(true);
+    if(which === 'req'){
+      tcmd('w1.requires_grad = ' + (CFG.reqGrad ? 'True' : 'False'));
+      tout('  轨道 A 的叶子开始 ' + (CFG.reqGrad ? '参与建图' : '不参与建图'), 'warn');
+    } else {
+      tcmd('torch.no_grad() → ' + (CFG.noGrad ? '开启' : '关闭'));
+      tout('  轨道 B ' + (CFG.noGrad ? '不再记录任何运算' : '会像训练一样建图'), 'warn');
+    }
+    renderTerm();
+  }
+
+  async function autoRun(){
+    if(ST.busy) return;
+    ST.busy = true;
+    while(ST.fwd < CHAIN.length){ ST.busy = false; stepForward(); ST.busy = true; await sleep(480); }
+    ST.busy = false;
+    paintChrome();
+    await sleep(280);
+    if(hasGraph('a')){
+      while(ST.bwd < BWD_STEPS.length){ await stepBackward(); await sleep(120); }
+    } else {
+      tout('  loss.backward() → RuntimeError: element 0 of tensors does not require grad', 'err');
+      tout('  轨道 A 上没有图，反向无从下手', 'err');
+      renderTerm();
+      setVerdict('go','反向被拒之门外',
+        '没有计算图就没有梯度可算。这正是「requires_grad=False 的模型训不动」的具体形态。',
+        ['A: 无 grad_fn', 'backward() 报错']);
+    }
+  }
+
+  /* ================= 启动 ================= */
+  $('#btnFwd').addEventListener('click', function(){ stepForward(); });
+  $('#btnBwd').addEventListener('click', stepBackward);
+  $('#btnAuto').addEventListener('click', autoRun);
+  $('#btnReset').addEventListener('click', function(){ if(!ST.busy) reset(); });
+  $('#swReq').addEventListener('click', function(){ toggleConfig('req'); });
+  $('#swNoGrad').addEventListener('click', function(){ toggleConfig('nograd'); });
+
+  reset();
+})();
+</script>
+</body>
+</html>

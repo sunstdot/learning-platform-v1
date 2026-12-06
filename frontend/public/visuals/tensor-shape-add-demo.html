@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>张量形状与加法 · 交互演示</title>
+<!--
+  TopDown《从零构建一个大模型》第 7 小步 交互演示组件
+  纯 HTML + CSS + 原生 JS，无外部依赖，可直接嵌入或 iframe。
+-->
+<style>
+:root{
+  --bg:#f4f6f6;--paper:#fff;--line:#e5e9e8;--line-2:#d5dbda;
+  --ink:#151a19;--ink-2:#3c4746;--muted:#78837f;--faint:#a4aeaa;
+  --teal:#0f9d8f;--teal-d:#0a7c71;--teal-s:#e6f6f4;
+  --a:#0f9d8f;--a-s:#e6f6f4;--a-line:#a5ded8;
+  --b:#5b5bd6;--b-s:#eeeefc;--b-line:#c2c2f2;
+  --amber:#a86a12;--amber-s:#fdf6e8;
+  --red:#cf4139;--red-s:#fdecea;--red-d:#8f2a24;
+  --green:#17864b;--green-s:#e9f6ee;--green-d:#14663c;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+.page{max-width:1120px;margin:0 auto;padding:24px 24px 64px}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.crumb b{color:var(--ink-2);font-weight:550}
+.crumb .sep{opacity:.4}
+
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 1px 2px rgba(16,24,24,.04),0 12px 28px -22px rgba(16,24,24,.4)}
+.viz{padding:20px 22px 18px}
+.viz-head{margin-bottom:14px}
+.kicker{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;
+  letter-spacing:.08em;color:var(--teal-d);text-transform:uppercase}
+.kicker .dot{width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px var(--teal-s)}
+h2{margin:6px 0 4px;font-size:19.5px;font-weight:650;letter-spacing:-.01em}
+.sub{margin:0;font-size:13px;color:var(--muted)}
+
+/* ---------- toolbar ---------- */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0 16px;
+  padding-bottom:14px;border-bottom:1px dashed var(--line)}
+.tgroup{display:inline-flex;align-items:center;gap:7px}
+.tlabel{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.seg{display:inline-flex;background:#eef1f0;border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;font:inherit;font-size:12.5px;font-weight:550;
+  color:var(--ink-2);padding:6px 12px;border-radius:7px;cursor:pointer;transition:.16s;white-space:nowrap}
+.seg button[aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(16,24,24,.14)}
+.tbtn{font:inherit;font-size:12.5px;color:var(--ink-2);background:#fff;cursor:pointer;
+  border:1px solid var(--line-2);border-radius:8px;padding:6px 11px;display:inline-flex;
+  align-items:center;gap:6px;transition:.16s;white-space:nowrap}
+.tbtn:hover{border-color:#bcc6c4;background:#fafbfb}
+.tbtn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.tbtn.dark:hover{background:#000;border-color:#000}
+.tbtn.ghost{border-style:dashed;color:var(--muted);background:transparent}
+.tbtn.ghost:hover{color:var(--teal-d);border-color:#9fd8d2;background:var(--teal-s)}
+.tbtn:disabled{opacity:.42;cursor:not-allowed}
+.tbtn:disabled:hover{background:#fff;border-color:var(--line-2)}
+.spacer{flex:1}
+
+/* ---------- shape slider ---------- */
+.shaper{display:flex;flex-wrap:wrap;align-items:center;gap:14px 18px;padding:13px 15px;
+  border:1px solid var(--line);border-radius:12px;background:linear-gradient(180deg,#fbfdfd,#fff)}
+.slot{display:flex;align-items:center;gap:8px}
+.slot .lab{font-size:11.5px;color:var(--muted);font-family:var(--mono)}
+.dial{display:flex;gap:3px;padding:3px;background:#eef2f1;border-radius:9px;
+  cursor:grab;touch-action:none;user-select:none;transition:.16s}
+.dial.dragging{cursor:grabbing;background:#e4ebea;box-shadow:0 0 0 3px rgba(15,157,143,.12)}
+.dial i{width:26px;height:26px;border-radius:6px;background:#fff;border:1px solid #e2e8e6;
+  display:grid;place-items:center;font-style:normal;font-family:var(--mono);font-size:11.5px;
+  font-weight:600;color:#c3cdc9;transition:.16s}
+.dial i.on{background:var(--teal);border-color:var(--teal);color:#fff;box-shadow:0 2px 6px -2px rgba(15,157,143,.8)}
+.dial i.hot{transform:translateY(-1px)}
+.dial.dragging i.on{background:var(--teal-d)}
+
+.shape-read{font-family:var(--mono);font-size:13px;font-weight:650;color:var(--ink);
+  padding:5px 10px;border-radius:7px;background:#f1f4f3;border:1px solid #e6ebe9;white-space:nowrap}
+.shape-read b{color:var(--teal-d)}
+.hint{font-size:11px;color:var(--faint);font-family:var(--mono)}
+
+/* ---------- tensors ---------- */
+.stage{display:flex;align-items:center;justify-content:center;gap:16px;margin-top:16px;flex-wrap:nowrap}
+.stage::-webkit-scrollbar{height:6px}
+.stage::-webkit-scrollbar-thumb{background:#cfd8d5;border-radius:3px}
+.stage::-webkit-scrollbar-track{background:transparent}
+.tcard{border:1px solid var(--line);border-radius:12px;padding:11px 13px 13px;background:#fff;
+  transition:.2s;flex:0 0 auto}
+.tcard.a{border-color:var(--a-line);background:linear-gradient(180deg,#f7fdfc,#fff)}
+.tcard.b{border-color:var(--b-line);background:linear-gradient(180deg,#fbfbfe,#fff)}
+.tcard-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.tname{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650}
+.tname .swatch{width:9px;height:9px;border-radius:3px;background:var(--a)}
+.tcard.b .tname .swatch{background:var(--b)}
+.tname .dev{font-family:var(--mono);font-size:9.5px;font-weight:600;padding:1.5px 5px;border-radius:4px;
+  background:#f0f3f2;color:var(--muted);border:1px solid var(--line);letter-spacing:.02em}
+.tmeta{font-family:var(--mono);font-size:10.5px;color:var(--faint);white-space:nowrap}
+
+.grid{display:grid;grid-template-columns:repeat(var(--cols,3),var(--cell,46px));gap:6px;margin:0 auto}
+.cell{width:var(--cell,46px);height:var(--cell,46px);border-radius:8px;display:grid;place-items:center;
+  font-family:var(--mono);font-size:13px;font-weight:600;transition:transform .18s,background .18s,
+  box-shadow .18s,border-color .18s;border:1px solid transparent;position:relative}
+.tcard.a .cell{background:var(--a-s);border-color:#d3ece8;color:#0a6b62}
+.tcard.b .cell{background:var(--b-s);border-color:#dedef8;color:#41419e}
+.cell.hot{transform:scale(1.09);box-shadow:0 0 0 3px rgba(15,157,143,.22);z-index:2}
+.tcard.a .cell.hot{background:#cdeee9;border-color:var(--a)}
+.tcard.b .cell.hot{background:#e0e0f8;border-color:var(--b)}
+.cell .sub{position:absolute;bottom:2px;right:4px;font-size:8.5px;font-weight:600;opacity:.45}
+.cell.pop{animation:pop .3s cubic-bezier(.2,.9,.3,1.3)}
+@keyframes pop{0%{transform:scale(.75);opacity:.4}100%{transform:scale(1);opacity:1}}
+
+.op{font-family:var(--mono);font-size:20px;color:var(--faint);flex:0 0 auto;user-select:none}
+
+.tcard.res{border-color:#cfe0dc;background:linear-gradient(180deg,#fafdfc,#fff)}
+.res .cell{background:#f4f7f6;border-color:#e4ebe9;color:#41524e}
+.res .cell.done{background:var(--green-s);border-color:#a9d9bd;color:var(--green-d);
+  transform:scale(1.05);box-shadow:0 0 0 3px rgba(23,134,75,.16)}
+.res .cell .sub{opacity:.7;color:var(--green)}
+
+/* ---------- verdict & terminal ---------- */
+.lower{display:grid;grid-template-columns:1.02fr .98fr;gap:14px;margin-top:16px;align-items:start}
+.verdict{display:flex;gap:11px;align-items:flex-start;padding:12px 14px;
+  border-radius:11px;border:1px solid;font-size:13px;transition:.2s}
+.verdict[data-state="idle"]{background:#f7f9f9;border-color:var(--line);color:var(--ink-2)}
+.verdict[data-state="ok"]{background:var(--green-s);border-color:#c2e4cf;color:var(--green-d)}
+.verdict[data-state="bad"]{background:var(--red-s);border-color:#f1c6c2;color:var(--red-d)}
+.verdict[data-state="warn"]{background:var(--amber-s);border-color:#eddfc2;color:#7d4f0c}
+.v-ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;margin-top:1px;background:currentColor}
+.verdict[data-state="ok"] .v-ic{color:var(--green)}
+.verdict[data-state="bad"] .v-ic{color:var(--red)}
+.verdict[data-state="warn"] .v-ic{color:#c99a3a}
+.verdict[data-state="idle"] .v-ic{color:#c3cdc9}
+.v-ic span{color:#fff}
+.v-title{font-weight:650;font-size:13.5px;letter-spacing:-.01em}
+.v-body{font-size:12.5px;line-height:1.68;margin-top:2px;opacity:.93}
+.v-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag-mono{font-family:var(--mono);font-size:10.8px;padding:3px 7px;border-radius:5px;
+  background:rgba(255,255,255,.74);border:1px solid rgba(0,0,0,.07)}
+
+.term{border-radius:11px;background:#0c1211;border:1px solid #1c2927;overflow:hidden}
+.term-head{display:flex;align-items:center;gap:6px;padding:7px 11px;background:#111917;
+  border-bottom:1px solid #1c2927;font-family:var(--mono);font-size:10.5px;color:#61746f}
+.term-head .d{width:7px;height:7px;border-radius:50%;background:#2b3b37}
+.term-head .t{margin-left:6px}
+.term-body{padding:9px 11px 11px;font-family:var(--mono);font-size:11.3px;line-height:1.75;
+  max-height:152px;overflow:auto;color:#a9bab5}
+.term-body::-webkit-scrollbar{width:8px}
+.term-body::-webkit-scrollbar-thumb{background:#22302d;border-radius:4px}
+.ln{white-space:pre-wrap;word-break:break-all}
+.prompt{color:#4ec9a8}.prompt .env{color:#d9b168}
+.ln.out{color:#7d918c}.ln.okc{color:#5fd08a}.ln.warn{color:#e3a75c}.ln.err{color:#ef8b84}
+
+@keyframes rise{0%{opacity:0;transform:translateY(6px) scale(.9)}100%{opacity:1;transform:none}}
+.badge-note{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-family:var(--mono);
+  color:var(--muted);margin-top:9px;padding:3px 7px;border-radius:5px;background:#f7f9f9;border:1px dashed var(--line-2)}
+
+.note{margin-top:15px;padding-top:13px;border-top:1px dashed var(--line);
+  font-size:12.5px;color:var(--muted);line-height:1.75}
+.note b{color:var(--ink-2);font-weight:600}
+.note code{font-family:var(--mono);font-size:11.5px;background:#f1f4f3;color:var(--ink-2);
+  padding:1.5px 5px;border-radius:4px;border:1px solid #e6ebe9;white-space:nowrap}
+
+@media (max-width:860px){
+  .lower{grid-template-columns:1fr}
+}
+@media (max-width:880px){
+  .stage{flex-direction:column;align-items:stretch;gap:10px;overflow:visible;padding-bottom:0}
+  .tcard{width:100%}
+  .op{display:none}
+  .grid{--cell:36px !important;margin:0 auto}
+  .cell{font-size:12px}
+}
+@media (max-width:560px){
+  .grid{--cell:32px !important}
+  .page{padding:16px 12px 48px}
+  .viz{padding:16px 14px}
+  .shaper{padding:11px 12px;gap:10px}
+}
+html.is-embed body{background:transparent}
+html.is-embed .page{max-width:none;padding:0}
+html.is-embed .crumb{display:none}
+html.is-embed .card{border:0;box-shadow:none;border-radius:10px}
+html.is-embed .viz{padding:14px 16px}
+</style>
+<script>
+if(new URLSearchParams(location.search).get('embed')==='1'){
+  document.documentElement.classList.add('is-embed');
+}
+</script>
+</head>
+<body>
+<div class="page">
+
+  <div class="crumb">
+    <span>学习计划</span><span class="sep">/</span>
+    <span>从零构建一个大模型</span><span class="sep">/</span>
+    <b>4. 张量：模型眼里的数字</b>
+  </div>
+
+  <section class="card viz">
+    <div class="viz-head">
+      <div class="kicker"><span class="dot"></span>交互演示 · 第 7 小步</div>
+      <h2>张量就是一只装数字的方盒子</h2>
+      <p class="sub">拖一下 shape 的每一维，看网格怎么变；再点「相加」，看两个盒子怎么一格一格对上。</p>
+    </div>
+
+    <div class="toolbar">
+      <button class="tbtn dark" id="btnRun">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M4 2.6l9 5.4-9 5.4z"/></svg>
+        运行加法
+      </button>
+      <button class="tbtn" id="btnRoll">重新随机填数</button>
+      <span class="spacer"></span>
+      <span class="tgroup">
+        <span class="tlabel">device</span>
+        <div class="seg" role="tablist" aria-label="设备">
+          <button role="tab" data-dev="cpu" aria-selected="true">CPU</button>
+          <button role="tab" data-dev="gpu" aria-selected="false">GPU</button>
+        </div>
+      </span>
+      <button class="tbtn ghost" id="btnReset">↺ 重来</button>
+    </div>
+
+    <!-- shape 滑杆 -->
+    <div class="shaper">
+      <div class="slot">
+        <span class="lab">shape =</span>
+        <div class="dial" id="dial0" data-axis="0" role="slider" tabindex="0"
+             aria-label="第 0 维（行数）" aria-valuemin="1" aria-valuemax="5" aria-valuenow="2"></div>
+        <span class="lab" style="font-size:10.5px;color:var(--faint)">行</span>
+      </div>
+      <div class="slot">
+        <div class="dial" id="dial1" data-axis="1" role="slider" tabindex="0"
+             aria-label="第 1 维（列数）" aria-valuemin="1" aria-valuemax="5" aria-valuenow="3"></div>
+        <span class="lab" style="font-size:10.5px;color:var(--faint)">列</span>
+      </div>
+      <div class="slot">
+        <span class="shape-read" id="shapeRead"></span>
+      </div>
+      <span class="spacer"></span>
+      <span class="hint" id="dialHint">← 左右拖动或拖到某个格子上 →</span>
+    </div>
+
+    <!-- 三个张量 -->
+    <div class="stage" id="stage">
+      <div class="tcard a">
+        <div class="tcard-head">
+          <span class="tname"><i class="swatch"></i>张量 A <span class="dev" id="devA">CPU</span></span>
+          <span class="tmeta" id="metaA">shape=(2, 3)</span>
+        </div>
+        <div class="grid" id="gridA"></div>
+      </div>
+
+      <span class="op">+</span>
+
+      <div class="tcard b">
+        <div class="tcard-head">
+          <span class="tname"><i class="swatch"></i>张量 B <span class="dev" id="devB">CPU</span></span>
+          <span class="tmeta" id="metaB">shape=(2, 3)</span>
+        </div>
+        <div class="grid" id="gridB"></div>
+      </div>
+
+      <span class="op">=</span>
+
+      <div class="tcard res">
+        <div class="tcard-head">
+          <span class="tname"><i class="swatch" style="background:#94a5a1"></i>A + B <span class="dev" id="devC">CPU</span></span>
+          <span class="tmeta" id="metaC">未计算</span>
+        </div>
+        <div class="grid" id="gridC"></div>
+      </div>
+    </div>
+
+    <div class="lower">
+      <div class="verdict" data-state="idle" id="verdict">
+        <div class="v-ic"><span id="vIc">·</span></div>
+        <div style="flex:1">
+          <div class="v-title" id="vTitle">两个盒子，同一个形状</div>
+          <div class="v-body" id="vBody">A 和 B 的形状都是 (2, 3)，所以能直接相加：每个位置对应相加，结果还是 (2, 3)。</div>
+          <div class="v-tags" id="vTags"></div>
+        </div>
+      </div>
+
+      <div class="term">
+        <div class="term-head">
+          <span class="d"></span><span class="d"></span><span class="d"></span>
+          <span class="t">python — torch</span>
+        </div>
+        <div class="term-body" id="termBody"></div>
+      </div>
+    </div>
+
+    <p class="note">
+      <b>形状决定一切。</b>张量不是「一个数」，而是一块有 <code>shape</code> 的数字容器：<code>(2, 3)</code> 就是 2 行 3 列。
+      两个张量能直接相加的前提是形状一致，相加时按下标逐个对位，不会串行。
+      切换 device 只是把这块盒子搬到显卡上，<b>形状和算法都不变</b> —— 变的是算得快慢。
+    </p>
+  </section>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s,r){ return (r||document).querySelector(s); };
+  var $$ = function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+  var esc = function(s){ return String(s).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); };
+  var sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+
+  var MAX = 5;
+  var S = { rows:2, cols:3, A:[], B:[], C:[], computed:false, device:'cpu', running:false };
+  var LOG = [];
+
+  /* ---------- helpers ---------- */
+  function rnd(){ return Math.round((Math.random()*18 + 1)); }
+  function shape(){ return '(' + S.rows + ', ' + S.cols + ')'; }
+  function shapeArr(){ return [S.rows, S.cols]; }
+  function n(){ return S.rows * S.cols; }
+
+  function fill(){
+    S.A = []; S.B = []; S.C = [];
+    for(var i=0;i<n();i++){ S.A.push(rnd()); S.B.push(rnd()); }
+    for(var j=0;j<n();j++){ S.C.push(S.A[j] + S.B[j]); }
+    S.computed = false;
+  }
+
+  /* ---------- terminal ---------- */
+  function tcmd(text){ LOG.push({ t:'cmd', s:text }); }
+  function tout(text, cls){ LOG.push({ t:'out', s:text, c:cls||'out' }); }
+  function renderTerm(){
+    var body = $('#termBody');
+    body.innerHTML = LOG.slice(-40).map(function(l){
+      if(l.t === 'cmd'){
+        return '<div class="ln"><span class="prompt">&gt;&gt;&gt; </span>' +
+               '<span style="color:#dbe7e3">' + esc(l.s) + '</span></div>';
+      }
+      return '<div class="ln ' + l.c + '">' + esc(l.s) + '</div>';
+    }).join('');
+    body.scrollTop = body.scrollHeight;
+  }
+
+  /* ---------- shape dials ---------- */
+  function renderDials(){
+    [0,1].forEach(function(axis){
+      var el = $('#dial' + axis);
+      var cur = axis === 0 ? S.rows : S.cols;
+      var html = '';
+      for(var i=1;i<=MAX;i++){
+        html += '<i class="' + (i <= cur ? 'on' : '') + '" data-v="' + i + '">' + i + '</i>';
+      }
+      el.innerHTML = html;
+      el.setAttribute('aria-valuenow', cur);
+    });
+    $('#shapeRead').innerHTML = 'shape = <b>' + shape() + '</b> · ' + n() + ' 个数';
+  }
+
+  /* ---------- grids ---------- */
+  function cellHTML(val, i, extra){
+    return '<div class="cell ' + (extra||'') + '" data-i="' + i + '">' + val + '</div>';
+  }
+  function renderGrids(){
+    var cell = (S.cols >= 5) ? 38 : (S.cols === 4 ? 42 : 46);
+    [['gridA','A','a'],['gridB','B','b'],['gridC','C','res']].forEach(function(t){
+      var host = $('#' + t[0]);
+      host.style.setProperty('--cols', S.cols);
+      host.style.setProperty('--cell', cell + 'px');
+      var data = S[t[1]];
+      var html = '';
+      for(var i=0;i<n();i++){
+        var cls = '';
+        if(t[1] === 'C'){
+          cls = S.computed ? 'done' : '';
+        }
+        html += '<div class="cell ' + cls + '" data-i="' + i + '">' +
+                (S.computed || t[1] !== 'C' ? data[i] : '?') + '</div>';
+      }
+      host.innerHTML = html;
+    });
+    $('#metaA').textContent = 'shape=' + shape();
+    $('#metaB').textContent = 'shape=' + shape();
+    $('#metaC').textContent = S.computed ? 'shape=' + shape() : '未计算';
+    [['devA',S.device],['devB',S.device],['devC',S.device]].forEach(function(d){
+      var el = $('#' + d[0]);
+      el.textContent = d[1] === 'gpu' ? 'CUDA:0' : 'CPU';
+      el.style.color = d[1] === 'gpu' ? 'var(--b)' : 'var(--muted)';
+      el.style.borderColor = d[1] === 'gpu' ? 'var(--b-line)' : 'var(--line)';
+      el.style.background = d[1] === 'gpu' ? 'var(--b-s)' : '#f0f3f2';
+    });
+  }
+
+  function highlight(i, on){
+    ['gridA','gridB','gridC'].forEach(function(g){
+      var c = $('#' + g + ' .cell[data-i="' + i + '"]');
+      if(c) c.classList.toggle('hot', !!on);
+    });
+  }
+  function clearHot(){
+    $$('.cell.hot').forEach(function(c){ c.classList.remove('hot'); });
+  }
+
+  /* ---------- verdict ---------- */
+  function setVerdict(state, title, body, tags){
+    var v = $('#verdict');
+    v.dataset.state = state;
+    $('#vIc').textContent = state === 'ok' ? '✓' : (state === 'bad' ? '!' : (state === 'warn' ? '!' : '·'));
+    $('#vTitle').textContent = title;
+    $('#vBody').textContent = body || '';
+    $('#vTags').innerHTML = (tags||[]).map(function(t){
+      return '<span class="tag-mono">' + esc(t) + '</span>';
+    }).join('');
+  }
+
+  function idleVerdict(){
+    var t = '两个盒子，同一个形状';
+    var b = 'A 和 B 的形状都是 ' + shape() + '，所以能直接相加：每个位置对应相加，结果还是 ' + shape() + '。';
+    if(n() === 1){
+      t = '1×1 也是张量';
+      b = '只装一个数也叫张量，只是形状退化成 (1, 1)。标量和它的区别只在形状，不在类型。';
+    }
+    setVerdict('idle', t, b, ['A.shape = B.shape = ' + shape(), '可相加']);
+  }
+
+  /* ---------- actions ---------- */
+  async function run(){
+    if(S.running) return;
+    S.running = true;
+    $('#btnRun').disabled = true;
+    clearHot();
+
+    tcmd('a = torch.randint(1, 20, ' + shape() + ', device="' + (S.device === 'gpu' ? 'cuda' : 'cpu') + '")');
+    tcmd('b = torch.randint(1, 20, ' + shape() + ')');
+    tcmd('c = a + b');
+    tout('正在逐格相加 …');
+
+    setVerdict('idle','正在逐格相加', '两个形状相同的盒子，按下标一一对位：第 0 格加第 0 格，第 1 格加第 1 格……');
+
+    // 先清空结果
+    S.computed = false;
+    renderGrids();
+    await sleep(150);
+
+    for(var i=0;i<n();i++){
+      highlight(i, true);
+      var cEl = $('#gridC .cell[data-i="' + i + '"]');
+      if(cEl){
+        cEl.classList.add('done','pop');
+        cEl.textContent = S.C[i];
+        cEl.style.animationDelay = '0ms';
+      }
+      tout('  [' + Math.floor(i/S.cols) + ',' + (i%S.cols) + ']  ' +
+           S.A[i] + ' + ' + S.B[i] + ' = ' + S.C[i], 'okc');
+      await sleep(190);
+      highlight(i, false);
+    }
+
+    S.computed = true;
+    renderGrids();
+    renderTerm();
+    tout('  tensor(' + JSON.stringify(shapeArr()) + ')  ' + (S.device === 'gpu' ? 'cuda:0' : 'cpu'), 'okc');
+
+    setVerdict('ok','逐格对位相加，形状不变',
+      'A 的每一格只和 B 同一位置的那一格相加，结果还是 ' + shape() + '。这就是张量加法：不串行、不广播，位置决定一切。',
+      ['A.shape ' + shape(), 'B.shape ' + shape(), 'C.shape ' + shape()]);
+
+    S.running = false;
+    $('#btnRun').disabled = false;
+    renderTerm();
+  }
+
+  function roll(){
+    fill();
+    clearHot();
+    tcmd('# 重新抽一批数');
+    tout('  两个 ' + shape() + ' 的张量已重新填充');
+    renderGrids();
+    idleVerdict();
+    renderTerm();
+  }
+
+  function setDevice(d){
+    S.device = d;
+    tcmd('a = a.to("' + (d === 'gpu' ? 'cuda' : 'cpu') + '")');
+    tout(d === 'gpu'
+      ? '  张量搬到了显卡显存 · 形状仍然是 ' + shape()
+      : '  张量搬回内存 · 形状仍然是 ' + shape(), 'okc');
+    renderGrids();
+    setVerdict('warn','设备换了，张量没变',
+      '形状、数值、加法规则全都一样，只是这块盒子现在躺在 ' +
+      (d === 'gpu' ? '显存里' : '内存里') + '。GPU 更快，但搬来搬去本身也有开销。',
+      ['device = "' + (d === 'gpu' ? 'cuda' : 'cpu') + '"', 'shape 仍是 ' + shape()]);
+    renderTerm();
+  }
+
+  /* ---------- dial drag ---------- */
+  function bindDial(el, axis){
+    var dragging = false;
+    function valueFromEvent(ev){
+      var rect = el.getBoundingClientRect();
+      var x = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
+      var w = rect.width / MAX;
+      return Math.min(MAX, Math.max(1, Math.ceil(x / w)));
+    }
+    function apply(v){
+      var cur = axis === 0 ? S.rows : S.cols;
+      if(v === cur) return;
+      if(axis === 0) S.rows = v; else S.cols = v;
+      fill();
+      clearHot();
+      renderDials(); renderGrids(); idleVerdict();
+      tcmd('a.reshape(' + shape() + ')');
+      tout('  shape 变成 ' + shape() + '，' + n() + ' 个数', 'okc');
+      renderTerm();
+    }
+    function down(ev){
+      dragging = true;
+      el.classList.add('dragging');
+      apply(valueFromEvent(ev));
+      ev.preventDefault();
+    }
+    function move(ev){
+      if(!dragging) return;
+      apply(valueFromEvent(ev));
+      ev.preventDefault();
+    }
+    function up(){ dragging = false; el.classList.remove('dragging'); }
+
+    el.addEventListener('mousedown', down);
+    el.addEventListener('mousemove', move);
+    el.addEventListener('touchstart', down, {passive:false});
+    el.addEventListener('touchmove', move, {passive:false});
+    document.addEventListener('mouseup', up);
+    document.addEventListener('touchend', up);
+    el.addEventListener('click', function(ev){
+      var cellEl = ev.target.closest('i');
+      if(cellEl){ apply(+cellEl.dataset.v); }
+    });
+    el.addEventListener('keydown', function(ev){
+      var cur = axis === 0 ? S.rows : S.cols;
+      if(ev.key === 'ArrowRight' || ev.key === 'ArrowUp'){ apply(Math.min(MAX, cur + 1)); ev.preventDefault(); }
+      if(ev.key === 'ArrowLeft' || ev.key === 'ArrowDown'){ apply(Math.max(1, cur - 1)); ev.preventDefault(); }
+    });
+  }
+
+  /* ---------- boot ---------- */
+  fill();
+  bindDial($('#dial0'), 0);
+  bindDial($('#dial1'), 1);
+  renderDials();
+  renderGrids();
+  idleVerdict();
+  tcmd('import torch');
+  tcmd('a = torch.randint(1, 20, ' + shape() + ')');
+  tout('  tensor(' + JSON.stringify(shapeArr()) + ')', 'okc');
+  renderTerm();
+
+  $('#btnRun').addEventListener('click', run);
+
+  // 悬停联动：同一个下标在三个盒子里同时发亮
+  $('#stage').addEventListener('mouseover', function(e){
+    var c = e.target.closest('.cell');
+    if(!c || S.running) return;
+    highlight(+c.dataset.i, true);
+  });
+  $('#stage').addEventListener('mouseout', function(e){
+    var c = e.target.closest('.cell');
+    if(!c || S.running) return;
+    highlight(+c.dataset.i, false);
+  });
+  $('#btnRoll').addEventListener('click', roll);
+  $('#btnReset').addEventListener('click', function(){
+    S.rows = 2; S.cols = 3; S.device = 'cpu';
+    $$('.seg button').forEach(function(b){ b.setAttribute('aria-selected', String(b.dataset.dev === 'cpu')); });
+    fill(); clearHot();
+    LOG = [];
+    tcmd('import torch');
+    tcmd('a = torch.randint(1, 20, ' + shape() + ')');
+    tout('  tensor(' + JSON.stringify(shapeArr()) + ')', 'okc');
+    renderDials(); renderGrids(); idleVerdict(); renderTerm();
+  });
+  $$('.seg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      $$('.seg button').forEach(function(x){ x.setAttribute('aria-selected', String(x === b)); });
+      setDevice(b.dataset.dev);
+    });
+  });
+})();
+</script>
+</body>
+</html>

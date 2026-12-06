@@ -776,8 +776,11 @@
           "estimated_minutes": 120
         }
       ],
-      "currentStepId": "step_17",
-      "createdAt": 1775029052614
+      "currentStepId": "step_2",
+      "createdAt": 1775029052614,
+      "completedSteps": {
+        "step_17": false
+      }
     }
   },
   "activePlanKey": "build-a-large-language-model-cn__从零构建一个大语言模型"

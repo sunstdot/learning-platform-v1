@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>前向计算图与反向梯度 · 交互演示</title>
+<!--
+  TopDown《从零构建一个大模型》第 5 小步 教学动画组件
+  纯 HTML + CSS + 原生 JS，无外部依赖，可直接嵌入或 iframe。
+-->
+<style>
+:root{
+  --bg:#f4f6f6;--paper:#fff;--line:#e5e9e8;--line-2:#d5dbda;
+  --ink:#151a19;--ink-2:#3c4746;--muted:#78837f;--faint:#a4aeaa;
+  --teal:#0f9d8f;--teal-d:#0a7c71;--teal-s:#e6f6f4;--teal-line:#a5ded8;
+  --red:#cf4139;--red-d:#a32f28;--red-s:#fdecea;--red-line:#f0c3bf;
+  --green:#17864b;--green-s:#e9f6ee;--green-d:#14663c;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+.page{max-width:1120px;margin:0 auto;padding:24px 24px 64px}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.crumb b{color:var(--ink-2);font-weight:550}
+.crumb .sep{opacity:.4}
+
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 1px 2px rgba(16,24,24,.04),0 12px 28px -22px rgba(16,24,24,.4)}
+.viz{padding:20px 22px 18px}
+.viz-head{margin-bottom:14px}
+.kicker{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;
+  letter-spacing:.08em;color:var(--teal-d);text-transform:uppercase}
+.kicker .dot{width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px var(--teal-s)}
+h2{margin:6px 0 4px;font-size:19.5px;font-weight:650;letter-spacing:-.01em}
+.sub{margin:0;font-size:13px;color:var(--muted)}
+
+/* ---------- toolbar ---------- */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 16px;
+  padding-bottom:14px;border-bottom:1px dashed var(--line)}
+.tbtn{font:inherit;font-size:12.5px;color:var(--ink-2);background:#fff;cursor:pointer;
+  border:1px solid var(--line-2);border-radius:8px;padding:6px 11px;display:inline-flex;
+  align-items:center;gap:6px;transition:.16s;white-space:nowrap}
+.tbtn:hover{border-color:#bcc6c4;background:#fafbfb}
+.tbtn[aria-pressed="true"]{background:var(--teal-s);border-color:#9fd8d2;color:var(--teal-d)}
+.tbtn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.tbtn.dark:hover{background:#000;border-color:#000}
+.tbtn.red{background:#fff;border-color:var(--red-line);color:var(--red-d)}
+.tbtn.red:hover{background:var(--red-s);border-color:#e6aaa5}
+.tbtn.ghost{border-style:dashed;color:var(--muted);background:transparent}
+.tbtn.ghost:hover{color:var(--teal-d);border-color:#9fd8d2;background:var(--teal-s)}
+.tbtn:disabled{opacity:.4;cursor:not-allowed}
+.tbtn:disabled:hover{background:#fff;border-color:var(--line-2);color:var(--ink-2)}
+.tbtn:disabled.red:hover{color:var(--red-d)}
+.spacer{flex:1}
+.step-pill{font-family:var(--mono);font-size:11px;color:var(--muted);padding:5px 9px;
+  border-radius:6px;background:#f6f8f7;border:1px solid var(--line)}
+.step-pill b{color:var(--ink-2)}
+
+/* ---------- graph ---------- */
+.graph-wrap{border:1px solid var(--line);border-radius:12px;background:
+  radial-gradient(circle at 20% 0%,#fbfdfc,#fff 60%);padding:6px 4px;overflow-x:auto}
+.graph-wrap::-webkit-scrollbar{height:7px}
+.graph-wrap::-webkit-scrollbar-thumb{background:#cfd8d5;border-radius:4px}
+svg.graph{display:block;width:100%;min-width:760px;height:auto}
+
+.edge{fill:none;stroke:#cfd8d5;stroke-width:2;stroke-linecap:round;transition:stroke .25s}
+.edge.on{stroke:#9fd8d2}
+.edge.back{stroke:var(--red);stroke-width:2.2}
+.edge.back-glow{filter:drop-shadow(0 2px 5px rgba(207,65,57,.35))}
+
+.node{cursor:pointer}
+.node .box{fill:#fff;stroke:var(--line-2);stroke-width:1.5;transition:stroke .2s,fill .2s}
+.node .box:hover{stroke:#b9c8c4}
+.node.on .box{stroke:var(--teal-line);fill:#fbfefd}
+.node.done .box{stroke:#9ad7cf;fill:#f7fdfc}
+.node.leaf .box{fill:#fcfdfd}
+.node.param .box{fill:#fbfdfd}
+.node.hover .box{stroke:var(--teal);stroke-width:2;fill:#fff}
+.node .nm{font-family:var(--mono);font-weight:700;font-size:14px;fill:var(--ink)}
+.node .sub{font-family:var(--mono);font-size:9.5px;fill:var(--faint)}
+.node .val{font-family:var(--mono);font-size:13px;font-weight:650;fill:#0a6b62}
+.node .val.empty{fill:#c9d3d0;font-weight:500}
+.node.op .nm{font-size:19px;fill:var(--teal-d)}
+.node .fn{font-family:var(--mono);font-size:8.2px;fill:#a3b3af}
+.gfn-toggle-off .node .fn{display:none}
+
+@keyframes nodeFlash{0%{filter:none}40%{filter:drop-shadow(0 0 9px rgba(207,65,57,.6))}100%{filter:none}}
+.node.flash{animation:nodeFlash .6s ease-out}
+
+.gbadge{opacity:0;transform:translateY(-3px);transition:opacity .25s ease,transform .25s ease}
+.node.hasgrad .gbadge{opacity:1;transform:none}
+.gbadge rect{fill:var(--red-s);stroke:var(--red-line)}
+.gbadge text{font-family:var(--mono);font-size:10.5px;font-weight:700;fill:var(--red-d)}
+
+.elabel{opacity:0;transition:opacity .25s ease}
+.elabel.on{opacity:1}
+.elabel rect{fill:#fff;stroke:var(--red-line)}
+.elabel text{font-family:var(--mono);font-size:10px;font-weight:700;fill:var(--red-d);text-anchor:middle}
+.elabel.empty rect{stroke:#dfe6e4;fill:#fbfcfc}
+.elabel.empty text{fill:#9fb0ac}
+
+.fly{pointer-events:none}
+.fly circle{fill:var(--red);filter:drop-shadow(0 4px 8px rgba(207,65,57,.5))}
+.fly text{font-family:var(--mono);font-size:10.5px;font-weight:700;fill:#fff;text-anchor:middle}
+
+/* ---------- lower ---------- */
+.lower{display:grid;grid-template-columns:.92fr 1.08fr;gap:14px;margin-top:16px;align-items:start}
+.insp{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff;min-height:172px}
+.insp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.insp-title{font-size:12px;font-weight:650;color:var(--ink-2);display:flex;align-items:center;gap:6px}
+.insp-title .kbd{font-family:var(--mono);font-size:9.5px;color:var(--faint);border:1px solid var(--line);
+  border-radius:4px;padding:1px 4px}
+.insp-node{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--teal-d)}
+.rows{display:grid;grid-template-columns:64px 1fr;gap:4px 10px;font-size:11.5px;margin-top:2px}
+.rows dt{color:var(--muted);font-family:var(--mono);font-size:10.5px}
+.rows dd{margin:0;font-family:var(--mono);font-size:11.5px;color:var(--ink-2);word-break:break-all}
+.rows dd.grad{color:var(--red-d);font-weight:700}
+.rows dd.dim{color:#b3bfbb}
+.insp-hint{font-size:11.5px;color:var(--muted);line-height:1.7;margin:2px 0 0}
+
+.term{border-radius:11px;background:#0c1211;border:1px solid #1c2927;overflow:hidden}
+.term-head{display:flex;align-items:center;gap:6px;padding:7px 11px;background:#111917;
+  border-bottom:1px solid #1c2927;font-family:var(--mono);font-size:10.5px;color:#61746f}
+.term-head .d{width:7px;height:7px;border-radius:50%;background:#2b3b37}
+.term-head .t{margin-left:6px}
+.term-body{padding:9px 11px 11px;font-family:var(--mono);font-size:11.3px;line-height:1.75;
+  max-height:186px;overflow:auto;color:#a9bab5}
+.term-body::-webkit-scrollbar{width:8px}
+.term-body::-webkit-scrollbar-thumb{background:#22302d;border-radius:4px}
+.ln{white-space:pre-wrap;word-break:break-all}
+.prompt{color:#4ec9a8}
+.ln.out{color:#7d918c}.ln.okc{color:#5fd08a}.ln.warn{color:#e3a75c}.ln.err{color:#ef8b84}
+
+.verdict{display:flex;gap:11px;align-items:flex-start;margin-top:14px;padding:12px 14px;
+  border-radius:11px;border:1px solid;font-size:13px;transition:.2s}
+.verdict[data-state="idle"]{background:#f7f9f9;border-color:var(--line);color:var(--ink-2)}
+.verdict[data-state="ok"]{background:var(--green-s);border-color:#c2e4cf;color:var(--green-d)}
+.verdict[data-state="go"]{background:var(--red-s);border-color:var(--red-line);color:var(--red-d)}
+.v-ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;margin-top:1px;background:currentColor}
+.verdict[data-state="ok"] .v-ic{color:var(--green)}
+.verdict[data-state="go"] .v-ic{color:var(--red)}
+.verdict[data-state="idle"] .v-ic{color:#c3cdc9}
+.v-ic span{color:#fff}
+.v-title{font-weight:650;font-size:13.5px;letter-spacing:-.01em}
+.v-body{font-size:12.5px;line-height:1.68;margin-top:2px;opacity:.93}
+.v-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag-mono{font-family:var(--mono);font-size:10.8px;padding:3px 7px;border-radius:5px;
+  background:rgba(255,255,255,.74);border:1px solid rgba(0,0,0,.07)}
+
+.note{margin-top:15px;padding-top:13px;border-top:1px dashed var(--line);font-size:12.5px;
+  color:var(--muted);line-height:1.75}
+.note b{color:var(--ink-2);font-weight:600}
+.note code{font-family:var(--mono);font-size:11.5px;background:#f1f4f3;color:var(--ink-2);
+  padding:1.5px 5px;border-radius:4px;border:1px solid #e6ebe9;white-space:nowrap}
+
+@media (max-width:880px){
+  .lower{grid-template-columns:1fr}
+}
+@media (max-width:560px){
+  .page{padding:16px 12px 48px}
+  .viz{padding:16px 14px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="crumb">
+    <span>学习计划</span><span class="sep">/</span>
+    <span>从零构建一个大模型</span><span class="sep">/</span>
+    <b>5. 自动微分：梯度是怎么算出来的</b>
+  </div>
+
+  <section class="card viz" id="viz">
+    <div class="viz-head">
+      <div class="kicker"><span class="dot"></span>教学动画 · 第 5 小步</div>
+      <h2>前向算数值，反向算梯度</h2>
+      <p class="sub">单步走一遍：先从左往右把数算出来，再从右往左把梯度送回去 —— 红色数字就是梯度。</p>
+    </div>
+
+    <div class="toolbar">
+      <button class="tbtn dark" id="btnFwd">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M4 2.6l9 5.4-9 5.4z"/></svg>
+        单步执行前向
+      </button>
+      <button class="tbtn red" id="btnBwd" disabled>
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M12 2.6L3 8l9 5.4z"/></svg>
+        单步执行反向
+      </button>
+      <button class="tbtn" id="btnAuto">⚡ 自动跑完</button>
+      <button class="tbtn ghost" id="btnReset">↺ 重来</button>
+      <span class="spacer"></span>
+      <button class="tbtn" id="btnFn" aria-pressed="true">显示 grad_fn</button>
+      <span class="step-pill" id="stepPill">等待开始</span>
+    </div>
+
+    <div class="graph-wrap">
+      <svg class="graph" id="graph" viewBox="0 0 1010 352" role="img"
+           aria-label="计算图：x1、w1、b 经过乘法、加法、sigmoid 到 BCE loss"></svg>
+    </div>
+
+    <div class="lower">
+      <div class="insp" id="insp">
+        <div class="insp-head">
+          <span class="insp-title">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.6"/><path d="M8 7.2v4M8 5.2v.9"/></svg>
+            节点详情 <span class="kbd">悬停节点</span>
+          </span>
+          <span class="insp-node" id="inspNode">—</span>
+        </div>
+        <div id="inspBody">
+          <p class="insp-hint">把鼠标移到图上任意节点，看它的值和梯度。<br>
+          每个节点都记着两样东西：<b>输出的值</b>（前向算出来的）和 <b>grad_fn</b>（怎么反着算回去）。</p>
+        </div>
+      </div>
+
+      <div class="term">
+        <div class="term-head">
+          <span class="d"></span><span class="d"></span><span class="d"></span>
+          <span class="t">python — torch</span>
+        </div>
+        <div class="term-body" id="termBody"></div>
+      </div>
+    </div>
+
+    <div class="verdict" data-state="idle" id="verdict">
+      <div class="v-ic"><span id="vIc">·</span></div>
+      <div style="flex:1">
+        <div class="v-title" id="vTitle">还没开始</div>
+        <div class="v-body" id="vBody"></div>
+        <div class="v-tags" id="vTags"></div>
+      </div>
+    </div>
+
+    <p class="note">
+      <b>为什么梯度只留在 w1 和 b 上？</b>中间节点（×、+、σ）算完就丢，只有
+      <code>requires_grad=True</code> 的叶子变量会一直存着 <code>.grad</code>。
+      另外 <code>loss.backward()</code> 是<b>累加</b>梯度而不是覆盖，所以下一轮之前要
+      <code>optimizer.zero_grad()</code>。
+    </p>
+  </section>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s,r){ return (r||document).querySelector(s); };
+  var $$ = function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+  var esc = function(s){ return String(s).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); };
+  var sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+  var SVGNS = 'http://www.w3.org/2000/svg';
+
+  /* ================= 真实的数值 ================= */
+  var X1 = 0.5, W1 = 0.8, B = -0.2, Y = 1;
+  function sigmoid(z){ return 1/(1+Math.exp(-z)); }
+
+  var Z1 = X1 * W1;
+  var Z  = Z1 + B;
+  var A  = sigmoid(Z);
+  var L  = -(Y*Math.log(A) + (1-Y)*Math.log(1-A));
+
+  var DA  = -(Y/A) + (1-Y)/(1-A);       // dL/da
+  var DZ  = DA * A * (1-A);             // dL/dz
+  var DZ1 = DZ;                          // dL/dz1
+  var DB  = DZ;                          // dL/db
+  var DW1 = DZ1 * X1;                    // dL/dw1
+  var DX1 = DZ1 * W1;                    // dL/dx1
+
+  function f4(n){ return (n >= 0 ? '' : '−') + Math.abs(n).toFixed(4); }
+
+  var NW = 132, NH = 84;
+  var NODES = [
+    { id:'x1',  x:20,  y:16,  name:'x1', sub:'输入 · 不更新',   val:X1,  grad:DX1, req:false, fn:null,               leaf:'input' },
+    { id:'w1',  x:20,  y:132, name:'w1', sub:'权重 · 参数',     val:W1,  grad:DW1, req:true,  fn:null,               leaf:'param' },
+    { id:'b',   x:20,  y:248, name:'b',  sub:'偏置 · 参数',     val:B,   grad:DB,  req:true,  fn:null,               leaf:'param' },
+    { id:'mul', x:196, y:74,  name:'×',  sub:'z₁ = x1 * w1',    val:Z1,  grad:DZ1, req:true,  fn:'MulBackward0' },
+    { id:'add', x:420, y:74,  name:'+',  sub:'z = z₁ + b',      val:Z,   grad:DZ,  req:true,  fn:'AddBackward0' },
+    { id:'sig', x:644, y:74,  name:'σ',  sub:'a = sigmoid(z)',  val:A,   grad:DA,  req:true,  fn:'SigmoidBackward0' },
+    { id:'loss',x:868, y:74,  name:'BCE',sub:'L = BCE(a, y)',   val:L,   grad:1,   req:true,  fn:'BCEWithLogitsBackward0' }
+  ];
+  var BYID = {};
+  NODES.forEach(function(n){ BYID[n.id] = n; n.state = 'idle'; });
+
+  // 边：from 的输出 → to 的输入
+  var EDGES = [
+    { id:'e_x1_mul',  from:'x1',  to:'mul',  noLabel:true },
+    { id:'e_w1_mul',  from:'w1',  to:'mul',  noLabel:true },
+    { id:'e_mul_add', from:'mul', to:'add'  },
+    { id:'e_b_add',   from:'b',   to:'add'  },
+    { id:'e_add_sig', from:'add', to:'sig'  },
+    { id:'e_sig_loss',from:'sig', to:'loss' }
+  ];
+
+  // 前向：每一步算哪个节点
+  var FWD = [
+    { ids:['x1','w1','b'], label:'叶子变量就位' },
+    { ids:['mul'],  label:'z₁ = x1 * w1' },
+    { ids:['add'],  label:'z = z₁ + b' },
+    { ids:['sig'],  label:'a = sigmoid(z)' },
+    { ids:['loss'], label:'L = BCE(a, y)' }
+  ];
+  // 反向：每一步沿哪条边回流
+  var BWD = [
+    { edge:'e_sig_loss',  grad:'DA',  note:'dL/da' },
+    { edge:'e_add_sig',   grad:'DZ',  note:'dL/dz = dL/da · a(1−a)' },
+    { edge:'e_mul_add',   grad:'DZ1', note:'dL/dz₁ = dL/dz' },
+    { edge:'e_b_add',     grad:'DB',  note:'dL/db = dL/dz' },
+    { edge:'e_w1_mul',    grad:'DW1', note:'dL/dw1 = dL/dz₁ · x1' },
+    { edge:'e_x1_mul',    grad:'DX1', note:'dL/dx1 = dL/dz₁ · w1' }
+  ];
+
+  var S = { fwd:0, bwd:0, busy:false, showFn:true, hovered:null };
+  var LOG = [];
+
+  /* ================= 终端 ================= */
+  function tcmd(t){ LOG.push({t:'cmd',s:t}); }
+  function tout(t,c){ LOG.push({t:'out',s:t,c:c||'out'}); }
+  function renderTerm(){
+    var body = $('#termBody');
+    body.innerHTML = LOG.slice(-40).map(function(l){
+      if(l.t === 'cmd'){
+        return '<div class="ln"><span class="prompt">&gt;&gt;&gt; </span>' +
+               '<span style="color:#dbe7e3">' + esc(l.s) + '</span></div>';
+      }
+      return '<div class="ln ' + l.c + '">' + esc(l.s) + '</div>';
+    }).join('');
+    body.scrollTop = body.scrollHeight;
+  }
+
+  /* ================= 画图 ================= */
+  var svg = $('#graph');
+
+  function shortFn(fn){
+    return fn.length <= 17 ? fn : fn.slice(0, 15) + '…';
+  }
+
+  function edgePath(e){
+    var a = BYID[e.from], b = BYID[e.to];
+    var x1 = a.x + NW, y1 = a.y + NH/2;
+    var x2 = b.x, y2 = b.y + NH/2;
+    if(e.from === 'b'){
+      // b 在左下，绕到 add 的底部进入
+      var bx = b.x + NW/2, by = b.y + NH;
+      return 'M' + x1 + ',' + y1 + ' C ' + (x1+110) + ',' + y1 + ' ' +
+             (bx-60) + ',' + by + ' ' + bx + ',' + by;
+    }
+    if(e.from === 'x1' || e.from === 'w1'){
+      return 'M' + x1 + ',' + y1 + ' C ' + (x1+26) + ',' + y1 + ' ' + (x2-26) + ',' + y2 + ' ' + x2 + ',' + y2;
+    }
+    return 'M' + x1 + ',' + y1 + ' L ' + x2 + ',' + y2;
+  }
+
+  function buildGraph(){
+    var out = '';
+    // 箭头标记
+    out += '<defs>';
+    out += '<marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+           '<path d="M0,0 L10,5 L0,10 z" fill="#cfd8d5"/></marker>';
+    out += '<marker id="arwr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+           '<path d="M0,0 L10,5 L0,10 z" fill="#cfd8d5"/></marker>';
+    out += '</defs>';
+
+    // 边
+    EDGES.forEach(function(e){
+      out += '<path class="edge" id="' + e.id + '" d="' + edgePath(e) + '" marker-end="url(#arw)"/>';
+    });
+
+    // 边的梯度标签
+    EDGES.forEach(function(e){
+      if(e.noLabel) return;
+      out += '<g class="elabel empty" id="lb_' + e.id + '"><rect rx="5" height="18" width="58" x="-29" y="-9"/>' +
+             '<text y="4">—</text></g>';
+    });
+
+    // 节点
+    NODES.forEach(function(n){
+      var cls = 'node' + (n.leaf === 'param' ? ' param' : (n.leaf === 'input' ? ' leaf' : ' op'));
+      out += '<g class="' + cls + '" id="n_' + n.id + '" transform="translate(' + n.x + ',' + n.y + ')" tabindex="0" data-id="' + n.id + '">';
+      out += '<rect class="box" width="' + NW + '" height="' + NH + '" rx="11"/>';
+      out += '<text class="nm" x="13" y="27">' + esc(n.name) + '</text>';
+      out += '<text class="sub" x="13" y="44">' + esc(n.sub) + '</text>';
+      out += '<text class="val empty" x="13" y="66" id="v_' + n.id + '">?</text>';
+      if(n.fn){
+        out += '<text class="fn" x="13" y="79">' + esc('<' + shortFn(n.fn) + '>') + '</text>';
+      }
+      out += '<g class="gbadge" id="g_' + n.id + '">' +
+               '<rect rx="5" height="19" width="64" x="' + (NW-70) + '" y="8"/>' +
+               '<text x="' + (NW-38) + '" y="22" text-anchor="middle">—</text>' +
+             '</g>';
+      out += '</g>';
+    });
+
+    svg.innerHTML = out;
+
+    // 标签定位到边的中点
+    EDGES.forEach(function(e){
+      if(e.noLabel) return;
+      var p = $('#' + e.id);
+      var len = p.getTotalLength();
+      var pt = p.getPointAtLength(len/2);
+      var g = $('#lb_' + e.id);
+      g.setAttribute('transform', 'translate(' + pt.x + ',' + (pt.y - 16) + ')');
+    });
+
+    // 悬停
+    NODES.forEach(function(n){
+      var g = $('#n_' + n.id);
+      g.addEventListener('mouseenter', function(){ hoverNode(n.id); });
+      g.addEventListener('focus', function(){ hoverNode(n.id); });
+      g.addEventListener('mouseleave', function(){ clearHover(); });
+      g.addEventListener('blur', function(){ clearHover(); });
+    });
+  }
+
+  /* ================= 状态渲染 ================= */
+  function paintNode(n){
+    var valEl = $('#v_' + n.id);
+    var g = $('#n_' + n.id);
+    if(n.state === 'idle'){
+      valEl.textContent = '?';
+      valEl.classList.add('empty');
+      g.classList.remove('on','done','hasgrad');
+      $('#g_' + n.id).querySelector('text').textContent = '—';
+    } else {
+      valEl.textContent = f4(n.val);
+      valEl.classList.remove('empty');
+      g.classList.add('done');
+    }
+  }
+
+  function showGrad(n){
+    var g = $('#n_' + n.id);
+    g.classList.add('hasgrad');
+    $('#g_' + n.id).querySelector('text').textContent = '∇ ' + f4(n.grad);
+    g.classList.remove('flash');
+    void g.offsetWidth;
+    g.classList.add('flash');
+    setTimeout(function(){ g.classList.remove('flash'); }, 620);
+  }
+
+  function setEdgeState(id, state){
+    var p = $('#' + id);
+    if(!p) return;
+    p.classList.remove('on','back');
+    if(state) p.classList.add(state);
+    if(state === 'back'){ p.setAttribute('marker-end','url(#arwr)'); p.classList.add('back-glow'); }
+    else { p.setAttribute('marker-end','url(#arw)'); p.classList.remove('back-glow'); }
+  }
+
+  function setEdgeLabel(id, text, empty){
+    var g = $('#lb_' + id);
+    if(!g) return;
+    g.classList.toggle('on', !!text);
+    g.classList.toggle('empty', !!empty);
+    g.querySelector('text').textContent = text || '—';
+    if(text && text.length > 6){
+      g.querySelector('rect').setAttribute('width', 68);
+      g.querySelector('rect').setAttribute('x', -34);
+    }
+  }
+
+  function renderStepPill(){
+    var el = $('#stepPill');
+    if(S.bwd > 0) el.innerHTML = '反向 <b>' + S.bwd + '/' + BWD.length + '</b>';
+    else if(S.fwd > 0) el.innerHTML = '前向 <b>' + S.fwd + '/' + FWD.length + '</b>';
+    else el.textContent = '等待开始';
+    $('#btnBwd').disabled = !(S.fwd >= FWD.length) || S.busy;
+    $('#btnFwd').disabled = S.fwd >= FWD.length || S.busy;
+    $('#btnBwd').style.opacity = '';
+  }
+
+  function setVerdict(state, title, body, tags){
+    var v = $('#verdict');
+    v.dataset.state = state;
+    $('#vIc').textContent = state === 'ok' ? '✓' : (state === 'go' ? '∇' : '·');
+    $('#vTitle').textContent = title;
+    $('#vBody').textContent = body || '';
+    $('#vTags').innerHTML = (tags||[]).map(function(t){
+      return '<span class="tag-mono">' + esc(t) + '</span>';
+    }).join('');
+  }
+
+  /* ================= 前向 / 反向 ================= */
+  function stepForward(silent){
+    if(S.fwd >= FWD.length) return false;
+    var step = FWD[S.fwd];
+
+    step.ids.forEach(function(id){
+      var n = BYID[id];
+      n.state = 'on';
+      paintNode(n);
+    });
+
+    // 更新相关边
+    if(S.fwd === 0){
+      // 叶子就位
+      tcmd('x1 = torch.tensor(' + X1 + ')');
+      tcmd('w1 = torch.tensor(' + W1 + ', requires_grad=True)');
+      tcmd('b  = torch.tensor(' + B + ', requires_grad=True)');
+      tout('  三个叶子变量：w1、b 需要梯度，x1 只是输入', 'out');
+    }
+    if(S.fwd >= 1) setEdgeState('e_x1_mul','on');
+    if(S.fwd >= 1) setEdgeState('e_w1_mul','on');
+    if(S.fwd >= 2){ setEdgeState('e_mul_add','on'); setEdgeState('e_b_add','on'); }
+    if(S.fwd >= 3) setEdgeState('e_add_sig','on');
+    if(S.fwd >= 4) setEdgeState('e_sig_loss','on');
+
+    if(S.fwd === 1){
+      tcmd('z1 = x1 * w1');
+      tout('  ' + f4(Z1) + '  grad_fn=<MulBackward0>', 'okc');
+    }
+    if(S.fwd === 2){
+      tcmd('z = z1 + b');
+      tout('  ' + f4(Z) + '  grad_fn=<AddBackward0>', 'okc');
+    }
+    if(S.fwd === 3){
+      tcmd('a = torch.sigmoid(z)');
+      tout('  ' + f4(A) + '  grad_fn=<SigmoidBackward0>', 'okc');
+    }
+    if(S.fwd === 4){
+      tcmd('loss = F.binary_cross_entropy(a, torch.tensor(' + Y + '.))');
+      tout('  ' + f4(L) + '  grad_fn=<BinaryCrossEntropyBackward0>', 'okc');
+      tout('  前向结束 —— 现在整张图都记在内存里了', 'okc');
+    }
+
+    S.fwd++;
+    NODES.forEach(function(n){ if(n.state === 'on') n.state = 'done'; });
+    renderTerm();
+    renderStepPill();
+
+    if(S.fwd === 1){
+      setVerdict('idle','前向：从左往右算数值',
+        '每一步都算出一个中间值，并且把「怎么反着算」记成 grad_fn。这正是计算图存在的意义。',
+        ['x1,w1,b → z₁','z₁ → z → a → L']);
+    }
+    if(S.fwd === FWD.length){
+      setVerdict('idle','前向算完了，反向可以开始',
+        '此时 L 还是一个「带记忆的数」：它知道自己是由哪个运算算出来的，所以能一路把梯度问回去。',
+        ['L = ' + f4(L), 'L.grad_fn = BinaryCrossEntropyBackward0']);
+    }
+    return true;
+  }
+
+  async function travel(edgeId, value, showLabel){
+    var path = $('#' + edgeId);
+    var len = path.getTotalLength();
+    var fly = document.createElementNS(SVGNS, 'g');
+    fly.setAttribute('class','fly');
+    var c = document.createElementNS(SVGNS,'circle');
+    c.setAttribute('r','19');
+    var t = document.createElementNS(SVGNS,'text');
+    t.setAttribute('y','4');
+    t.textContent = value;
+    fly.appendChild(c); fly.appendChild(t);
+    svg.appendChild(fly);
+
+    var dur = 620, t0 = performance.now();
+    await new Promise(function(res){
+      function frame(now){
+        var p = Math.min(1, (now - t0)/dur);
+        var e = p < .5 ? 2*p*p : 1 - Math.pow(-2*p+2, 2)/2;
+        var pt = path.getPointAtLength(len * e);
+        fly.setAttribute('transform','translate(' + pt.x + ',' + pt.y + ')');
+        if(p < 1) requestAnimationFrame(frame); else res();
+      }
+      requestAnimationFrame(frame);
+    });
+    fly.remove();
+    setEdgeState(edgeId, 'back');
+  }
+
+  async function stepBackward(){
+    if(S.fwd < FWD.length || S.bwd >= BWD.length || S.busy) return;
+    S.busy = true;
+    renderStepPill();
+
+    var step = BWD[S.bwd];
+    var edge = EDGES.filter(function(e){ return e.id === step.edge; })[0];
+    var src = BYID[edge.from];
+    var valStr = f4(src.grad);
+
+    if(S.bwd === 0){
+      tcmd('loss.backward()');
+      tout('  从 L 出发，沿图反向走', 'warn');
+    }
+
+    await travel(step.edge, valStr, true);
+    setEdgeLabel(step.edge, valStr, false);
+    showGrad(src);
+
+    var t = step.note + ' = ' + valStr;
+    tout('  ' + t, 'okc');
+    if(src.id === 'w1' || src.id === 'b'){
+      tout('  ' + src.id + '.grad = ' + valStr + '   ← 参数拿到梯度了', 'warn');
+    }
+    renderTerm();
+
+    S.bwd++;
+    S.busy = false;
+    renderStepPill();
+
+    if(S.bwd >= BWD.length){
+      setVerdict('ok','梯度全部回传完毕',
+        'w1.grad = ' + f4(DW1) + '，b.grad = ' + f4(DB) + '。接下来 optimizer.step() 就会用这两个数去更新参数 —— ' +
+        '更新完记得 optimizer.zero_grad()，否则下一轮梯度会累加。',
+        ['w1.grad = ' + f4(DW1), 'b.grad = ' + f4(DB), 'x1.grad 不参与更新']);
+    } else {
+      setVerdict('go','反向：正沿箭头倒流',
+        '红色的数字是「loss 对某个值的敏感程度」—— 越大说明这个值稍微一动，loss 就跟着动得多。',
+        [step.note]);
+    }
+  }
+
+  /* ================= 悬停详情 ================= */
+  function fmt(v){ return v === null ? '—' : f4(v); }
+
+  function hoverNode(id){
+    var n = BYID[id];
+    $$('.node').forEach(function(g){ g.classList.remove('hover'); });
+    var el = $('#n_' + id);
+    if(el) el.classList.add('hover');
+
+    $('#inspNode').textContent = n.name;
+    var hasVal = n.state !== 'idle';
+    var hasGrad = S.bwd > 0 && BWD.some(function(s){
+      var e = EDGES.filter(function(x){ return x.id === s.edge; })[0];
+      return e.from === id;
+    }) || (id === 'loss' && S.bwd > 0);
+
+    var fn = n.fn ? '<' + n.fn + '>' : (n.leaf === 'input' ? 'None（输入，不建图）' : 'None（叶子变量）');
+    var html = '<dl class="rows">' +
+      '<dt>值</dt><dd>' + (hasVal ? f4(n.val) : '<span class="dim">还没算</span>') + '</dd>' +
+      '<dt>shape</dt><dd>torch.Size([])　标量</dd>' +
+      '<dt>requires_grad</dt><dd>' + (n.req ? 'True' : 'False') + '</dd>' +
+      '<dt>grad_fn</dt><dd>' + esc(fn) + '</dd>' +
+      '<dt>grad</dt><dd class="' + (hasGrad ? 'grad' : 'dim') + '">' +
+        (hasGrad ? f4(n.grad) : '还没回传') + '</dd>' +
+    '</dl>';
+    html += '<p class="insp-hint">' + descOf(n) + '</p>';
+    $('#inspBody').innerHTML = html;
+    /*
+      中间节点（mul/add/sig）的 grad 是「假如有下游需要时」的值：
+      PyTorch 默认不保存它们的 .grad，只有叶子节点会留存。
+    */
+  }
+
+  function descOf(n){
+    if(n.leaf === 'param') return '叶子变量 + 参数：反向时它的 grad 会被填上，optimizer 就用这个数更新它。';
+    if(n.leaf === 'input') return '叶子变量但不更新：梯度照样会算出来，只是没人用它。';
+    if(n.id === 'mul') return '乘法节点：反着算时把自己的梯度乘上「另一边的输入值」。';
+    if(n.id === 'add') return '加法节点：反着算时原封不动传给两个输入 —— 加法把梯度复制成两份。';
+    if(n.id === 'sig') return 'sigmoid 节点：反着算时要乘 a(1−a)，这就是它把梯度「压缩」的原因。';
+    return '损失节点：反向的起点，自己对自己的梯度就是 1。';
+  }
+
+  function clearHover(){
+    $$('.node').forEach(function(g){ g.classList.remove('hover'); });
+  }
+
+  /* ================= 控制 ================= */
+  function reset(){
+    S.fwd = 0; S.bwd = 0; S.busy = false;
+    LOG = [];
+    NODES.forEach(function(n){ n.state = 'idle'; });
+    buildGraph();
+    NODES.forEach(paintNode);
+    EDGES.forEach(function(e){ setEdgeState(e.id, null); setEdgeLabel(e.id, null, true); });
+    renderStepPill();
+    renderTerm();
+    $('#inspNode').textContent = '—';
+    $('#inspBody').innerHTML =
+      '<p class="insp-hint">把鼠标移到图上任意节点，看它的值和梯度。<br>' +
+      '每个节点都记着两样东西：<b>输出的值</b>（前向算出来的）和 <b>grad_fn</b>（怎么反着算回去）。</p>';
+    setVerdict('idle','还没开始',
+      '点「单步执行前向」，一步一步把 x1、w1、b 算到 loss；算完再点「单步执行反向」，看红色梯度怎么倒着流回 w1 和 b。',
+      ['x1=0.5', 'w1=0.8', 'b=−0.2', 'y=1']);
+  }
+
+  async function autoRun(){
+    if(S.busy) return;
+    S.busy = true;
+    while(S.fwd < FWD.length){ stepForward(); await sleep(520); }
+    S.busy = false;
+    renderStepPill();
+    await sleep(320);
+    while(S.bwd < BWD.length){ await stepBackward(); await sleep(180); }
+  }
+
+  /* ================= 启动 ================= */
+  $('#btnFwd').addEventListener('click', function(){ if(!S.busy) stepForward(); });
+  $('#btnBwd').addEventListener('click', stepBackward);
+  $('#btnAuto').addEventListener('click', autoRun);
+  $('#btnReset').addEventListener('click', function(){ if(!S.busy) reset(); });
+  $('#btnFn').addEventListener('click', function(){
+    S.showFn = !S.showFn;
+    $('#btnFn').setAttribute('aria-pressed', String(S.showFn));
+    $('#graph').classList.toggle('gfn-toggle-off', !S.showFn);
+  });
+
+  buildGraph();
+  NODES.forEach(paintNode);
+  EDGES.forEach(function(e){ setEdgeLabel(e.id, null, true); });
+  renderStepPill();
+  reset();
+})();
+</script>
+</body>
+</html>

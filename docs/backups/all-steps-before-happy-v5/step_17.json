@@ -1,0 +1,546 @@
+{
+  "stepDetail": {
+    "background": {
+      "problem": "现在 GPT 模型、数据加载器和损失函数都已经齐了，但还缺一个总指挥：把「前向传播→算损失→反向传播→更新参数」串起来反复执行，才能真正开始预训练。",
+      "difficulty_without": "如果只算单次损失，权重不会改变，模型永远生成随机乱码；如果没有清晰的训练循环，也不知道什么时候该评估、什么时候该生成样本，训练过程会又慢又乱。",
+      "analogy": "在「文字接龙工厂」里，我们现在有了机器（GPTModel）、原料（token batches）和质检标准（loss），这一步就是安排流水线：投料→接龙→查错→调整机器，并且每隔固定产量抽检一次、每隔一轮让机器试写一段，看看它有没有越写越像人话。"
+    },
+    "knowledge_map": [
+      {
+        "id": "k1",
+        "name": "预训练循环的整体结构",
+        "depends_on": [],
+        "book_ref": "5.2 训练 LLM / Listing 5.3",
+        "why_now": "这是把前序所有模块串成训练流程的核心，必须理解 epoch、batch、step 三层循环。",
+        "time_minutes": 12,
+        "mastery": "能实现",
+        "quick_explain": "预训练循环像流水线反复三班倒：外层 epoch 决定看几遍全量数据，内层 batch 决定每次拿多少原料，最里层四步决定机器如何调整。",
+        "full_explain": "直觉：训练不是算一次损失，而是把同一批数据反复喂给模型，每喂一小批就调整一次参数。\\n核心结构：外层 `for epoch in range(num_epochs)` 控制看几遍数据；内层 `for input_batch, target_batch in train_loader` 逐个批次处理；每个批次内执行 loss 计算、反向传播和参数更新。\\n极小例子：如果训练数据有 100 个 token，batch_size=10，则一个 epoch 内约 10 个 batch，模型更新 10 次。训练 10 个 epoch 就是更新约 100 次。\\n关键点：`tokens_seen` 记录看过多少 token，`global_step` 记录全局 batch 步数，两者贯穿训练用于监控。",
+        "deep_direction": "可以进一步研究学习率预热、余弦退火、梯度裁剪等更稳健的训练调度策略。"
+      },
+      {
+        "id": "k2",
+        "name": "AdamW 优化器与参数更新",
+        "depends_on": [
+          "k1"
+        ],
+        "book_ref": "5.2 训练 LLM / Listing 5.3",
+        "why_now": "训练循环里需要一个聪明稳定的参数更新器，而不是手动按学习率硬改权重。",
+        "time_minutes": 8,
+        "mastery": "理解",
+        "quick_explain": "AdamW 像有记忆的调参师傅：它会记住每个参数最近的更新节奏，平滑地调整螺丝，并且防止个别参数过大。",
+        "full_explain": "直觉：普通 SGD 像完全按当前坡度滑步，容易抖；AdamW 像会保持惯性并逐步修正方向的师傅。\\n核心原理：AdamW 维护每个参数的梯度一阶动量和二阶动量，使更新方向更稳定；`weight_decay` 不是直接加在梯度上，而是对权重本身做衰减，减少过拟合风险。\\n极小例子：两个参数一个经常有大梯度、一个偶尔有小梯度，AdamW 会分别适配不同步长，而不是用同一个学习率硬套。\\n代码：`optimizer = torch.optim.AdamW(model.parameters(), lr=5e-5, weight_decay=0.1)`。这里 `lr=5e-5` 是每次更新的基础步长，`weight_decay=0.1` 控制权重衰减强度。",
+        "deep_direction": "可以对比 Adam、AdamW、SGD with momentum 在小 GPT 训练中的收敛速度和稳定性。"
+      },
+      {
+        "id": "k3",
+        "name": "梯度清零、反向传播、参数更新三连",
+        "depends_on": [
+          "k1"
+        ],
+        "book_ref": "5.2 训练 LLM / Listing 5.3 与图 5.11",
+        "why_now": "这是训练循环每个 batch 内最关键的三个动作，顺序错一步训练就不对。",
+        "time_minutes": 10,
+        "mastery": "能实现",
+        "quick_explain": "每次调整前先擦掉上次的草稿（zero_grad），再根据损失反推每个参数怎么改（backward），最后真正拧螺丝（step）。",
+        "full_explain": "PyTorch 默认会累加梯度，所以每个 batch 开始必须 `optimizer.zero_grad()`；随后 `loss.backward()` 自动计算每个参数关于损失的梯度；最后 `optimizer.step()` 按优化器规则更新参数。\\n极小例子：参数 x=1，一个 batch 计算出的梯度为 2，学习率 0.1，则更新后 x=1−0.1×2=0.8。如果不清零，下一次计算会带着旧的 2，导致更新越来越大、方向失真。\\n代码：\\n```\\noptimizer.zero_grad()\\nloss = calc_loss_batch(input_batch, target_batch, model, device)\\nloss.backward()\\noptimizer.step()\\n```",
+        "deep_direction": "可以研究梯度累加技术：多个小 batch 只累积梯度，每 N 步才更新一次，模拟更大 batch size。"
+      },
+      {
+        "id": "k4",
+        "name": "train/eval 模式与 Dropout 行为切换",
+        "depends_on": [
+          "k1"
+        ],
+        "book_ref": "3.5.2 使用 dropout 遮掩额外的注意力权重 / 5.2 训练 LLM",
+        "why_now": "训练循环中需要频繁切换评估和生成，如果忘了切模式，Dropout 会污染验证损失和生成质量。",
+        "time_minutes": 8,
+        "mastery": "理解",
+        "quick_explain": "训练模式像带随机故障的生产线，让模型别只依赖某几个零件；评估模式像正式考试，所有零件稳定工作。",
+        "full_explain": "Dropout 在训练时会随机把一部分隐藏单元临时设为 0，防止模型过度依赖某些单元；推理或评估时必须禁用它，否则输出不稳定且偏悲观。\\nPyTorch 中 `model.train()` 启用 Dropout，`model.eval()` 禁用 Dropout。\\n实际顺序：每个 epoch 开始先 `model.train()`；在计算验证损失或生成文本前切到 `model.eval()`；评估完如果要继续训练，再切回 `model.train()`。\\n极小例子：dropout=0.1 时，训练中大约 10% 的注意力权重被随机置零；评估时这 10% 全部恢复，所以模型输出更稳定。",
+        "deep_direction": "可以研究 dropout 对过拟合的影响，以及为什么现代大模型在部分场景中逐渐减少或不使用 dropout。"
+      },
+      {
+        "id": "k5",
+        "name": "周期性评估与损失曲线",
+        "depends_on": [
+          "k1",
+          "k4"
+        ],
+        "book_ref": "5.1.3 计算训练集和验证集的损失 / Listing 5.2 / Listing 5.3",
+        "why_now": "如果只打印每个 batch 的损失会太吵，只看每个 epoch 又太慢，周期性评估提供了清晰的监控节奏。",
+        "time_minutes": 10,
+        "mastery": "能实现",
+        "quick_explain": "每隔固定批量暂停流水线，从训练线和验证线各抽几批做质检，记录分数形成曲线。",
+        "full_explain": "`eval_freq` 控制每多少个 batch 评估一次，`eval_iter` 控制每次评估只取前多少批，避免遍历全部数据。\\n实现时调用 `calc_loss_loader(data_loader, model, device, num_batches=eval_iter)`，对 `train_loader` 和 `val_loader` 都计算平均损失。\\n极小例子：数据有 1000 个 batch，`eval_freq=100` 表示每 100 步评估一次；`eval_iter=5` 表示每次只用 5 个 batch 估算平均损失，这样很快但会有波动。\\n代码框架：\\n```\\nif global_step % eval_freq == 0:\\n    model.eval()\\n    with torch.no_grad():\\n        train_loss = calc_loss_loader(train_loader, model, device, num_batches=eval_iter)\\n        val_loss = calc_loss_loader(val_loader, model, device, num_batches=eval_iter)\\n    model.train()\\n```",
+        "deep_direction": "可以研究如何根据验证损失早停，以及如何用指数移动平均让损失曲线更平滑。"
+      },
+      {
+        "id": "k6",
+        "name": "训练中生成样本文本观察质量变化",
+        "depends_on": [
+          "k1",
+          "k5"
+        ],
+        "book_ref": "5.1.1 使用 GPT 生成文本 / 5.2 训练 LLM / Listing 5.3",
+        "why_now": "损失数字只能说明模型在数字上变好，生成样本才能直观感受它是否真的学会更像人话的接龙。",
+        "time_minutes": 8,
+        "mastery": "能实现",
+        "quick_explain": "除了看分数，还要每隔一轮让机器试写一段小作文，用肉眼判断流水线产品是否越来越像样。",
+        "full_explain": "训练前模型通常只输出随机 token；训练几百步后，输出中开始出现正常单词和简短结构；训练 10 个 epoch 后，生成文本会明显更连贯。\\n实现：每个 epoch 结束后用 `start_context` 让 `generate_text_simple` 生成 20~30 个 token，再用 tokenizer 解码打印。\\n代码思路：\\n```\\nmodel.eval()\\nwith torch.no_grad():\\n    token_ids = generate_text_simple(model, idx, max_new_tokens=25, context_size=cfg['context_length'])\\nmodel.train()\\ntext = token_ids_to_text(token_ids, tokenizer)\\nprint(text)\\n```\\n记录每个 epoch 的生成文本，与损失曲线对照，能帮助判断模型是否真正进步。",
+        "deep_direction": "可以进一步用温度采样、top-k 采样控制生成质量和多样性，避免贪心解码重复无趣。"
+      }
+    ],
+    "action_steps": [
+      {
+        "order": 1,
+        "action": "创建 pretrain.py 并准备小型预训练数据",
+        "detail": "复用前序 data_loader、tokenizer、gpt_model 的接口，不要重新实现。读取小型文本文件（如 `the_verdict.txt`），将前 90% 作为训练集、后 10% 作为验证集，并用已有 `create_dataloader` 或等价函数生成 `train_loader` 和 `val_loader`。\\n\\n示例骨架：\\n```\\nfrom gpt_model import GPTModel, GPT_CONFIG_124M, generate_text_simple\\nfrom data_loader import create_dataloader\\nfrom evaluation import calc_loss_batch, calc_loss_loader\\nimport tiktoken\\n\\nwith open('the_verdict.txt', 'r', encoding='utf-8') as f:\\n    raw_text = f.read()\\nsplit = int(len(raw_text) * 0.9)\\ntrain_text, val_text = raw_text[:split], raw_text[split:]\\ntokenizer = tiktoken.get_encoding('gpt2')\\ntrain_loader = create_dataloader(train_text, tokenizer=tokenizer, batch_size=2, max_length=GPT_CONFIG_124M['context_length'], stride=128)\\nval_loader = create_dataloader(val_text, tokenizer=tokenizer, batch_size=2, max_length=GPT_CONFIG_124M['context_length'], stride=128)\\n```",
+        "related_knowledge": [
+          "k1"
+        ],
+        "book_tip": "对应 5.2 节训练前的数据准备，承接第 2 章和第 7 章已有的数据加载流程。"
+      },
+      {
+        "order": 2,
+        "action": "实例化 GPTModel 并使用 AdamW 优化器",
+        "detail": "直接使用前序 `gpt_model.py` 中的 `GPTModel` 和 `GPT_CONFIG_124M`，设置随机种子和设备。创建 `AdamW` 优化器，学习率先用 `5e-5`，`weight_decay=0.1`。\\n\\n```\\nimport torch\\ntorch.manual_seed(123)\\ndevice = torch.device('cuda' if torch.cuda.is_available() else 'cpu')\\nmodel = GPTModel(GPT_CONFIG_124M).to(device)\\noptimizer = torch.optim.AdamW(model.parameters(), lr=5e-5, weight_decay=0.1)\\n```\\n这一步只定义模型和优化器，不会训练。",
+        "related_knowledge": [
+          "k2"
+        ],
+        "book_tip": "对应 5.2 节 Listing 5.3 中 optimizer 的定义。"
+      },
+      {
+        "order": 3,
+        "action": "实现 train_model_simple 主循环骨架",
+        "detail": "定义 `train_model_simple(model, train_loader, val_loader, optimizer, device, num_epochs, eval_freq, eval_iter, start_context, tokenizer)`。先写出 epoch 和 batch 两层循环，并在每个 batch 内完成梯度三连。\\n\\n```\\ndef train_model_simple(model, train_loader, val_loader, optimizer, device, num_epochs, eval_freq, eval_iter, start_context, tokenizer):\\n    train_losses, val_losses = [], []\\n    tokens_seen, global_step = 0, -1\\n    for epoch in range(num_epochs):\\n        model.train()\\n        for input_batch, target_batch in train_loader:\\n            optimizer.zero_grad()\\n            loss = calc_loss_batch(input_batch, target_batch, model, device)\\n            loss.backward()\\n            optimizer.step()\\n            tokens_seen += input_batch.numel()\\n            global_step += 1\\n            print(f'Epoch {epoch+1}, Step {global_step+1}: train loss {loss.item():.3f}')\\n```",
+        "related_knowledge": [
+          "k1",
+          "k3"
+        ],
+        "book_tip": "对应原书 5.2 节 Listing 5.3 核心训练步骤，尤其是梯度清零、反向传播、参数更新三行。"
+      },
+      {
+        "order": 4,
+        "action": "加入周期性 train/val 损失评估",
+        "detail": "在 batch 循环里插入周期性评估：当 `global_step % eval_freq == 0` 时，切到 `model.eval()`，用 `torch.no_grad()` 包裹，调用 `calc_loss_loader` 分别计算训练集和验证集的平均损失，然后切回 `model.train()`。把损失记录到列表中。\\n\\n```\\n            if global_step % eval_freq == 0:\\n                model.eval()\\n                with torch.no_grad():\\n                    train_loss = calc_loss_loader(train_loader, model, device, num_batches=eval_iter)\\n                    val_loss = calc_loss_loader(val_loader, model, device, num_batches=eval_iter)\\n                model.train()\\n                train_losses.append(train_loss)\\n                val_losses.append(val_loss)\\n                print(f'Step {global_step+1}: train loss {train_loss:.3f}, val loss {val_loss:.3f}')\\n```",
+        "related_knowledge": [
+          "k1",
+          "k4",
+          "k5"
+        ],
+        "book_tip": "对应 5.1.3 节 Listing 5.2 的 calc_loss_loader 用法，以及 Listing 5.3 中周期性评估部分。"
+      },
+      {
+        "order": 5,
+        "action": "每个 epoch 后生成一段样本文本",
+        "detail": "在每个 epoch 的 batch 循环结束后，用 `start_context` 作为开头生成 25 个左右 token，并解码打印。生成前切 `model.eval()`，生成后切回 `model.train()`。\\n\\n```\\n        model.eval()\\n        with torch.no_grad():\\n            idx = text_to_token_ids(start_context, tokenizer).to(device)\\n            token_ids = generate_text_simple(model, idx, max_new_tokens=25, context_size=GPT_CONFIG_124M['context_length'])\\n            sample_text = token_ids_to_text(token_ids, tokenizer)\\n        model.train()\\n        print(f'Epoch {epoch+1} generated sample: {sample_text}')\\n```\\n如果 `text_to_token_ids` 和 `token_ids_to_text` 尚未复用，可以按 Listing 5.1 做两个简单工具函数，不属于重新实现模型。",
+        "related_knowledge": [
+          "k6"
+        ],
+        "book_tip": "对应 5.1.1 节使用 GPT 生成文本的流程，以及 Listing 5.3 每个 epoch 后生成样本的部分。"
+      },
+      {
+        "order": 6,
+        "action": "用小型数据集训练 10 个 epoch 并保存结果",
+        "detail": "设置 `num_epochs=10`、`eval_freq=100`、`eval_iter=5`，选择 `start_context='Every effort moves you'`，调用 `train_model_simple`。训练结束后，把 `train_losses` 和 `val_losses` 保存为 `.npz` 或 `.json` 文件，同时把每个 epoch 的生成样本写入日志文件，方便后续画图和对比。\\n\\n```\\nimport json\\nwith open('loss_curves.json', 'w') as f:\\n    json.dump({'train_losses': train_losses, 'val_losses': val_losses}, f)\\n```",
+        "related_knowledge": [
+          "k5",
+          "k6"
+        ],
+        "book_tip": "对应 5.2 节完整跑通 Listing 5.3，目标是在小文本上 loss 从约 10 降到约 1。"
+      },
+      {
+        "order": 7,
+        "action": "绘制损失曲线并对比训练前后生成质量",
+        "detail": "用 matplotlib 画出 `train_losses` 和 `val_losses` 随步数变化的曲线，保存为 PNG。再把第 1 个 epoch 和最后 1 个 epoch 生成的样本文本贴在一起对比。\\n\\n```\\nimport matplotlib.pyplot as plt\\nsteps = list(range(0, len(train_losses) * eval_freq, eval_freq))\\nplt.plot(steps, train_losses, label='train')\\nplt.plot(steps, val_losses, label='val')\\nplt.xlabel('global step')\\nplt.ylabel('loss')\\nplt.legend()\\nplt.savefig('loss_curve.png')\\n```\\n观察：训练 10 个 epoch 后，两个损失应总体下降，生成文本从接近乱码变为较连贯的短句。",
+        "related_knowledge": [
+          "k5",
+          "k6"
+        ],
+        "book_tip": "对应 5.2 节训练结果的观察与 5.6 章小结中关于损失和生成质量关系的总结。"
+      }
+    ],
+    "visual_todos": [
+      {
+        "id": "vis_1",
+        "title": "训练循环单 batch 流水线动画",
+        "type": "animation",
+        "trigger_after_action": 3,
+        "what_to_show": "画一条小流水线：一个 batch 的 token ids 进入 GPT → 输出 logits → 与 target 算 loss → loss 数字跳动 → 反向传播箭头回传 → 优化器 step 更新参数。每一步用颜色高亮当前阶段。",
+        "interactive_controls": [
+          "单步执行一个 batch",
+          "显示/隐藏梯度清零 zero_grad()",
+          "拖动学习率滑块看参数更新幅度变化"
+        ],
+        "why_it_helps": "让非科班直观理解「前向、反向、更新」不是黑箱，而是流水线上三个连续动作。",
+        "status": "todo"
+      },
+      {
+        "id": "vis_2",
+        "title": "train/eval 模式与 Dropout 开关对比",
+        "type": "interactive",
+        "trigger_after_action": 4,
+        "what_to_show": "展示同一个 Transformer Block 在 train 模式下部分注意力连接被随机置零（灰色闪烁），切到 eval 模式后所有连接恢复完整且稳定。右侧显示同一批验证数据的 loss 在两种模式下的波动差异。",
+        "interactive_controls": [
+          "切换 train / eval 模式",
+          "调整 dropout 概率滑块",
+          "重新随机失活一次"
+        ],
+        "why_it_helps": "让学习者看到 Dropout 不是玄学，而是训练时才有、评估时关闭的随机机制。",
+        "status": "todo"
+      },
+      {
+        "id": "vis_3",
+        "title": "损失曲线与生成样本联动图",
+        "type": "interactive",
+        "trigger_after_action": 7,
+        "what_to_show": "上方显示 train/val loss 曲线，下方每个评估点显示该步生成的文本片段。鼠标悬停曲线上的点，可在下方看到对应 epoch 的生成样例，感受 loss 下降与文本质量变化的对应关系。",
+        "interactive_controls": [
+          "选中训练步查看生成样本",
+          "切换显示 train / val loss",
+          "放大后期 loss 区间"
+        ],
+        "why_it_helps": "把抽象的 loss 数字和具体的生成文本绑定，帮助非科班理解「loss 降了到底意味着什么」。",
+        "status": "todo"
+      }
+    ],
+    "micro_experiments": [
+      {
+        "title": "故意删掉 optimizer.zero_grad() 看训练怎么变乱",
+        "change_what": "在 train_model_simple 的 batch 循环里注释掉 `optimizer.zero_grad()`。",
+        "expected_effect": "单步打印的 loss 仍然正常下降，但训练曲线会异常抖动，参数更新方向不准，后期可能 loss 突然飙高或收敛很慢。",
+        "why_it_matters": "说明 PyTorch 会累加梯度，每个 batch 前的清零不是可有可无，而是防止旧梯度污染当前更新。"
+      },
+      {
+        "title": "把 eval_freq 调到极端值看监控频率的影响",
+        "change_what": "先把 `eval_freq` 改成 1，再改成 100000。",
+        "expected_effect": "`eval_freq=1` 时每个 batch 都评估，训练明显变慢，日志刷屏；`eval_freq=100000` 时几乎看不到中间损失变化，出问题时难以定位。",
+        "why_it_matters": "说明周期性评估是训练速度和监控粒度之间的权衡，需要选一个能看清趋势又不拖慢训练的频率。"
+      },
+      {
+        "title": "评估时忘记 model.eval() 让 Dropout 继续工作",
+        "change_what": "在周期性评估前注释掉 `model.eval()`，保留 `torch.no_grad()`。",
+        "expected_effect": "val loss 的波动明显增大，同一批验证数据每次评估结果可能不同，训练后期 val loss 容易显得偏高且不稳定。",
+        "why_it_matters": "说明 Dropout 只在训练阶段服务，评估时必须关闭，否则验证损失会不可靠，不能正确反映模型真实水平。"
+      }
+    ],
+    "practice": [
+      {
+        "level": "复现",
+        "task": "按 action_steps 完成 pretrain.py，在《判决》小文本上训练 10 个 epoch，保存 loss_curves.json 和 loss_curve.png。",
+        "hint": "尽量复用前序 data_loader、gpt_model、evaluation，不重新写数据管道和模型。"
+      },
+      {
+        "level": "探索",
+        "task": "把学习率分别改成 1e-4、1e-5，各跑 10 个 epoch，对比 loss 下降速度和最终水平。",
+        "hint": "学习率过大可能 loss 直接 NaN，过小则下降太慢。"
+      },
+      {
+        "level": "巩固",
+        "task": "把 train/val loss 曲线导出成 CSV，并在图上标出每次评估点的 step 和 epoch。",
+        "hint": "用 Python 的 csv 或 pandas 记录 `global_step, epoch, train_loss, val_loss`。"
+      },
+      {
+        "level": "检验",
+        "task": "固定模型和训练设置，分别令 eval_iter=1 和 eval_iter=20，观察 val loss 曲线波动差异。",
+        "hint": "eval_iter 太小会导致估算方差大，曲线像锯齿。"
+      },
+      {
+        "level": "创新",
+        "task": "在训练过程中每隔 50 步生成一次样本，而不仅是每个 epoch 后，并记录生成质量随步数的变化。",
+        "hint": "复用 `generate_text_simple`，注意生成前切 eval，生成后切回 train。"
+      }
+    ],
+    "self_test": {
+      "concept": [
+        {
+          "question": "为什么每个 batch 开始都要调用 optimizer.zero_grad()？",
+          "answer": "因为 PyTorch 的 backward 会累加梯度到参数的 .grad 属性。如果不清零，当前 batch 的梯度会和之前 batch 的梯度混在一起，变成错误的历史信息，导致参数更新方向不准。"
+        },
+        {
+          "question": "model.train() 和 model.eval() 主要影响什么？为什么评估和生成时必须切到 eval？",
+          "answer": "主要影响 Dropout 这类只在训练阶段起作用的模块。训练时 Dropout 随机丢弃部分单元防过拟合；评估和生成时如果还开着，模型输出会随机波动，损失虚高、文本也不稳定。"
+        },
+        {
+          "question": "eval_freq 和 eval_iter 分别控制什么？",
+          "answer": "eval_freq 控制每隔多少个全局 step 做一次评估；eval_iter 控制每次评估取多少个 batch 来估算平均损失，避免每次都要扫描整个数据加载器。"
+        }
+      ],
+      "code": [
+        {
+          "question": "补全训练循环中每个 batch 的三个关键调用：\\n```\\nfor input_batch, target_batch in train_loader:\\n    _________________  # 清空梯度\\n    loss = calc_loss_batch(...)\\n    _________________  # 反向传播\\n    _________________  # 更新参数\\n```",
+          "answer": "依次填入：optimizer.zero_grad()、loss.backward()、optimizer.step()。"
+        },
+        {
+          "question": "写出在 train_model_simple 中每 eval_freq 步计算 train/val loss 的核心代码结构，要求包含 model.eval() 和 torch.no_grad()。",
+          "answer": "\\n```\\nif global_step % eval_freq == 0:\\n    model.eval()\\n    with torch.no_grad():\\n        train_loss = calc_loss_loader(train_loader, model, device, num_batches=eval_iter)\\n        val_loss = calc_loss_loader(val_loader, model, device, num_batches=eval_iter)\\n    model.train()\\n```"
+        }
+      ],
+      "open": [
+        {
+          "question": "如果训练 loss 一直下降，但验证 loss 在某个 epoch 之后开始上升，你会先检查哪些地方，并可能怎么调整？",
+          "thinking_direction": "先检查评估时是否忘记切 model.eval()、eval_iter 是否太小导致波动；再判断是否过拟合。可尝试增大 dropout、减少训练轮数、增加训练数据、降低模型复杂度或使用早停；还可以观察生成样本是否在验证集表现变差。"
+        }
+      ]
+    },
+    "debug_guide": {
+      "common_bugs": [
+        {
+          "symptom": "loss 不下降或直接变成 NaN。",
+          "cause": "学习率过大、输入与目标没正确错位、梯度爆炸或 token 编码错误。",
+          "fix": "先把学习率降到 1e-5；检查 input_batch 和 target_batch 是否是同一序列右移一位；必要时在 backward 前使用梯度裁剪；打印首批 input 和 target ids 确认编码正确。"
+        },
+        {
+          "symptom": "train loss 下降但 val loss 波动剧烈或明显偏高。",
+          "cause": "eval_iter 太小，或评估时忘记切 model.eval()，导致 Dropout 在评估中生效。",
+          "fix": "把 eval_iter 调到 10~20；确认周期性评估前后正确切换 model.eval() 和 model.train()；用 torch.no_grad() 包裹评估。"
+        },
+        {
+          "symptom": "训练曲线异常抖动，某些 step 的 loss 突然反常。",
+          "cause": "忘记在每个 batch 前调用 optimizer.zero_grad()，导致梯度在多个 batch 间累积。",
+          "fix": "确保 optimizer.zero_grad() 在每个 batch 的开头、在 calc_loss_batch 之前执行。"
+        },
+        {
+          "symptom": "生成文本重复同一个词或完全无意义。",
+          "cause": "模型训练不足、贪心解码容易重复，或训练数据太少。",
+          "fix": "继续训练直到 loss 接近 1；之后可以尝试温度采样或 top-k 采样；确认生成时 model.eval() 已开启。"
+        }
+      ],
+      "performance_checklist": [
+        "确认模型和输入 batch 都在同一个 device 上，避免 CPU/GPU 不一致。",
+        "每个 epoch 开始 model.train()，评估和生成前 model.eval()，评估后切回 train。",
+        "每个 batch 按 zero_grad → forward/calc_loss → backward → step 顺序执行。",
+        "评估和生成用 torch.no_grad() 包裹，避免额外计算图占用显存。",
+        "小文本上训练 10 个 epoch 后，train/val loss 应明显下降，生成样本更连贯。"
+      ]
+    },
+    "related_reading": {
+      "must_read": [
+        {
+          "chapter": "5.1.2 文本生成损失的计算",
+          "title": "Listing 5.2 calc_loss_loader",
+          "why": "train_model_simple 里周期性评估直接调用 calc_loss_loader，必须先理解它如何计算平均损失。"
+        },
+        {
+          "chapter": "5.2 训练 LLM",
+          "title": "Listing 5.3 train_model_simple",
+          "why": "这是本步骤的核心代码，包含了训练循环、梯度三连、周期评估和生成样本。"
+        },
+        {
+          "chapter": "5.1.1 使用 GPT 生成文本",
+          "title": "generate_text_simple 与 token id 转换",
+          "why": "每个 epoch 后生成样本需要用到前序文本生成和编解码工具，这节提供完整调用方式。"
+        }
+      ],
+      "optional": [
+        {
+          "chapter": "3.5.2 使用 dropout 遮掩额外的注意力权重",
+          "title": "Dropout 与 train/eval 模式",
+          "why": "理解为什么要频繁切换 model.train() 和 model.eval()，以及 Dropout 只影响训练阶段。"
+        },
+        {
+          "chapter": "5.4 在 PyTorch 中加载和保存模型权重",
+          "title": "保存和加载模型",
+          "why": "训练完成后可以保存 state_dict，避免每次重新训练，为后续续训或加载预训练权重打基础。"
+        },
+        {
+          "chapter": "5.6 本章摘要",
+          "title": "预训练与训练循环总结",
+          "why": "用一张小清单回顾损失、优化器、训练循环和生成质量之间的关系，巩固本步整体认知。"
+        }
+      ],
+      "extend": [
+        {
+          "chapter": "附录 D 高级训练技术",
+          "title": "学习率预热、余弦退火、梯度裁剪",
+          "why": "当前只用简单训练循环，深入了解这些技术能让训练更稳定、收敛更快。"
+        },
+        {
+          "chapter": "5.3 通过解码策略控制生成结果的随机性",
+          "title": "Temperature scaling 与 top-k 采样",
+          "why": "本步生成样本只用了贪心解码，学习解码策略可以改善后期生成文本的多样性和质量。"
+        },
+        {
+          "chapter": "5.5 从 OpenAI 加载预训练权重",
+          "title": "从 OpenAI 加载预训练权重",
+          "why": "自己预训练成本高，通常实际项目会从开源预训练权重继续微调，这是重要替代路线。"
+        }
+      ]
+    },
+    "book_excerpts": [
+      {
+        "id": "chunk_078",
+        "heading": "5.2 训练 LLM",
+        "chapter_path": [
+          "Listing 5.2 Function to compute the training and validation loss"
+        ],
+        "content_type": "concept",
+        "excerpt": "在本节中，我们将实现 LLM（基于GPTModel）的预训练代码。我们重点采用一种简单的训练循环方式来保证代码简洁易读（如图 5.11 所示）。不过，有兴趣的读者可以在附录 D 中了解更多高级技术，包括学习率预热、余弦退火和梯度裁剪等，以进一步完善训练循环。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter5/figure5.11.png\" width=\"75%\" />\n</div>\n\n图 5.11 中的流程图展示了一个典型的 PyTorch 神经网络训练流程，我们用它来训练大语言模型（LLM）。流程概述了 8 个步骤，从迭代各个 epoch 开始，处理批次数据、重置和计算梯度、更新权重，最后进行监控步骤如打印损失和生成文本样本。如果你对使用 PyTorch 如何训练深度神经网络不太熟悉，可以参考附录 A 中的 A.5 至 A.8 节。\n\n我们可以通过以下`train_model_simple`函数来实现这一训练流程：\n\n```python"
+      },
+      {
+        "id": "chunk_079",
+        "heading": "Listing 5.3 The main function for pretraining LLMs",
+        "chapter_path": [],
+        "content_type": "example",
+        "excerpt": "def train_model_simple(model, train_loader, val_loader, optimizer, device, num_epochs,\n                       eval_freq, eval_iter, start_context, tokenizer):\n    train_losses, val_losses, track_tokens_seen = [], [], []                        #A\n    tokens_seen, global_step = 0, -1\n\n    for epoch in range(num_epochs):                                                 #B\n        model.train()\n        for input_batch, target_batch in train_loader:\n            optimizer.zero_grad()                                                   #C\n            loss = calc_loss_batch(input_batch, target_batch, model, device)\n            loss.backward()                                                         #D\n ..."
+      },
+      {
+        "id": "chunk_069",
+        "heading": "5.在无标记数据集上进行预训练",
+        "chapter_path": [],
+        "content_type": "concept",
+        "excerpt": "本章涵盖以下内容：\n\n+ **计算训练集和验证集的损失，以评估训练过程中大型语言模型生成文本的质量**\n+ **实现训练函数并预训练大语言模型**\n+ **保存和加载模型权重以便继续训练大语言模型**\n+ **从OpenAI加载预训练权重**\n\n\n-----\n\n\n- [5.1 生成式文本模型的评估](#51-生成式文本模型的评估)\n  - [5.1.1 使用 GPT 生成文本](#511-使用-gpt-生成文本)\n  - [5.1.2 文本生成损失的计算](#512-文本生成损失的计算)\n  - [5.1.3 计算训练集和验证集的损失](#513-计算训练集和验证集的损失)\n- [5.2 训练 LLM](#52-训练-llm)\n- [5.3 通过解码策略控制生成结果的随机性](#53-通过解码策略控制生成结果的随机性)\n  - [5.3.1 Temperature scaling](#531-temperature-scaling)\n  - [5.3.2 Top-k 采样](#532-top-k-采样)\n  - [5.3.3 对文本生成函数进行调整](#533-对文本生成函数进行调整)\n- [5.4 在 PyTorch 中加载和保存模型权重](#54-在-pytorch-中加载和保存模型权重)\n- [5.5 从 OpenAI 加载预训练权重](#55-从-openai-加载预训练权重)\n- [5.6 本章摘要](#56-本章摘要)\n\n\n\n-----\n\n\n\n在之前的章节中，我们实现了数据采样、注意力机制，并编写了 LLM 的架构。本章的核心是实现训练函数并对 LLM 进行预训练，..."
+      },
+      {
+        "id": "chunk_041",
+        "heading": "3.5.2 使用 dropout 遮掩额外的注意力权重",
+        "chapter_path": [
+          "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+          "3.5 使用因果注意力机制来屏蔽后续词"
+        ],
+        "content_type": "concept",
+        "excerpt": "Dropout 在深度学习中是一种技术，即在训练过程中随机忽略一些隐藏层单元，实际上将它们“丢弃”。这种方法有助于防止过拟合，确保模型不会过于依赖任何特定的隐藏层单元组合。需要特别强调的是，Dropout 仅在训练过程中使用，训练结束后则会禁用。\n\n在 Transformer 架构中（包括 GPT 等模型），注意力机制中的 Dropout 通常应用于两个特定区域：计算注意力得分之后，或将注意力权重应用于 value 向量之后。\n\n在这里，我们会在计算完注意力权重之后应用 dropout 掩码（如图 3.22 所示），因为在实际应用中这是更为常见的做法。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter3/figure3.22.png\" width=\"75%\" />\n</div>\n\n在以下代码示例中，我们使用了50%的 dropout 率，这意味着屏蔽掉一半的注意力权重。（在后续章节中训练 GPT 模型时，我们将使用更低的 dropout 率，比如 0.1 或 0.2）\n\n在以下代码中，我们首先将 PyTorch 的 dropout 实现应用于一个由 1 组成的 6×6 张量以作说明：\n\n```python\ntorch.manual_seed(123)\ndropout = torch.nn.Dropout(0.5)                                   #A\nexample = torch.ones(6, 6)                                 ..."
+      }
+    ],
+    "learning_radar": {
+      "experts": [
+        {
+          "name": "Sebastian Raschka",
+          "title": "《Build a Large Language Model (From Scratch)》作者、Lightning AI 研究员",
+          "relevance": "本学习路径的核心作者，当前要实现的 Listing 5.3 train_model_simple 直接出自该书。",
+          "quote": "其核心观点是：训练循环应保持简洁清晰，周期性评估和生成能帮助直观判断模型是否真的在变好。",
+          "links": {
+            "homepage": "https://sebastianraschka.com",
+            "twitter": "https://twitter.com/rasbt",
+            "github": "https://github.com/rasbt"
+          }
+        },
+        {
+          "name": "Diederik P. Kingma",
+          "title": "Adam/AdamW 优化器共同作者、DeepMind 研究科学家",
+          "relevance": "训练主循环中参数更新依赖 AdamW，理解其提出者有助于正确设置学习率和权重衰减。",
+          "quote": "其核心观点是：AdamW 将权重衰减从动量/方差更新中解耦，能更稳定地正则化深度模型。",
+          "links": {
+            "homepage": "https://dpkingma.com"
+          }
+        },
+        {
+          "name": "Jimmy Ba",
+          "title": "Adam 优化器共同作者、多伦多大学助理教授",
+          "relevance": "Adam 原始论文作者，其工作直接支撑 AdamW 优化器的动量和自适应学习率思想。",
+          "quote": "其核心观点是：Adam 结合 AdaGrad 与 RMSProp 的优势，在实践中对大规模模型训练非常鲁棒。",
+          "links": {
+            "homepage": "https://jimmylba.github.io"
+          }
+        },
+        {
+          "name": "Andrej Karpathy",
+          "title": "前特斯拉 AI 总监、OpenAI 创始成员，知名 AI 布道者",
+          "relevance": "他的视频《Let's build GPT》从零逐行实现 GPT 训练循环，非常契合本步骤的 coding 交付。",
+          "quote": "其核心观点是：只有自己动手把训练循环写出来，才能真正理解大模型的训练过程。",
+          "links": {
+            "youtube": "https://www.youtube.com/watch?v=kCc8FmEb1nY",
+            "twitter": "https://twitter.com/karpathy",
+            "homepage": "https://karpathy.ai"
+          }
+        }
+      ],
+      "readings": [
+        {
+          "type": "video",
+          "title": "Let's build GPT: from scratch, in code, spelled out.",
+          "author": "Andrej Karpathy",
+          "why": "逐行讲解 GPT 模型与训练循环实现，覆盖 forward/backward/step 和生成评估，直接对应本步骤。",
+          "url": "https://www.youtube.com/watch?v=kCc8FmEb1nY",
+          "year": 2023
+        },
+        {
+          "type": "blog",
+          "title": "AdamW Optimizer in PyTorch Tutorial",
+          "author": "DataCamp",
+          "why": "解释 Adam 与 AdamW 的区别，并给出 PyTorch 中配置 AdamW 的实操步骤，适合当前优化器选择。",
+          "url": "https://www.datacamp.com/tutorial/adamw-optimizer-in-pytorch",
+          "year": null
+        },
+        {
+          "type": "blog",
+          "title": "AdamW — PyTorch 2.15 documentation",
+          "author": "PyTorch",
+          "why": "官方 API 文档，确认 torch.optim.AdamW 的参数默认值，避免漏设 weight_decay。",
+          "url": "https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html",
+          "year": null
+        },
+        {
+          "type": "paper",
+          "title": "Language Models are Few-Shot Learners",
+          "author": "Brown et al.",
+          "why": "GPT-3 论文展示大规模预训练带来的 few-shot 能力，帮助理解当前预训练步骤在整体 GPT 技术中的地位。",
+          "url": "https://arxiv.org/abs/2005.14165",
+          "year": 2020
+        },
+        {
+          "type": "book",
+          "title": "Build a Large Language Model (From Scratch)",
+          "author": "Sebastian Raschka",
+          "why": "本学习路径对应章节 5.2 与 Listing 5.3 的原始出处，可直接参考 train_model_simple 的实现细节。",
+          "url": "https://www.manning.com/books/build-a-large-language-model-from-scratch",
+          "year": 2024
+        },
+        {
+          "type": "paper",
+          "title": "Attention is All you Need",
+          "author": "Vaswani et al.",
+          "why": "Transformer 原始论文，理解 GPT 中被训练参数的前向计算来源。",
+          "url": "https://papers.neurips.cc/paper/7181-attention-is-all-you-need.pdf",
+          "year": 2017
+        }
+      ],
+      "concepts": [
+        {
+          "term": "预训练循环结构",
+          "explanation": "三层循环：外层 epoch 遍历全量数据，内层 batch 迭代小批量；每个 batch 内依次执行 forward、loss 计算、backward、optimizer step。典型骨架：for epoch in range(n_epochs): for x, y in train_loader: logits = model(x); loss = loss_fn(logits, y); opt.zero_grad(); loss.backward(); opt.step()",
+          "why_needed": "本步骤要把零散模块串成可运行的训练流程，这是 pretrain.py 的主干。"
+        },
+        {
+          "term": "AdamW 优化器",
+          "explanation": "AdamW = Adam + decoupled weight decay。PyTorch 中 optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4, weight_decay=0.1)。权重衰减直接作用于参数本身，不与动量/方差耦合。",
+          "why_needed": "需要一个稳定自适应更新器，避免手动 SGD 调参困难；lr 和 weight_decay 是影响 loss 下降的关键。"
+        },
+        {
+          "term": "梯度清零、反向传播、参数更新三连",
+          "explanation": "顺序固定：opt.zero_grad() 清除上一 batch 的梯度；loss.backward() 计算每个参数的梯度；opt.step() 用 AdamW 按梯度更新参数。如果跳过 zero_grad，梯度会跨 batch 累积。",
+          "why_needed": "这是每个 batch 内真正改变权重的三个动作，顺序错误会使训练失效。"
+        },
+        {
+          "term": "train/eval 模式与 Dropout 行为切换",
+          "explanation": "model.train() 启用 Dropout 随机失活；model.eval() 关闭 Dropout。评估损失和生成样本前必须 eval()，否则 Dropout 会引入噪声；之后记得 train()。",
+          "why_needed": "当前 GPT 模型包含 dropout，模式切换错误会污染 val loss 和生成质量。"
+        },
+        {
+          "term": "周期性评估与损失曲线",
+          "explanation": "每 N 步（如 100）调用 calc_loss_loader 计算 train/val 平均损失并打印；可选绘制 loss 曲线。评估时用 torch.no_grad() 包住前向。",
+          "why_needed": "只看每个 batch 损失噪音大，只看 epoch 太慢，周期性评估提供清晰监控，帮助判断训练是否收敛或过拟合。"
+        },
+        {
+          "term": "训练中生成样本文本观察质量变化",
+          "explanation": "每个 epoch 后切 eval()，用 generate_text_simple(model, tokenizer, start_text, max_new_tokens) 生成一段文字，记录/保存；对比 epoch 0 与 epoch 9 的样本质量。",
+          "why_needed": "loss 下降不一定代表生成质量提升，肉眼观察样本文本能验证模型是否从随机乱码变得像人话。"
+        }
+      ]
+    }
+  },
+  "aiCache": {
+    "autopilot": {
+      "0": "### 1. 这小步新增了什么\n\n本步在「文字接龙工厂流水线」里新增的是 **中央调度系统：预训练循环**。  \n它由三层组成：外层 `epoch`（同一批原料看几遍）、内层 `batch`（每次抓多少原料）、最里层四步（清空梯度、算损失、反向传播、更新参数）。  \n如果删掉这套循环，模型参数永远是随机初始化的，不会根据损失调整，输出的文字接龙就是乱接，loss 也不会下降。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n训练的本质是“让损失变小”。新概念：\n\n- **epoch**：把训练集完整看一遍。\n- **batch**：一次塞进流水线处理的小批 tokens。\n- **反向传播**（根据损失反推每个参数该往哪个方向调）。\n- **学习率**（每次调整的步子大小）。\n- **优化器 AdamW**（自动调节步长的调参师傅，比固定步长更稳）。\n\n极小数字例子：\n\n假设某个可训练权重 `w` 初始值是 `0`，理论最优值是 `1`，当前损失为：\n\n```text\nL = (w - 1)^2 = (0 - 1)^2 = 1.0\n```\n\n反向传播算出梯度：\n\n```text\ndL/dw = 2(w - 1) = 2(0 - 1) = -2\n```\n\n学习率设为 `0.1`，更新参数：\n\n```text\nw_new = w - 0.1 × 梯度 = 0 - 0.1 × (-2) = 0.2\n```\n\n新损失：\n\n```text\nL_new = (0.2 - 1)^2 = 0.64\n```\n\n只跑一批原料，损失就从 `1.0` 降到 `0.64`。  \n再跑一批：`w=0.2 → 梯度=-1.6 → w_new=0.36 → 损失=0.4096`。  \n这就是流水线最里层四步在干的事：多跑一批，参数聪明一点，损失降一点。\n\n---\n\n### 3. 本步增量代码（仅新增/修改部分）\n\n假设 `data_loader.py`、`evaluation.py`、`gpt_model.py` 已存在，直接导入使用。\n\n```python\nimport torch\nimport tiktoken\nfrom gpt_model import GPTModel, GPT_CONFIG_124M\nfrom data_loader import create_dataloader\nfrom evaluation import calc_loss_batch, calc_loss_loader\n\n# 1) 准备小型数据：前 90% 训练集，后 10% 验证集\nwith open('the_verdict.txt', 'r', encoding='utf-8') as f:\n    raw_text = f.read()\nsplit = int(len(raw_text) * 0.9)\ntrain_text, val_text = raw_text[:split], raw_text[split:]\n\ntokenizer = tiktoken.get_encoding('gpt2')\ntrain_loader = create_dataloader(train_text, tokenizer, batch_size=2,\n                                 max_length=GPT_CONFIG_124M['context_length'], stride=128)\nval_loader = create_dataloader(val_text, tokenizer, batch_size=2,\n                               max_length=GPT_CONFIG_124M['context_length'], stride=128)\n\n# 2) 模型 + 优化器（AdamW：自动调步长的参数更新器）\nmodel = GPTModel(GPT_CONFIG_124M)\noptimizer = torch.optim.AdamW(model.parameters(), lr=5e-4)\n\n# 3) 预训练循环：外层看几遍，内层抓小批，最里层四步调整机器\nnum_epochs = 1\nfor epoch in range(num_epochs):\n    model.train()\n    for step, (input_batch, target_batch) in enumerate(train_loader):\n        optimizer.zero_grad()                          # 清空上批梯度\n        loss = calc_loss_batch(input_batch, target_batch, model)  # 前向+损失\n        loss.backward()                                # 反向传播：算梯度\n        optimizer.step()                               # 按学习率更新参数\n\n        if step % 100 == 0:\n            print(f'epoch {epoch} step {step}: train loss {loss.item():.3f}')\n\n    # 每轮看完训练集后，去验证集上“只考试不学习”\n    model.eval()\n    val_loss = calc_loss_loader(val_loader, model)\n    print(f'epoch {epoch} 验证 loss: {val_loss:.3f}')\n```\n\n---\n\n### 4. 原书翻页指引\n\n对应原书 **5.2 训练 LLM** 的 **Listing 5.3**。  \n现在最值得看的是 Listing 5.3 里的 `for epoch` 到 `optimizer.step()` 这四步，以及前后对 **AdamW** 和 **训练/验证损失** 的解释；数据 90/10 划分部分扫一眼 5.2 开头即可。",
+      "1": "### 1. 这小步新增了什么  \n本步在「文字接龙工厂流水线」里新装的是 **AdamW 优化器**——一个负责把反向传播算出的梯度，真正转成模型参数更新的“调整车间”。  \n模型本身（`GPTModel`）前面已建好，这里只是把它搬到当前设备；如果删掉本步优化器，后续训练循环即使算出了梯度，也不会拧动任何权重，loss 会一直保持随机水平。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子  \n**AdamW 优化器**（有记忆的调参师傅）不是每次只看当前梯度，而是会记住每个参数最近的“平均更新方向”和“波动强度”，做归一化后再更新；同时把 **weight decay**（权重衰减，防止参数越调越大的轻刹车）单独拆出来，不和梯度混在一起。\n\n手算一个极简参数更新：\n\n- 某参数当前值 `w = 1.0`，本轮给它算出的 **梯度**（当前该往哪个方向、调多大）`g = 0.4`\n- 初始动量 `m = 0`，二阶动量 `v = 0`\n- 设 `lr = 0.1`，`β1 = 0.9`，`β2 = 0.999`，`ε = 1e-8`，`weight_decay = 0.1`\n\n计算：\n\n```text\nm = 0.9*0 + 0.1*0.4 = 0.04\nv = 0.999*0 + 0.001*(0.4^2) = 0.00016\n\n偏差修正后：\nm_hat = 0.04 / (1 - 0.9) = 0.4\nv_hat = 0.00016 / (1 - 0.999) = 0.16\n\nAdam 方向项 = 0.4 / (sqrt(0.16) + 1e-8) ≈ 1\n权重衰减项 = weight_decay * w = 0.1 * 1.0 = 0.1\n\n更新量 = lr * (1 + 0.1) = 0.1 * 1.1 = 0.11\n新 w = 1.0 - 0.11 = 0.89\n```\n\n对比：如果只用普通 Adam，没有 `weight_decay`，更新量就是 `0.1`，新 `w = 0.9`。  \nAdamW 额外把参数压低 `0.01`，这就是它“防参数过大”的作用。\n\n---\n\n### 3. 本步增量代码  \n前序 `GPTModel`、`GPT_CONFIG_124M`、数据加载器都已就绪，这里只追加模型实例化和优化器定义：\n\n```python\nimport torch\nfrom gpt_model import GPTModel, GPT_CONFIG_124M   # 前序已建好，直接复用\n\n# 固定随机种子，保证每次训练结果可复现\ntorch.manual_seed(123)\n\n# 选择设备：有 GPU 用 GPU，没有就 CPU\ndevice = torch.device(\"cuda\" if torch.cuda.is_available() else \"cpu\")\n\n# 把前序组装好的 GPT 模型搬到当前设备\nmodel = GPTModel(GPT_CONFIG_124M).to(device)\n\n# 新增核心：创建 AdamW 优化器，让后续训练能真正更新模型参数\noptimizer = torch.optim.AdamW(\n    model.parameters(),   # 模型里所有可训练权重：Q/K/V、FFN、LayerNorm 等\n    lr=5e-5,              # 学习率：每一步调整参数的幅度\n    weight_decay=0.1      # 权重衰减：轻微限制权重不要过大\n)\n\n# 可选：打印可训练参数量，确认优化器要管多少参数\nnum_params = sum(p.numel() for p in model.parameters() if p.requires_grad)\nprint(f\"可训练参数量: {num_params:,}\")\n```\n\n---\n\n### 4. 原书翻页指引  \n对应原书 **5.2 节 Training LLM / Listing 5.3**。现在先翻到 **5.2 节开头**，看训练循环里 optimizer 放在哪个位置；然后重点看 **Listing 5.3** 中 `torch.optim.AdamW(...)` 这一行及参数设置即可。",
+      "2": "### 1. 这小步新增了什么  \n本步新增了“训练流水线控制台”：**两层循环 + 梯度三连**。没有它，前面所有的模型、数据、损失计算都只是静态零件，模型永远学不会自动调整参数。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子  \n**epoch（轮次）**：把全量数据从头到尾看一遍。  \n**batch（批）**：一次抓多少原料送进工厂。  \n**梯度三连**：  \n- `zero_grad()`：先擦掉上次的草稿（否则梯度会越叠越多）  \n- `loss.backward()`：根据损失反推每个参数该往哪个方向拧  \n- `optimizer.step()`：真正拧螺丝，完成一次参数更新  \n\n**极小数字例子**（按 SGD 简化理解 AdamW）：  \n假设一个参数 `w=2.0`，目标 `1.0`，损失 `L=(w-1)²`。  \n- `backward()` 算出梯度：`dL/dw = 2(w-1) = 2.0`  \n- 学习率 `lr=0.1`，`step()` 后：`w = 2.0 - 0.1×2.0 = 1.8`  \n- 如果不先 `zero_grad()`，下个 batch 的梯度会加到旧梯度上，方向就错了。  \n\n此外，如果 `input_batch` 形状是 `[2, 256]`，`numel()` 就是 `512`，`tokens_seen` 每个 batch 会加 `512`，用来记录工厂总共处理了多少原料。\n\n---\n\n### 3. 本步增量代码  \n```python\ndef train_model_simple(model, train_loader, val_loader, optimizer, device,\n                       num_epochs, eval_freq, eval_iter, start_context, tokenizer):\n    train_losses, val_losses = [], []\n    tokens_seen, global_step = 0, -1\n\n    for epoch in range(num_epochs):              # 外层：看几遍全量数据\n        model.train()                            # 训练模式：开启 dropout 等随机性\n        for input_batch, target_batch in train_loader:   # 内层：每次拿一批原料\n            optimizer.zero_grad()               # 1) 擦掉上一步梯度草稿\n            loss = calc_loss_batch(input_batch, target_batch, model, device)  # 前步已建好\n            loss.backward()                     # 2) 反推每个参数该拧多少\n            optimizer.step()                    # 3) 真正拧螺丝更新参数\n\n            tokens_seen += input_batch.numel()  # 累计看到的 token 数\n            global_step += 1\n            print(f\"Ep {epoch+1} / Step {global_step+1}: train loss {loss.item():.3f}\")\n\n    # 注意：val_losses / eval_freq / eval_iter 下一小步接入评估探针\n    return train_losses, val_losses, tokens_seen\n```\n\n> `calc_loss_batch` 是前序 `evaluation.py` 已经做好的交叉熵损失函数，这里直接调用即可。\n\n---\n\n### 4. 原书翻页指引  \n对应原书 **5.2 训练 LLM / Listing 5.3**。  \n优先看 Listing 5.3 中的训练循环三行：`optimizer.zero_grad()`、`loss.backward()`、`optimizer.step()`；图 5.11 画出了这三步的参数更新闭环。  \n后半的评估逻辑（`eval_freq/eval_iter`）等下一小步再看即可。",
+      "3": "### 1. 这小步新增了什么\n\n本步给 GPT 预训练主循环装上一个“定时质检开关”：每跑完 `eval_freq` 个 batch，先暂停参数更新，用前面已做好的 `calc_loss_loader` 分别统计训练集和验证集多批平均损失，记录到 `train_losses / val_losses` 里，再继续训练。  \n\n如果删掉它，你只能看到每个 batch 上下跳动的训练 loss 噪声，无法判断模型真在学接龙规律，还是只是在训练集上死记硬背。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n继续沿用“文字接龙工厂流水线”：\n\n- **`model.eval()` / `model.train()`**：质检时把生产线调到“正式考试模式”，关闭 Dropout 这类随机故障；质检完再切回“训练模式”，让随机故障继续帮模型不要只依赖个别零件。  \n- **`torch.no_grad()`**：质检只看成绩，不启动“调整机器”的反向传播，省显存也不污染参数。  \n- **`eval_freq` / `eval_iter`**：`eval_freq` 是每隔多少批质检一次；`eval_iter` 是每次抽几批来算均值，避免单批波动误判。\n\n极小数字例子：  \n设 `eval_freq=5`，`eval_iter=2`。  \n- 第 1 个 batch 后：`train_loss=10.5`，`val_loss=10.6`  \n- 第 6 个 batch 后：`train_loss=9.2`，`val_loss=9.7`  \n\n两个数都下降，说明模型在学；若 `train_loss` 下降但 `val_loss` 上升，则是过拟合信号。\n\n---\n\n### 3. 本步增量代码（仅展示新增/修改部分）\n\n假设 `train_model_simple` 主循环已经写到 `optimizer.step()` 并更新完 `global_step`，只需在 `global_step += 1` 后插入以下代码：\n\n```python\n# 前面已有：loss.backward() / optimizer.step()\n# 已有 train_losses, val_losses = [], []\n\nif global_step % eval_freq == 0:        # 每加工 eval_freq 批，做一次质检\n    model.eval()                        # 评估模式：关闭 Dropout 等随机开关\n    with torch.no_grad():               # 只算损失，不做反向传播\n        train_loss = calc_loss_loader(\n            train_loader, model, device, num_batches=eval_iter\n        )\n        val_loss = calc_loss_loader(\n            val_loader, model, device, num_batches=eval_iter\n        )\n    model.train()                       # 质检结束，切回训练模式\n\n    train_losses.append(train_loss)     # 记录训练损失曲线\n    val_losses.append(val_loss)         # 记录验证损失曲线\n\n    print(f'Step {global_step+1}: train loss {train_loss:.3f}, val loss {val_loss:.3f}')\n```\n\n其中 `calc_loss_loader` 前面已在 `evaluation.py` 里做好，这里直接调用；`num_batches=eval_iter` 控制每次质检只抽少量 batch，避免评估过慢。\n\n---\n\n### 4. 原书翻页指引\n\n对应原书 **5.1.3 节 Listing 5.2** 和 **5.2 节 Listing 5.3**。  \n现在最划算的看法是：直接翻到 **Listing 5.3 中 `if global_step % eval_freq == 0:` 附近**，看它如何调用 `calc_loss_loader` 并记录两个 loss；再回看 **Listing 5.2** 理解为何要用多批平均而不是单批损失。",
+      "4": "### 1. 这小步新增了什么\n\n在「文字接龙工厂流水线」末端加了一个**质检抽检台**：每跑完一个 epoch（整条训练集流水线完整走一遍），就用固定开头让模型试写 25 个 token 的接龙，再把 token 翻译回人话查看。  \n删掉它，你只能盯着 loss 仪表盘上的数字，却不知道产品具体长啥样；可能 loss 在降，但模型实际输出大量重复、标点乱飞，甚至学会了一直输出 `<|endoftext|>` 偷懒。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\nloss 像工厂的“平均次品率”：它告诉你整体在变好，但不会告诉你某个具体产品是不是人话。  \n样本生成就是**直接抽一件成品看一眼**。\n\n假设固定开头是 `\"Every morning\"`：\n\n- 先编码成 token：`[589, 1276]`（每个整数代表一个文字片段）。\n- 模型按当前权重做**贪心接龙**（每一步只选概率最大的下一个 token 接上）。\n- 生成 25 个新 token 后解码回文字，例如：\n\n```\n第 1 个 epoch 后：\n\"Every morning I I I the the the and and and ...\"\n\n第 3 个 epoch 后：\n\"Every morning the sun was shining and the birds were singing ...\"\n```\n\n虽然 train loss 可能只从 10.2 降到 9.8，但肉眼能看出重复 token 变少了，句子越来越像正常文字。  \n这就是“分数下降” + “产品变好”两条线互相印证。\n\n---\n\n### 3. 本步增量代码\n\n前序的 `generate_text_simple` 已经在 `gpt_model.py` 里实现，这里只补两个薄封装，并在每个 epoch 结束后插入抽检逻辑。\n\n```python\n# 如果前序没写这两个工具函数，补上即可（只是把 tokenizer 包一层，不算实现模型）\ndef text_to_token_ids(text, tokenizer):\n    return tokenizer.encode(text, allowed_special={'<|endoftext|>'})\n\ndef token_ids_to_text(token_ids, tokenizer):\n    return tokenizer.decode(token_ids)\n\n# 在训练循环之前定义一个固定开头\nstart_context = \"Every morning\"\n```\n\n在每个 epoch 的 batch 循环结束后，但仍在 `for epoch` 循环内插入：\n\n```python\n    # ===== 每个 epoch 后抽检一次成品 =====\n    model.eval()\n    with torch.no_grad():\n        idx = text_to_token_ids(start_context, tokenizer).to(device)\n        token_ids = generate_text_simple(\n            model, idx,\n            max_new_tokens=25,\n            context_size=GPT_CONFIG_124M['context_length']\n        )\n        sample_text = token_ids_to_text(token_ids, tokenizer)\n    model.train()\n    print(f'Epoch {epoch+1} generated sample: {sample_text}')\n```\n\n注意：这段代码要放在 `for input_batch, target_batch in train_loader:` 循环结束之后，而不是放在 batch 循环内部；否则每个 step 都生成一次，训练会慢很多且输出太吵。\n\n---\n\n### 4. 原书翻页指引\n\n对应原书 **5.1.1 使用 GPT 生成文本** 的流程，以及 **5.2 训练 LLM 的 Listing 5.3 后半段**。  \n现在最划算的看法是：先扫一眼 Listing 5.1 里 `text_to_token_ids` 和 `token_ids_to_text` 两个薄封装，再看 Listing 5.3 中每个 epoch 后生成 sample text 的段落即可。",
+      "5": "### 1. 这小步新增了什么\n\n前序已经把“文字接龙工厂流水线”的各个环节都搭好了：`train_model_simple` 能按 batch 训练、周期性质检、每轮试写。本步新增的是**正式开工并留档**：连续跑 10 个 epoch，把质检分数（train/val loss）存成 JSON，把每轮机器试写的 25 个 token 存成日志。  \n如果删掉这一步，训练照常能跑，但 loss 曲线没法事后画，试写质量也没法回溯对比。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n本步首次需要理解的是两个训练配置：\n\n- **eval_freq = 100**：每隔 100 个 batch 质检一次。  \n  比如一个 epoch 有 400 个 batch，那这个 epoch 会质检 4 次；10 个 epoch 大约记录 40 个 loss 点。\n\n- **eval_iter = 5**：每次质检只从训练集和验证集各抽 5 个 batch 算平均损失，不是全量扫描。  \n  比如抽到 5 个 batch 的 loss 分别是 `8.1, 7.9, 8.0, 7.8, 8.2`，平均值是 `8.0`。只抽 1 个可能刚好是 8.2，抽 5 个更稳、更能代表当前流水线状态。\n\n期望效果是：小文本上 loss 从约 `10` 降到约 `1`。  \nloss 约 10 时，模型对下一个 token 的平均概率约 `e^(-10) ≈ 0.000045`，几乎在乱猜；  \nloss 约 1 时，平均概率约 `e^(-1) ≈ 0.37`，接龙已经明显像样。\n\n---\n\n### 3. 本步增量代码（仅展示新增/修改，不重贴前序模块）\n\n```python\n# 对前一步已建好的 train_model_simple 做三处小改造：\n# 1) 函数开头新增：samples = []\n# 2) 每轮生成样本文本后新增：samples.append(sample_text)\n# 3) 函数末尾新增：return train_losses, val_losses, samples\n\n# 正式训练配置\nnum_epochs = 10\neval_freq = 100\neval_iter = 5\nstart_context = \"Every effort moves you\"\n\n# 调用前序已完成的 train_model_simple\n# GPTModel / calc_loss_loader / optimizer 均已在前序步骤建好\ntrain_losses, val_losses, samples = train_model_simple(\n    model, train_loader, val_loader, optimizer, device,\n    num_epochs=num_epochs,\n    eval_freq=eval_freq,\n    eval_iter=eval_iter,\n    start_context=start_context,\n    tokenizer=tokenizer,\n)\n\n# 保存损失曲线，便于后续画图\nimport json\nwith open(\"loss_curves.json\", \"w\", encoding=\"utf-8\") as f:\n    json.dump({\n        \"train_losses\": train_losses,\n        \"val_losses\": val_losses\n    }, f)\n\n# 保存每个 epoch 的生成样本到日志\nwith open(\"generated_samples.log\", \"w\", encoding=\"utf-8\") as f:\n    for epoch, sample in enumerate(samples, 1):\n        f.write(f\"Epoch {epoch}: {sample}\\n\")\n```\n\n注意：这里只展示了本步新增的“保存与返回”逻辑。`train_model_simple` 主体在步骤 3/4/5 已经完成，`GPTModel`、`create_dataloader`、`calc_loss_loader` 都是前序模块，直接 `import` 调用即可。\n\n---\n\n### 4. 原书翻页指引\n\n对应原书 **5.2 训练 LLM**，优先看 **Listing 5.3** 的主循环结束后如何返回 `train_losses / val_losses`，以及 **5.1.3** 中“计算训练集和验证集损失”的质检逻辑。现在最划算的是先扫一眼 Listing 5.3 末尾的返回与绘图部分，再回来看本步的 JSON 保存即可。",
+      "6": "### 1. 这小步新增了什么  \n在“文字接龙工厂流水线”里，前一步训练循环已经能自动记录质检分数（train/val loss）和每轮试写的“小作文”。本步新增的是**总控台的可视化监控屏**：把记录的分数连成损失曲线，并把第1轮和最后1轮的试写样本并排对比。删掉它，你只能看到一堆数字，无法快速判断训练是否健康、是否过拟合、生成质量是否真的在变好。\n\n### 2. 通俗直觉 + 极小数字例子  \n**损失曲线**（把每次质检分数按步数连成折线）就像工厂每隔100个产品抽检一次不合格率，然后画成趋势图。  \n假设训练循环里 `eval_freq=100`，共评估了6次，对应全局步数 `[0, 100, 200, 300, 400, 500]`。  \n- `train_losses = [10.5, 9.0, 5.0, 2.0, 1.0, 0.8]`  \n- `val_losses = [10.8, 9.2, 5.5, 2.5, 1.4, 1.2]`  \n\n两条线都持续下降，且 val 没有比 train 明显翘起来，说明模型在训练集和验证集上都稳定进步，没有严重过拟合。  \n生成文本对比：  \n- epoch 1：`\"Every effort moves you ancy bou...\"`（接近乱码）  \n- epoch 10：`\"Every effort moves you forward, but every effort must be made with patience.\"`（较连贯）  \n\n肉眼可见流水线产品从“零件乱堆”变成“像样的句子”。\n\n### 3. 本步增量代码  \n假设前序训练循环已将损失保存为 `loss_curves.json`，将每个 epoch 的生成样本写入 `generated_samples.txt`（每个样本之间用空行分隔）。本步只做读取、画图、对比，不重新训练。\n\n```python\nimport json\nimport matplotlib.pyplot as plt\n\n# 读取训练循环保存的损失记录（前序已生成）\nwith open('loss_curves.json', 'r') as f:\n    losses = json.load(f)\ntrain_losses = losses['train_losses']\nval_losses = losses['val_losses']\n\n# 构建横轴：global_step（假设训练时 eval_freq=100）\neval_freq = 100\nsteps = list(range(0, len(train_losses) * eval_freq, eval_freq))\n\n# 绘制损失曲线（新增可视化）\nplt.plot(steps, train_losses, label='train')\nplt.plot(steps, val_losses, label='val')\nplt.xlabel('global step')\nplt.ylabel('loss')\nplt.legend()\nplt.savefig('loss_curve.png')   # 保存图片\nplt.close()\n\n# 读取并对比训练前后生成质量\nwith open('generated_samples.txt', 'r', encoding='utf-8') as f:\n    # 假设每个 epoch 的样本用空行分隔\n    samples = f.read().strip().split('\\n\\n')\n\nfirst_sample = samples[0] if samples else 'N/A'\nlast_sample = samples[-1] if len(samples) > 1 else 'N/A'\n\nprint('Epoch 1 样本:\\n', first_sample)\nprint('\\nEpoch 10 样本:\\n', last_sample)\n```\n\n**注意**：若你的损失数据不是从 JSON 读取，而是直接在训练脚本内存中，可省略前5行 JSON 加载部分，直接使用 `train_losses` 和 `val_losses` 变量。\n\n### 4. 原书翻页指引  \n对应原书 **5.2 节训练结果的观察**和 **5.6 章小结**（尤其是关于损失下降与生成文本改善关系的总结）。先看 Listing 5.3 之后作者对损失曲线图的讨论，以及训练前后生成样本的对比段落最有用。"
+    },
+    "autopilotIdx": 6,
+    "mode": "autopilot"
+  }
+}

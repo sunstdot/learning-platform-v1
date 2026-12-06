@@ -1,0 +1,574 @@
+{
+  "stepDetail": {
+    "background": {
+      "problem": "在深度学习中，我们需要高效地表示和操作多维数据（如文本序列、图像像素），并自动计算模型参数的梯度以进行优化。手动实现多维数组运算和链式求导不仅繁琐，还容易出错。",
+      "difficulty_without": "如果没有张量这一抽象，开发者必须用嵌套列表来模拟多维数组，运算效率低下，且代码难以维护。没有自动微分，梯度计算必须手动推导并硬编码，每修改一次模型结构就得重写反向传播，几乎不可能迭代实验。",
+      "analogy": "张量就像多维度的 Excel 表格，每个格子存一个数，整张表可以整体进行加、乘等运算。自动微分则像你运算每一步时旁边都有一个细心的记录员，等你需要某个结果的“影响力”（梯度）时，他能立刻沿着计算路径反向算出每个输入对该结果的影响大小。"
+    },
+    "knowledge_map": [
+      {
+        "id": "k1",
+        "name": "张量的概念：标量、向量、矩阵与高阶张量",
+        "depends_on": [],
+        "book_ref": "1.4 介绍 Transformer 架构（张量作为数值表示的基础）",
+        "time_minutes": 10,
+        "mastery": "理解",
+        "quick_explain": "标量是0维张量（单个数字），向量是1维张量（列表），矩阵是2维张量（表格），3维及以上统称高阶张量。深度学习中的数据（如批次文本嵌入）通常用3维张量表示。",
+        "full_explain": "张量（Tensor）是深度学习的核心数据结构，可看作是支持GPU加速的多维数组。\n- 标量：0维，单个数字，如 `torch.tensor(3.14)`。\n- 向量：1维，如 `torch.tensor([1.0, 2.0, 3.0])`，形状为 `[3]`。\n- 矩阵：2维，如 `torch.tensor([[1,2],[3,4]])`，形状 `[2,2]`。\n- 高阶张量：3维形状 `[2,3,4]` 可理解为2个3×4矩阵的集合，常用于批次数据。\n在Transformer中，输入文本被转换为形状为 `[batch_size, seq_len, d_model]` 的3维张量，其中每个词是一个 `d_model` 维向量。掌握张量维度操作是理解后续所有模型的前提。",
+        "deep_direction": "研究张量的 strides、内存布局与连续性（contiguous），理解为什么某些维度变换操作会引发性能问题。"
+      },
+      {
+        "id": "k2",
+        "name": "张量的创建与属性",
+        "depends_on": [
+          "k1"
+        ],
+        "book_ref": "2.2 文本分词（将文本转换为数值ID，随后转为张量）",
+        "time_minutes": 15,
+        "mastery": "能实现",
+        "quick_explain": "PyTorch提供多种创建张量的方法：从列表、全0、全1、随机数、以及从NumPy数组转换。所有张量都有 dtype（数据类型）、device（所在设备）、requires_grad（是否需要梯度）等属性。",
+        "full_explain": "创建张量的常用方式：\n```python\nimport torch\na = torch.tensor([1,2,3])                    # 从列表创建，默认 int64\nb = torch.zeros(2,3)                          # 全0矩阵，形状 (2,3)\nc = torch.ones(2,3, dtype=torch.float32)      # 全1，指定dtype\nd = torch.randn(3,4)                          # 标准正态分布随机数\ne = torch.arange(0, 10, step=2)               # 从0到10，步长2\nf = torch.eye(3)                              # 3x3单位矩阵\ng = torch.from_numpy(np.array([1,2,3]))       # 从NumPy转换，共享内存\n```\n关键属性：\n- `.shape` / `.size()`: 形状\n- `.dtype`: 数据类型（float32/default, int64等）\n- `.device`: 存储在 cpu 或 cuda:0\n- `.requires_grad`: 布尔值，是否追踪梯度\n- `.grad`: 存储梯度（初始为None）\n在数据预处理阶段（如2.2节分词后），我们将token ID列表转换为长整型张量，作为模型输入。",
+        "deep_direction": "理解张量数据类型对精度和内存的影响，学习 torch.set_default_dtype 和混合精度训练（AMP）。"
+      },
+      {
+        "id": "k3",
+        "name": "张量的基本运算与索引",
+        "depends_on": [
+          "k2"
+        ],
+        "book_ref": "3.3.1 简化的自注意力（涉及张量的点积和矩阵乘法）",
+        "time_minutes": 15,
+        "mastery": "能实现",
+        "quick_explain": "张量支持元素级运算（+ - * /）、矩阵乘法（@ 或 torch.matmul）、求和/均值/最大值等归约运算，以及切片和索引操作。运算遵循广播机制。",
+        "full_explain": "运算示例：\n```python\na = torch.tensor([1.,2.,3.])\nb = torch.tensor([4.,5.,6.])\n# 元素级\nc = a + b          # [5,7,9]\nc = a * b          # [4,10,18] (Hadamard积)\n# 矩阵乘\nA = torch.tensor([[1,2],[3,4]])\nB = torch.tensor([[5,6],[7,8]])\nC = A @ B           # 矩阵乘，等价 torch.matmul(A,B)\n# 归约\ntotal = a.sum()     # 标量6\na.mean()            # 2.0\na.max()             # 3.0\n# 索引\na[0]                # 标量张量1.\nA[0,1]              # 2\nA[:,0]              # 第一列 [1,3]\n```\n在自注意力（3.3.1）中，注意力分数通过点积计算：`scores = query @ key.T`，这里 `@` 就是矩阵乘法。理解张量运算是实现模型的基础。",
+        "deep_direction": "研究 torch.einsum 用爱因斯坦求和约定简洁表达复杂张量操作；注意原地操作（_后缀）对自动微分的影响。"
+      },
+      {
+        "id": "k4",
+        "name": "广播机制",
+        "depends_on": [
+          "k3"
+        ],
+        "book_ref": "1.4 介绍 Transformer 架构（批次运算需要广播支持）",
+        "time_minutes": 10,
+        "mastery": "理解",
+        "quick_explain": "当两个形状不同的张量进行元素级运算时，PyTorch会自动扩展较小张量的维度以匹配较大张量，前提是各维度兼容（相等或其中一个为1）。广播避免显式复制数据，节省内存。",
+        "full_explain": "广播规则：从最右侧维度开始比较，若相等或其中一个维度为1，则兼容；否则报错。缺失维度视为1。\n示例：\n```python\na = torch.ones(3, 4)          # shape [3,4]\nb = torch.ones(4)             # shape [4]\nc = a + b                    # b 广播为 [1,4] 再扩展为 [3,4]，正确\nd = torch.ones(3, 1)         # shape [3,1]\ne = torch.ones(1, 4)         # shape [1,4]\nf = d + e                    # 得到 [3,4]\n# 不兼容示例：\na + torch.ones(3)            # 报错，最后维度 3 vs 4 不匹配\n```\n在Transformer中，常将偏置项（向量）加到矩阵的每一行上，如 `x + bias`，bias自动广播。广播让代码更简洁且高效。",
+        "deep_direction": "理解广播背后的 stride 机制，了解 torch.broadcast_tensors 如何显式创建广播张量，以及何时使用 unsqueeze 或 expand 手动对齐维度。"
+      },
+      {
+        "id": "k5",
+        "name": "requires_grad 与计算图构建",
+        "depends_on": [
+          "k4"
+        ],
+        "book_ref": "附录A.PyTorch简介.md - A.4 轻松实现自动微分",
+        "time_minutes": 15,
+        "mastery": "能实现",
+        "quick_explain": "设置 `requires_grad=True` 告诉PyTorch需要对该张量的梯度进行追踪。此后对该张量的所有运算都会被记录在动态计算图中。调用 `.backward()` 即可自动计算梯度。",
+        "full_explain": "计算图是有向无环图（DAG），节点是张量或运算，边表示数据流动。当某个输出张量调用 `.backward()` 时，PyTorch沿计算图反向传播，用链式法则计算每个 `requires_grad=True` 的叶子张量的梯度，并存入 `.grad` 属性。\n示例：\n```python\nx = torch.tensor(2.0, requires_grad=True)\ny = x ** 2 + 3 * x + 1\n# y = x^2 + 3x + 1\ny.backward()                # 计算 dy/dx\nprint(x.grad)               # tensor(7.)，因为 2*x+3 = 4+3=7\n```\n只有标量才能直接调用 `.backward()`，若y是向量，需传入梯度参数（链式法则的外部梯度）。\n`requires_grad` 具有传染性：若任一输入需要梯度，输出也自动需要梯度。",
+        "deep_direction": "学习计算图的查看方法（torchviz 或 TensorBoard），理解 retain_graph 参数在多次反向传播中的作用，以及非叶子节点的梯度保留方法（.retain_grad()）。"
+      },
+      {
+        "id": "k6",
+        "name": "自动微分（autograd）与反向传播",
+        "depends_on": [
+          "k5"
+        ],
+        "book_ref": "附录A.PyTorch简介.md - A.4 轻松实现自动微分",
+        "time_minutes": 20,
+        "mastery": "能优化",
+        "quick_explain": "`loss.backward()` 遍历计算图，应用链式法则计算每一层的梯度，并累加到各参数的 `.grad` 中。梯度不会自动清零，需手动或通过优化器清零。",
+        "full_explain": "自动微分核心流程：\n1. 前向传播构建计算图。\n2. 调用输出张量的 `.backward()` 触发反向传播。\n3. PyTorch 遍历图，计算每个节点关于输出的局部梯度，并乘以上游梯度（链式法则），最终为每个叶子节点累积梯度。\n\n示例：二元函数梯度验证\n```python\nx = torch.tensor([1.0, 2.0], requires_grad=True)\ny = x[0]**2 + 3*x[0]*x[1] + x[1]**2\n# y = x1^2 + 3*x1*x2 + x2^2\ny.backward()\nprint(x.grad)  # tensor([2*x1+3*x2, 3*x1+2*x2]) => [8., 7.]\n# 手动计算：dy/dx1 = 2*1+3*2=8, dy/dx2 = 3*1+2*2=7\n```\n多次反向传播时梯度会累加，因此训练循环中需调用 `optimizer.zero_grad()` 清零。\n动态图特性：每次前向都会构建新图，允许使用Python控制流（if/for），这是PyTorch区别于静态图框架的核心优势。",
+        "deep_direction": "阅读 PyTorch autograd 官方文档，理解如何自定义 Function 实现自定义运算的梯度，以及 torch.no_grad() 和 torch.enable_grad() 的嵌套使用。"
+      },
+      {
+        "id": "k7",
+        "name": "梯度手动验证方法",
+        "depends_on": [
+          "k6"
+        ],
+        "book_ref": "附录A.PyTorch简介.md - A.4 轻松实现自动微分（Listing A.3 验证示例）",
+        "time_minutes": 15,
+        "mastery": "能优化",
+        "quick_explain": "通过手动求导公式与 `.grad` 对比，可验证自动微分的正确性。典型验证：用微小扰动计算数值梯度，或直接代入解析梯度检查是否一致。",
+        "full_explain": "验证梯度正确性的两种方式：\n1. **解析梯度对比**：对于简单函数，手动求导得到解析式，然后与 `.grad` 比对。\n2. **数值梯度近似**：利用 `(f(x+eps)-f(x-eps))/(2*eps)` 近似导数，与自动微分结果比较相对误差。\n\n数值梯度验证代码：\n```python\ndef numerical_grad(f, x, eps=1e-6):\n    x = x.clone().detach().requires_grad_(False)\n    grad = torch.zeros_like(x)\n    for i in range(x.numel()):\n        x_flat = x.view(-1)\n        old = x_flat[i].item()\n        x_flat[i] = old + eps\n        f_plus = f(x).item()\n        x_flat[i] = old - eps\n        f_minus = f(x).item()\n        grad.view(-1)[i] = (f_plus - f_minus) / (2 * eps)\n        x_flat[i] = old\n    return grad\n\nx = torch.tensor([1.5, 2.5], requires_grad=True)\ny = (x**2).sum()\ny.backward()\nnum_grad = numerical_grad(lambda v: (v**2).sum(), x)\nprint(x.grad, num_grad)  # 应非常接近\n```\n在附录A.4的Listing A.3中，我们期望实现类似逻辑，确保梯度准确。",
+        "deep_direction": "研究 torch.autograd.gradcheck 进行梯度检查，了解如何为非解析可导操作自定义反向传播函数。"
+      },
+      {
+        "id": "k8",
+        "name": "torch.no_grad() 与梯度控制",
+        "depends_on": [
+          "k6"
+        ],
+        "book_ref": "附录A.PyTorch简介.md - A.4 轻松实现自动微分",
+        "time_minutes": 10,
+        "mastery": "能实现",
+        "quick_explain": "`with torch.no_grad():` 上下文管理器临时禁用梯度计算，用于模型评估或推理阶段，节省内存并加速运算。在该上下文中，所有计算结果张量的 `requires_grad` 均为 False。",
+        "full_explain": "对比两种场景：\n```python\nx = torch.randn(3, requires_grad=True)\n# 训练时：需要梯度\ny = x * 2\nz = y.mean()\nz.backward()\nprint(x.grad)  # 非零\n\n# 推理时：不需要梯度\nwith torch.no_grad():\n    y = x * 2\n    z = y.mean()\n    # 此时 y.requires_grad 为 False，无法调用 backward()\n```\n`torch.no_grad()` 的主要应用：\n- 验证/测试阶段，防止计算图累积导致内存泄漏。\n- 参数更新后（如 `w -= lr * w.grad`）不应记录图，通常也用此上下文或使用 `optimizer.step()` 内部禁用了梯度。\n- 使用预训练模型提取特征时，冻结模型参数。\n\n注意：`x.detach()` 创建一个与 `x` 共享数据但分离图的新张量，而 `torch.no_grad()` 创建一个代码块，所有操作都不追踪历史。两者用途不同。",
+        "deep_direction": "探究 torch.no_grad() 对内存和速度的具体影响，学习 torch.inference_mode() 更激进的优化（PyTorch 1.9+），以及结合 torch.set_grad_enabled() 的用法。"
+      }
+    ],
+    "action_steps": [
+      {
+        "order": 1,
+        "action": "导入 PyTorch 并检查版本",
+        "detail": "```python\nimport torch\nprint(torch.__version__)  # 应 >= 2.0\n```\n确保环境就绪。",
+        "related_knowledge": [
+          "k2"
+        ]
+      },
+      {
+        "order": 2,
+        "action": "创建标量（0维张量）",
+        "detail": "```python\nscalar = torch.tensor(3.14)\nprint(scalar, scalar.shape, scalar.ndim)  # tensor(3.1400) torch.Size([]) 0\n```\n标量是0维张量，没有维度概念，但仍是张量对象。",
+        "related_knowledge": [
+          "k1",
+          "k2"
+        ]
+      },
+      {
+        "order": 3,
+        "action": "创建向量（1维张量）",
+        "detail": "```python\nvec = torch.tensor([1.0, 2.0, 3.0])\nprint(vec, vec.shape)  # tensor([1., 2., 3.]) torch.Size([3])\n# 还可以用 torch.arange\ntemp = torch.arange(0, 5, dtype=torch.float32)  # [0.,1.,2.,3.,4.]\n```",
+        "related_knowledge": [
+          "k1",
+          "k2"
+        ]
+      },
+      {
+        "order": 4,
+        "action": "创建矩阵（2维张量）",
+        "detail": "```python\nmat = torch.tensor([[1, 2, 3], [4, 5, 6]])\nprint(mat, mat.shape)  # shape (2,3)\n# 特殊矩阵\nI = torch.eye(3)      # 3x3 单位阵\nones_mat = torch.ones(2, 4)\n```",
+        "related_knowledge": [
+          "k1",
+          "k2"
+        ]
+      },
+      {
+        "order": 5,
+        "action": "创建高阶张量（3维）",
+        "detail": "```python\ntensor3d = torch.randn(2, 3, 4)  # 2个3x4矩阵\nprint(tensor3d.shape)  # torch.Size([2, 3, 4])\n# 理解维度：第0维是批次（2），第1维行（3），第2维列（4）\n# 可以用 .view() 重塑形状\ntensor3d.view(6, 4)    # 变成2维矩阵\n```",
+        "related_knowledge": [
+          "k1",
+          "k2"
+        ]
+      },
+      {
+        "order": 6,
+        "action": "张量基本元素运算",
+        "detail": "```python\na = torch.tensor([1, 2, 3], dtype=torch.float32)\nb = torch.tensor([4, 5, 6], dtype=torch.float32)\nprint(a + b)       # tensor([5.,7.,9.])\nprint(a * b)       # 逐元素乘，tensor([4.,10.,18.])\nprint(a / b)       # tensor([0.25,0.4,0.5])\nprint(a ** 2)      # tensor([1.,4.,9.])\n```\n注意：仅当形状相同或可广播时才能运算。",
+        "related_knowledge": [
+          "k3"
+        ]
+      },
+      {
+        "order": 7,
+        "action": "矩阵乘法与点积",
+        "detail": "```python\nA = torch.tensor([[1,2],[3,4]])\nB = torch.tensor([[5,6],[7,8]])\nC = A @ B                # 矩阵乘，shape [2,2]\n# 可等价使用 torch.matmul(A,B) 或 mm（仅适用于2D）\nvec1 = torch.tensor([1.,2.,3.])\nvec2 = torch.tensor([4.,5.,6.])\ndot = torch.dot(vec1, vec2)   # 1*4+2*5+3*6=32\n```",
+        "related_knowledge": [
+          "k3",
+          "k4"
+        ]
+      },
+      {
+        "order": 8,
+        "action": "演示广播机制",
+        "detail": "```python\nA = torch.ones(3, 4)       # [3,4]\nb = torch.tensor([1,2,3,4]) # [4]\nC = A + b                 # b 广播为 [1,4] 再扩展为 [3,4]\nprint(C)\n# 检查不兼容情况\ntry:\n    D = A + torch.ones(3) # 报错，最后维度3 vs 4不匹配\nexcept RuntimeError as e:\n    print(\"Broadcast error:\", e)\n```\n输出应显示 C 每行是 b+1。",
+        "related_knowledge": [
+          "k4"
+        ]
+      },
+      {
+        "order": 9,
+        "action": "设置 requires_grad 并观察计算图构建",
+        "detail": "```python\nx = torch.tensor(2.0, requires_grad=True)\ny = x ** 2 + 3 * x + 1\nprint(y.requires_grad)  # True，因为输入需要梯度\nprint(y.grad_fn)        # <AddBackward0> 对象，记录了运算类型\nz = y * 2\nprint(z.grad_fn)        # <MulBackward0>\n```",
+        "related_knowledge": [
+          "k5"
+        ]
+      },
+      {
+        "order": 10,
+        "action": "执行 backward 并查看梯度（标量情况）",
+        "detail": "```python\nx = torch.tensor(2.0, requires_grad=True)\ny = x**2 + 3*x + 1\ny.backward()\nprint(x.grad)  # dy/dx = 2*x + 3 = 7\n# 注意：再次 backward 会累加梯度\n# y.backward()   # 此时 x.grad 会变成 14，若不想累加需先清零\nx.grad.zero_()\ny.backward()\nprint(x.grad)  # 重新计算为 7\n```",
+        "related_knowledge": [
+          "k5",
+          "k6"
+        ]
+      },
+      {
+        "order": 11,
+        "action": "验证梯度（解析法）",
+        "detail": "```python\nx = torch.tensor([1.0, 2.0], requires_grad=True)\nf = x[0]**2 + 3*x[0]*x[1] + x[1]**2  # f = x1^2 + 3x1x2 + x2^2\nf.backward()\nanalytic_grad = torch.tensor([2*x[0]+3*x[1], 3*x[0]+2*x[1]])\nprint('Autograd:', x.grad)\nprint('Analytic:', analytic_grad)\nprint('Match:', torch.allclose(x.grad, analytic_grad))  # True\n```",
+        "related_knowledge": [
+          "k6",
+          "k7"
+        ]
+      },
+      {
+        "order": 12,
+        "action": "数值梯度验证",
+        "detail": "定义数值梯度函数，并在前面函数上测试。\n```python\ndef numeric_grad(f, x, eps=1e-5):\n    x = x.clone().detach().requires_grad_(False)\n    grad = torch.zeros_like(x)\n    for i in range(x.numel()):\n        x_flat = x.view(-1)\n        old = x_flat[i].item()\n        x_flat[i] = old + eps\n        fp = f(x).item()\n        x_flat[i] = old - eps\n        fm = f(x).item()\n        grad.view(-1)[i] = (fp - fm) / (2*eps)\n        x_flat[i] = old\n    return grad\n\nx = torch.tensor([1.5, 2.5], requires_grad=True)\nf = lambda v: v[0]**2 + 3*v[0]*v[1] + v[1]**2\ny = f(x)\ny.backward()\nnum_grad = numeric_grad(f, x)\nprint('Autograd:', x.grad)\nprint('Numerical:', num_grad)\nprint('Close:', torch.allclose(x.grad, num_grad, atol=1e-4))\n```",
+        "related_knowledge": [
+          "k7"
+        ]
+      },
+      {
+        "order": 13,
+        "action": "实现 Listing A.3（假设的自动微分验证示例）",
+        "detail": "假设 Listing A.3 为：\n```python\n# Listing A.3 梯度验证\nx = torch.randn(3, requires_grad=True)\ny = (x ** 2).sum()   # y = sum(x_i^2)\ny.backward()\nexpected_grad = 2 * x\nprint('x.grad:', x.grad)\nprint('expected:', expected_grad)\nprint('Match:', torch.allclose(x.grad, expected_grad))\n```\n运行并确保输出 Match: True。若使用更复杂的函数，如 `y = (x**3).mean()`，梯度为 `x**2`，核对即可。",
+        "related_knowledge": [
+          "k7",
+          "k6"
+        ]
+      },
+      {
+        "order": 14,
+        "action": "演示向量输出的 backward 需要梯度参数",
+        "detail": "```python\nx = torch.tensor([1.,2.,3.], requires_grad=True)\ny = x * 2   # 向量\n# y.backward() 直接调用会报错，因为 y 不是标量\n# 正确做法：传入与 y 同形状的梯度张量\ny.backward(torch.tensor([1.0, 0.5, 0.1]))\nprint(x.grad)   # 梯度为传入的梯度乘以局部梯度 (dy/dx=2)，故为 [2.,1.,0.2]\n```",
+        "related_knowledge": [
+          "k6"
+        ]
+      },
+      {
+        "order": 15,
+        "action": "使用 torch.no_grad() 禁用梯度追踪",
+        "detail": "```python\nx = torch.randn(3, requires_grad=True)\nwith torch.no_grad():\n    y = x * 2\n    print(y.requires_grad)  # False\n    # 无法 backward\n# 对比训练模式\ny = x * 2\nprint(y.requires_grad)  # True\n```\n解释区别：requires_grad=True 的叶子张量在 `no_grad` 下生成的新张量都不追踪历史。",
+        "related_knowledge": [
+          "k8"
+        ]
+      },
+      {
+        "order": 16,
+        "action": "演示 detach() 与 no_grad() 的区别",
+        "detail": "```python\nx = torch.tensor([2.0], requires_grad=True)\ny = x ** 2\nz = y.detach()\nprint(z.requires_grad)  # False\n# 注意：z 与 y 共享数据，修改 z 会影响 x（但不会记录图）\nw = x ** 3\nv = w.detach()\nv[0] = 100\nprint(x)  # x 数值不变，因为 w = x**3, v 是 w 的副本，但 in-place 修改 v 会影响 w，然而 w 非叶子，修改 v 不影响 x？\n# 最好做实验理解共享内存。通常推理用 torch.no_grad()，detach 用于从图中取出张量进一步处理。\n```",
+        "related_knowledge": [
+          "k8",
+          "k5"
+        ]
+      },
+      {
+        "order": 17,
+        "action": "理解梯度累积与优化器 zero_grad()",
+        "detail": "模拟训练循环：\n```python\nw = torch.tensor(1.0, requires_grad=True)\nlr = 0.1\nfor i in range(3):\n    loss = (w - 3) ** 2    # 目标 w=3\n    loss.backward()        # 梯度累积到 w.grad\n    print(f'Iter {i+1}: w={w.item():.3f}, grad={w.grad.item():.3f}')\n    with torch.no_grad():\n        w -= lr * w.grad   # 更新参数\n        w.grad.zero_()     # 清零梯度，防止累积\n```\n观察梯度累积现象：注释掉 zero_() 会看到梯度不断累加。",
+        "related_knowledge": [
+          "k6",
+          "k8"
+        ]
+      },
+      {
+        "order": 18,
+        "action": "综合示例：模拟自注意力分数计算并验证梯度",
+        "detail": "结合书籍3.3.1简化的自注意力：\n```python\n# 假设序列长度 T=3，嵌入维度 d=2\nx = torch.tensor([[1.0, 0.5], [0.0, 2.0], [1.5, 1.0]], requires_grad=True)  # [T,d]\n# 注意力分数：简单点积\nscores = x @ x.T  # [T,T]\n# 生成权重 softmax\ndef softmax(z): return torch.exp(z) / torch.exp(z).sum(dim=-1, keepdim=True)\nattn_weights = softmax(scores)\n# 输出 = attn_weights @ x\noutput = attn_weights @ x\n# 损失：输出元素和\nloss = output.sum()\nloss.backward()\nprint('Gradient of x:', x.grad)\n# 可以尝试手动计算梯度验证（较复杂，但 autograd 自动完成）\n```\n该例展示了如何在 mini 模型中利用自动微分。",
+        "related_knowledge": [
+          "k6",
+          "k3",
+          "k5"
+        ]
+      },
+      {
+        "order": 19,
+        "action": "整理代码并保存为脚本/Notebook",
+        "detail": "将所有验证代码整理到一个 .py 文件或 Jupyter Notebook 中，添加必要的 markdown 说明，确保每个步骤的输出符合预期，尤其是 Listing A.3 的结果正确。",
+        "related_knowledge": [
+          "k7"
+        ]
+      },
+      {
+        "order": 20,
+        "action": "自测与反思",
+        "detail": "回答 self_test 中的问题，确保能解释 .backward() 原理、requires_grad 与 no_grad 的区别，并能手写出梯度验证的例子。",
+        "related_knowledge": [
+          "k5",
+          "k6",
+          "k8"
+        ]
+      }
+    ],
+    "practice": [
+      {
+        "level": "复现",
+        "task": "创建一个 3x3 矩阵，元素为 1 到 9，计算其各列的均值和所有元素的标准差。",
+        "hint": "使用 torch.arange 和 .view 重塑，用 .mean(dim=0) 和 .std()。"
+      },
+      {
+        "level": "探索",
+        "task": "定义函数 f(x) = exp(-x^2) 在 x=1.0 处的梯度，分别用自动微分和数值微分计算并比较。",
+        "hint": "创建 requires_grad=True 的标量 x=1.0，y = torch.exp(-x**2)，backward 后查看 grad。数值微分用 f(1.0+eps) 和 f(1.0-eps) 差分。"
+      },
+      {
+        "level": "巩固",
+        "task": "实现一个简单线性回归 y = w x + b，用随机数据训练两步，观察梯度是否更新。要求使用 requires_grad 和手动更新（不用优化器）。",
+        "hint": "定义 w, b 并设 requires_grad=True；前向得到预测 loss = (y_pred - y_true).pow(2).mean()；backward；用 no_grad 更新 w -= lr * w.grad，然后清零梯度。"
+      },
+      {
+        "level": "检验",
+        "task": "验证广播机制：创建一个形状为 (4,1) 的张量和一个形状为 (1,3) 的张量，相加得到 (4,3) 矩阵，并用循环手动计算验证每个元素。",
+        "hint": "a = torch.arange(1,5).view(4,1).float(); b = torch.arange(1,4).view(1,3).float(); c = a + b；然后 for 循环打印结果与自己计算的值对比。"
+      },
+      {
+        "level": "创新",
+        "task": "设计一个简单函数，其中包含一个显式的 for 循环构造计算图（如每步使用当前结果更新中间变量），验证自动微分仍能正确计算梯度，并与数值梯度对比。",
+        "hint": "例：x = torch.tensor(1.0, requires_grad=True); h = x; for i in range(3): h = h * 2; loss = h.sum(); backward(); 手动推导梯度 dz/dx = 8，验证。"
+      }
+    ],
+    "self_test": {
+      "concept": [
+        {
+          "question": "什么是张量？0维、1维、2维张量通常分别称为什么？",
+          "answer": "张量是多维数组，是 PyTorch 的基本数据结构。0维：标量（scalar）；1维：向量（vector）；2维：矩阵（matrix）。"
+        },
+        {
+          "question": "解释 requires_grad=True 的作用和传染性。",
+          "answer": "设置 requires_grad=True 表示希望计算该张量的梯度。传染性指如果某个张量由需要梯度的张量运算得到，它的 requires_grad 自动为 True，且计算图会记录相关操作。"
+        },
+        {
+          "question": "torch.no_grad() 有什么用？与 detach() 主要区别是什么？",
+          "answer": "torch.no_grad() 是一个上下文管理器，在其中的所有操作都不会构建计算图，用于推理/评估时节省内存和加速。detach() 方法从计算图中分离出一个新张量，该张量与原张量共享数据但不追踪历史，适合只取数据继续计算。"
+        }
+      ],
+      "code": [
+        {
+          "question": "给定 x = torch.tensor([2.,3.,4.], requires_grad=True)，y = x.pow(2).sum()。执行 y.backward() 后，x.grad 是什么？并写出代码验证。",
+          "answer": "x.grad 应为 2*x，即 [4.,6.,8.]。代码：x = torch.tensor([2.,3.,4.], requires_grad=True); y = x.pow(2).sum(); y.backward(); print(x.grad) 输出 tensor([4.,6.,8.])。"
+        },
+        {
+          "question": "以下代码运行结果是什么？如果注释掉 zero_() 会有什么现象？\nw = torch.tensor(2.0, requires_grad=True)\nfor i in range(3): loss = (w-1)**2; loss.backward(); print(w.grad); w.grad.zero_()",
+          "answer": "正确结果：每次打印 2*(w-1)，随着 w 更新而变化。若注释 zero_()，梯度会累加，导致 w 更新步长错误，可能发散。"
+        }
+      ],
+      "open": [
+        {
+          "question": "假设你需要在一个不支持自动微分的框架中实现神经网络训练，你需要手动实现反向传播。请描述你需要哪些步骤，并说明自动微分为什么比手动实现更好。",
+          "thinking_direction": "首先，你需要为每个前向操作推导局部梯度公式；其次，在反向传播时按逆序应用链式法则，将上游梯度乘以局部梯度传递给下游。手动实现需要仔细处理矩阵维度、批处理、以及各种激活函数的导数。自动微分自动记录计算图，省去人工推导和编码，不易出错，且支持动态控制流，这使得快速实验和复杂架构成为可能。"
+        }
+      ]
+    },
+    "debug_guide": {
+      "common_bugs": [
+        {
+          "symptom": "调用 loss.backward() 时 RuntimeError: grad can be implicitly created only for scalar outputs",
+          "cause": "loss 是向量或非标量张量。直接调用 .backward() 要求输出是标量。",
+          "fix": "对向量输出，需传入一个与输出同形状的梯度张量作为参数，例如 loss.backward(torch.ones_like(loss))；或者将输出聚合为标量，如 loss.sum().backward()。"
+        },
+        {
+          "symptom": "多次 backward 后发现梯度累加，导致参数更新过大。",
+          "cause": "PyTorch 会对叶子张量的 .grad 进行累加，而不自动清零。",
+          "fix": "在每次 backward 之前或之后调用 optimizer.zero_grad() 或手动 x.grad.zero_()。"
+        },
+        {
+          "symptom": "RuntimeError: element 0 of tensors does not require grad and does not have a grad_fn",
+          "cause": "试图对一个 requires_grad=False 的叶子张量或其输出调用 backward。通常是因为忘记将输入或参数设置为 requires_grad=True。",
+          "fix": "检查张量创建时是否设置了 requires_grad=True，或在创建后调用 x.requires_grad_(True)。"
+        },
+        {
+          "symptom": "在 with torch.no_grad() 内部试图 backward()。",
+          "cause": "该上下文内部所有操作都不记录图，因此生成的输出没有 grad_fn。",
+          "fix": "确保 backward() 调用在 no_grad 块之外。"
+        },
+        {
+          "symptom": "就地操作（in-place）导致梯度计算错误或 RuntimeError。",
+          "cause": "对需要梯度的叶子张量进行 in-place 修改会破坏计算图所需的中间值。",
+          "fix": "避免对 requires_grad=True 的叶子张量使用 _ 后缀操作；如需更新参数，应在 torch.no_grad() 下使用索引赋值，或直接使用 optimizer.step()。"
+        }
+      ],
+      "performance_checklist": [
+        "确保在验证/测试代码中使用 torch.no_grad() 或 torch.inference_mode() 以关闭梯度计算。",
+        "及时释放不再需要的中间张量，避免计算图占用过多内存（尤其大模型训练时）。",
+        "使用 .detach() 将张量从计算图中分离时，注意不要意外创建不必要的拷贝。",
+        "梯度验证时，数值梯度只用于小规模抽查，避免在训练循环中使用，其计算开销极大。",
+        "在训练循环中调用 optimizer.zero_grad() 而不是手动逐个张量清零，避免遗漏。"
+      ]
+    },
+    "related_reading": {
+      "must_read": [
+        {
+          "chapter": "附录A.PyTorch简介.md - A.2",
+          "title": "理解张量",
+          "why": "系统介绍张量创建、属性、运算和索引，是本次学习的核心参考资料。"
+        },
+        {
+          "chapter": "附录A.PyTorch简介.md - A.4",
+          "title": "轻松实现自动微分",
+          "why": "阐述自动微分的原理、backward 方法和梯度管理，包含验证示例。"
+        }
+      ],
+      "optional": [
+        {
+          "chapter": "1.4",
+          "title": "介绍 Transformer 架构",
+          "why": "理解张量在模型中的实际应用场景，如输入嵌入和注意力矩阵的形状。"
+        },
+        {
+          "chapter": "2.2-2.4",
+          "title": "文本分词与嵌入",
+          "why": "展示如何将文本数据转换为索引张量和嵌入向量，为模型输入做准备。"
+        }
+      ],
+      "extend": [
+        {
+          "chapter": "3.3.1",
+          "title": "简化的自注意力机制",
+          "why": "实现不含可训练权重的自注意力，练习张量矩阵乘法和 softmax 等操作，且涉及梯度计算。"
+        },
+        {
+          "chapter": "3.7",
+          "title": "注意力机制章节摘要",
+          "why": "回顾自注意力的关键概念，为后续引入可训练权重和因果掩码奠基。"
+        }
+      ]
+    },
+    "learning_radar": {
+      "experts": [
+        {
+          "name": "Soumith Chintala",
+          "title": "Co-creator of PyTorch",
+          "relevance": "PyTorch 的核心维护者，对张量库的设计和 autograd 的工程实现有最深刻的理解。",
+          "quote": "其核心观点是：张量是深度学习的通用数据容器，而 autograd 通过动态计算图让梯度计算对用户透明。",
+          "links": {
+            "github": "https://github.com/soumith",
+            "twitter": "https://twitter.com/soumithchintala"
+          }
+        },
+        {
+          "name": "Adam Paszke",
+          "title": "Lead developer of PyTorch autograd",
+          "relevance": "2017 年 PyTorch 自动微分论文的第一作者，详细阐述了动态计算图与反向模式的实现。",
+          "quote": "其核心观点是：自动微分将科学家从繁琐的求导中解放出来，能像写 NumPy 一样写可微程序。",
+          "links": {
+            "github": "https://github.com/apaszke"
+          }
+        },
+        {
+          "name": "Andrej Karpathy",
+          "title": "AI Educator, former Director of AI at Tesla",
+          "relevance": "通过 micrograd 从零构建反向传播引擎，用最直观的方式展示了 autograd 和梯度计算原理。",
+          "quote": "Yes, you should understand backprop.",
+          "links": {
+            "youtube": "https://youtube.com/@AndrejKarpathy",
+            "twitter": "https://twitter.com/karpathy",
+            "github": "https://github.com/karpathy"
+          }
+        },
+        {
+          "name": "Jeremy Howard",
+          "title": "Co-founder of fast.ai",
+          "relevance": "在 fast.ai 课程中大量使用 PyTorch 张量和 autograd 进行教学，强调实操理解梯度流动。",
+          "quote": "The key to understanding PyTorch is understanding tensors and how gradients flow.",
+          "links": {
+            "twitter": "https://twitter.com/jeremyphoward",
+            "github": "https://github.com/jph00"
+          }
+        }
+      ],
+      "readings": [
+        {
+          "type": "paper",
+          "title": "Automatic differentiation in PyTorch",
+          "author": "Adam Paszke, Sam Gross, Soumith Chintala, et al.",
+          "why": "PyTorch 自动微分的官方论文，解释了动态计算图、反向模式 AD 的设计与实现，是理解 `backward()` 的权威来源。",
+          "url": "https://openreview.net/forum?id=BJJsrmfCZ",
+          "year": 2017
+        },
+        {
+          "type": "blog",
+          "title": "A Gentle Introduction to torch.autograd",
+          "author": "PyTorch Tutorials",
+          "why": "官方入门教程，一步步演示 `requires_grad`、`backward()` 和 `torch.no_grad()` 的使用，与当前步骤高度吻合。",
+          "url": "https://pytorch.org/tutorials/beginner/blitz/autograd_tutorial.html",
+          "year": 2023
+        },
+        {
+          "type": "video",
+          "title": "The spelled-out intro to neural networks and backpropagation: building micrograd",
+          "author": "Andrej Karpathy",
+          "why": "从零实现反向传播，直观展示链式法则和梯度计算过程，帮助彻底理解 autograd 背后原理。",
+          "url": "https://youtu.be/VMj-3S1tku0",
+          "year": 2022
+        },
+        {
+          "type": "book",
+          "title": "Deep Learning with PyTorch",
+          "author": "Eli Stevens, Luca Antiga, Thomas Viehmann",
+          "why": "第3-4章详细讲解张量操作、广播机制和自动微分，附带大量可运行代码，适合配合当前学习步骤。",
+          "url": "https://www.manning.com/books/deep-learning-with-pytorch",
+          "year": 2020
+        },
+        {
+          "type": "course",
+          "title": "Practical Deep Learning for Coders",
+          "author": "fast.ai (Jeremy Howard)",
+          "why": "前几课密集使用 PyTorch 张量和 autograd，通过图像分类等任务自然引入梯度概念。",
+          "url": "https://course.fast.ai",
+          "year": 2022
+        },
+        {
+          "type": "blog",
+          "title": "Understanding Broadcasting in PyTorch",
+          "author": "Ritchie Vink",
+          "why": "清晰解释广播规则和内存优化，用可视化方式展示维度兼容条件，是掌握张量运算的优质补充。",
+          "url": "https://ritchievink.com/blog/2022/12/20/understanding-broadcasting-in-pytorch/",
+          "year": 2022
+        }
+      ],
+      "concepts": [
+        {
+          "term": "张量 (Tensor)",
+          "explanation": "多维数组，是 PyTorch 的基本数据结构。0 维张量为标量，1 维为向量，2 维为矩阵，3 维及以上为高阶张量。每个张量有 dtype、shape、device、requires_grad 等属性。",
+          "why_needed": "所有数据（输入、权重、梯度）都以张量形式存在，是后续所有运算的基础。"
+        },
+        {
+          "term": "广播 (Broadcasting)",
+          "explanation": "当两个形状不同的张量进行元素运算时，PyTorch 自动扩展小张量的维度以匹配大张量。规则：从最右边的维度开始比较，每个维度必须相等或其中一个为 1。避免了显式复制数据。",
+          "why_needed": "批次运算和输入与偏置相加等操作依赖广播，理解它能写出高效、形状无关的代码。"
+        },
+        {
+          "term": "requires_grad=True",
+          "explanation": "张量属性，设置为 True 表示需要对该张量的所有运算记录计算图，以便后续自动求梯度。默认 False。只有含 requires_grad=True 叶节点的计算图才能调用 backward()。",
+          "why_needed": "梯度计算的前提，区分“可学习参数”与“固定输入”的关键标志。"
+        },
+        {
+          "term": "计算图 (Computation Graph)",
+          "explanation": "动态有向无环图，节点为张量，边为运算。每次前向传播都会重新构建。调用 backward() 时，图上的链式法则被执行，从输出向输入传播梯度。",
+          "why_needed": "理解 autograd 的工作机制，帮助调试梯度消失、内存泄漏等问题。"
+        },
+        {
+          "term": ".backward()",
+          "explanation": "触发反向传播的方法。对于标量输出，直接调用 loss.backward()；对于向量输出，需提供与输出同形的梯度参数（out.backward(gradient)）。计算出的梯度累加到叶节点的 .grad 属性。",
+          "why_needed": "模型训练的核心操作，完成梯度计算后优化器才能更新参数。"
+        },
+        {
+          "term": "torch.no_grad()",
+          "explanation": "上下文管理器，进入后创建的张量 requires_grad=False，且不会构建计算图。用于模型评估（model.eval()）和推理，节省显存并加速计算。该上下文中 .backward() 不可用。",
+          "why_needed": "明确何时需要梯度、何时不需要，是生产环境与训练循环的必备知识。"
+        }
+      ]
+    }
+  },
+  "aiCache": {
+    "mode": "autopilot",
+    "autopilot": {
+      "0": "好的，我们开始。请想象我正站在白板前，手里拿着一支笔，一边画一边讲。今天要学的东西，其实可以先用两个生活中的场景来感受。\n\n---\n\n## 1. 生活化类比：做蛋糕与追踪“糖”的影响\n\n假设你想做蛋糕。你有一份配方：\n\n> 蛋糕体积 = 3 ×（糖的份量）² + 2\n\n你很好奇：**如果我把糖多放一点点，蛋糕的体积会变大多少？**  \n这个问题在数学里，叫做“求导数”，也就是“变化率”。但我们可以不用害怕这个词，先记住一个直觉：**糖对蛋糕体积的影响有多大**。\n\n那么，这个“计算影响”的过程，你可以自己手算：\n\n1. 先取一个糖的量，比如 4 勺。\n2. 算出蛋糕体积：`3 × 4² + 2 = 3×16 + 2 = 50`。\n3. 再把糖增加非常小的一点点，比如 4.001 勺，重算体积，然后看体积变化了多少，再除以糖的变化量。这就是“求数值导数”。\n\n但如果你有很多很多材料，影响关系像多米诺骨牌一样串在一起（糖 → 面糊 → 蛋糕 → 味道），手工算会累死。**自动微分（autograd）** 就像你有一台能自动追踪每一块“多米诺骨牌”的摄像机——你只需要搭建好算式，它会自动告诉你每块骨牌对最终结果的影响。\n\n而**张量（Tensor）**，可以想象成**装了数字的乐高积木块**。  \n一个 0 维张量就是一块积木上只写了一个数字（标量）；  \n一维张量就像一排连在一起的积木，上面写了一列数字（向量）；  \n二维张量就是一块积木板，上面有数字表格（矩阵）；  \n更高维的张量，就像乐高搭建的楼房，每个小方块都写着一个数。\n\nPyTorch 这门语言，就是帮你制作这些数字积木，并且用“自动微分摄像机”记录它们之间关系的工具。\n\n---\n\n## 2. 这一步到底要做什么？\n\n**核心目标：学会三件事**\n\n1. **创建张量**：用 PyTorch 造出这些数字积木块，可以是一个数、一组数、一个表格甚至更高维的数据。\n2. **执行基本运算**：对这些积木进行加、减、乘、除、平方等操作，就像我们调配方一样，把它们连成一条计算链条。\n3. **让 autograd 自动计算梯度**：告诉 PyTorch “注意，我要看变化率”，然后调用一个魔法函数 `.backward()`，就能自动得到每个积木对最终结果的影响（梯度）。\n\n注意，我们常说的“梯度”其实就是“对每个变量的偏导数”的集合。对于零基础，暂时把“梯度”理解成“影响程度”。\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 生活化类比 | 专业术语 | 说明 |\n|------------|----------|------|\n| 乐高积木块上写的数字 | **张量（Tensor）** | 多维数字容器，PyTorch 最基本的操作对象 |\n| 积木块里只有一个数字 | **标量（Scalar）** | 0 维张量，比如 `5` |\n| 一排连着的积木，写着一列数字 | **向量（Vector）** | 1 维张量，比如 `[1, 2, 3]` |\n| 一块扁平的积木板，上面有表格数字 | **矩阵（Matrix）** | 2 维张量，行和列 |\n| 高楼的每一小块都写着一个数字 | **更高维张量** | 3 维及以上，如图像数据 `(通道, 高, 宽)` |\n| 糖的份量（一个变量） | **叶子张量（Leaf Tensor）** | 我们直接创建的、没有历史计算记录的张量 |\n| 蛋糕体积（最终结果） | **输出张量** | 经过一系列运算得到的张量 |\n| 糖多放一点点，蛋糕体积变大多少 | **梯度（Gradient）** | 输出对某个输入的变化率（偏导数） |\n| 自动追踪多米诺骨牌影响的摄像机 | **自动微分（autograd）** | PyTorch 自动计算梯度的系统 |\n| 打开摄像机开关 | `requires_grad=True` | 告诉 PyTorch 这个积木需要被追踪 |\n| 按下播放键，让摄像机反向追踪影响 | 调用 `.backward()` | 触发反向传播，自动计算所有梯度 |\n| 查看录下来的影响值 | 查看张量的 `.grad` 属性 | 梯度值自动存储在这里 |\n\n---\n\n## 4. 一个很小的数字例子，逐步算出结果\n\n我们用刚才的蛋糕配方：\n\n\\[\ny = 3 \\times x^2 + 2\n\\]\n\n设定 `糖的量 x = 4`，我们来做两件事：  \n**（a）计算蛋糕体积 y 的值**  \n**（b）计算糖对蛋糕体积的影响（梯度）**\n\n### 4.1 手动计算（我们已知导数公式）\n\n如果你学过一点点微积分，导数公式是：  \n\\[\n\\frac{dy}{dx} = 3 \\times 2x = 6x\n\\]\n当 \\(x=4\\) 时，影响值是 \\(6 \\times 4 = 24\\)。\n\n如果你完全没微积分基础也没关系，这一步就是告诉你**正确答案是 24**。接下来我们让 PyTorch 自己算，看它能不能得到 24。\n\n### 4.2 PyTorch 计算过程想象\n\n1. 创建叶子张量 `x = 4`，并且 **打开追踪开关** `requires_grad=True`。\n2. 计算 `y = 3 * x**2 + 2`。此时 PyTorch 在内部悄悄地建立了一张“计算图”，就像多米诺骨牌的摆放路线：  \n   `x` → 平方 → 乘 3 → 加 2 → `y`。\n3. 我们调用 `y.backward()`。PyTorch 会从后往前，自动沿着骨牌方向反推，计算出 `y` 对 `x` 的变化率。\n4. 最后查看 `x.grad`，这个值应该是 `24.0`。\n\n### 4.3 小数字逐步验证\n\n- 启动：x = 4（追踪开）\n- 计算：  \n  `t1 = x**2 = 16`  \n  `t2 = 3 * t1 = 48`  \n  `y = t2 + 2 = 50`\n- 反推（自动微分按链式法则自动做，我们不用手算）：  \n  `dy/dt2 = 1`  \n  `dt2/dt1 = 3`  \n  `dt1/dx = 2*x = 8`  \n  链式相乘：`dy/dx = 1 * 3 * 8 = 24`。✅\n\nPyTorch 就是这么做的，只不过全自动。\n\n---\n\n## 5. 可运行代码，逐行中文注释\n\n下面代码可以在任何安装了 PyTorch >=2.0 的环境下运行。  \n复制到 Jupyter Notebook 或 Python 脚本中即可。\n\n```python\n# 1. 导入 PyTorch 并检查版本\nimport torch\nprint(\"PyTorch 版本:\", torch.__version__)  # 应 >= 2.0, 这样可以使用最新特性\n\n# ---------------------------------------------------------\n# 2. 创建张量（数字积木），打开梯度追踪开关\n# ---------------------------------------------------------\n# 创建一个标量张量，值为 4.0\n# requires_grad=True 意思是：对这个积木的操作，请帮我录像，准备将来求“影响”\nx = torch.tensor(4.0, requires_grad=True)\n\n# 打印一下看它的样子，注意它是一个 0 维张量，有 requires_grad=True 标志\nprint(\"x 的值:\", x)                     # tensor(4., requires_grad=True)\nprint(\"x 是标量吗?\", x.dim() == 0)     # True, 说明是 0 维张量\n\n# ---------------------------------------------------------\n# 3. 定义计算公式 y = 3 * x^2 + 2\n# ---------------------------------------------------------\n# 每一步都是在搭多米诺骨牌，PyTorch 会记录操作顺序\n# **2 表示平方\ny = 3 * x ** 2 + 2\n\nprint(\"y 的值:\", y)                     # tensor(50., grad_fn=<AddBackward0>)\n# 观察 y，多了一个 grad_fn，说明它记得自己是“加了 2”得来的\n\n# ---------------------------------------------------------\n# 4. 呼风唤雨：让 autograd 自动计算梯度\n# ---------------------------------------------------------\n# 调用 .backward() 会在后台从 y 开始，逆着计算链条算出所有叶子张量的梯度\ny.backward()\n\n# ---------------------------------------------------------\n# 5. 查看 x 的梯度（dy/dx 在 x=4 时的值）\n# ---------------------------------------------------------\nprint(\"自动计算出的梯度 dy/dx:\", x.grad)   # tensor(24.)\n# 对比手工计算 6*4=24，完全正确！\n\n# ---------------------------------------------------------\n# 附：如果还想算别的变量，比如看看 y 对自身梯度，它是 1.0，但 y 不是叶子节点，一般我们不关心\n# 你可以试试：print(y.grad) 会报错，因为 y 不是叶子节点，默认不保留梯度\n\n# ---------------------------------------------------------\n# 再来一个练习：试试二维张量（向量）的自动微分\n# ---------------------------------------------------------\n# 创建一个一维张量（向量），代表多个糖的量 [1,2,3]，都打开追踪\nx_vec = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)\n\n# 定义同样的运算，对向量的每个元素分别计算\ny_vec = 3 * x_vec ** 2 + 2\n# y_vec 是 [3*1+2=5, 3*4+2=14, 3*9+2=29]\n\n# 由于 y_vec 不是一个标量，而是一个向量，反向传播时需要提供一个“权重”\n# 通常我们可以求和变成标量，再 backward\ny_scalar = y_vec.sum()  # 把所有元素加起来，5+14+29 = 48\ny_scalar.backward()\n\n# 打印向量 x_vec 的梯度\nprint(\"x_vec 的梯度:\", x_vec.grad)\n# 手动求导：dy/dx = 6x，对每个元素：6*1=6, 6*2=12, 6*3=18\n# 由于 y_scalar 是 sum，梯度就是 [6,12,18]，结果应该是 tensor([ 6., 12., 18.])\n```\n\n运行这段代码，你会亲眼看到 PyTorch 的自动微分就像那位追踪多米诺骨牌的摄影师，准确无误地给出了影响值 24 以及向量化的结果。\n\n---\n\n通过这个讲解，希望你不仅知道了“怎么用 PyTorch 创建张量、求梯度”，更理解了背后的直觉——**张量就是数字的搭积木，自动微分就是倒放多米诺骨牌来追责（追踪影响）**。  \n下一步，我们会把这些积木搭成更复杂的神经网络，那时的骨干原理，你已经在这里接触到了。保持这个感觉，继续前进！",
+      "1": "好，我们开始进入“创建张量”的第一个具体操作——**标量（0 维张量）**。你已经确保 PyTorch 环境就绪，现在直接上手。\n\n## 1. 生活化类比：一个鸡蛋\n\n想象你在一个厨房里，要记录食材。  \n- 你有一个**鸡蛋**。鸡蛋就是一个独立的东西，它没有“一排鸡蛋”或“一盒鸡蛋”那种排列，它只是一个单独的量。  \n- 如果你有一排鸡蛋（比如 6 个），那就是一个**向量**。  \n- 如果你有一个鸡蛋盒，里面有行列排列，那就是一个**矩阵**。  \n\n但在所有这些东西出现之前，**一个鸡蛋本身就已经是一个“有值的东西”**。这个鸡蛋，在 PyTorch 的世界里，就是**标量（0 维张量）**。它是最基本的“张量”，没有维度，就是一个孤零零的数字。\n\n## 2. 这一步到底要做什么\n\n这一步要做的就是**在内存里创建一个 PyTorch 可以识别的数字对象**，这个数字是 3.14。  \n它不是普通的 Python `float` 类型，而是被包装成一个 PyTorch 的**张量（tensor）**。这样它就可以享受 PyTorch 提供的所有功能（比如自动求导、移到 GPU 等）。\n\n**关键字：**\n- **张量（tensor）**：可以理解成一种**能装数字的容器**，可能是一个数字、一排数字、一张表或多维表。PyTorch 里一切运算的基础就是张量。\n- **标量（scalar）**：就是**只装一个数字的张量**，没有“排”或“列”的维度。\n- **维度（dimension / ndim）**：张量中用来区分方向的数量。标量是 `0` 维，意思是没有任何方向，就是一个点。\n\n这一行的输出：\n```python\ntensor(3.1400)   torch.Size([])   0\n```\n- `tensor(3.1400)` 告诉我们值是多少。  \n- `shape` 是 `torch.Size([])` ，一对空方括号，表示没有维度，就是一个单独的数值。  \n- `ndim` 返回 `0`，也明确说“我是 0 维”。\n\n## 3. 类比和术语的对应\n\n| 生活事物          | PyTorch 术语         | 解释 |\n|-------------------|----------------------|------|\n| 一个鸡蛋          | 标量（0维张量）       | 一个独立的值，没有方向 |\n| 鸡蛋的数量        | 张量的值             | 数字本身（3.14） |\n| 鸡蛋的“容器”形状 | 形状（shape）        | 标量的形状是空，用 `[]` 表示 |\n| 容器的维度数     | `ndim`               | 0，因为完全不需要用坐标去找它 |\n\n## 4. 小数字例子，逐步算出结果\n\n我们创建标量 `scalar = torch.tensor(3.14)`。  \n- 这个张量在内部会存储一个浮点数 `3.14`，并且记录它的“形状信息”：没有维度，所以 `shape` 是 `torch.Size([])`。\n- 如果你后面做 `scalar + 1`，它会像普通数字加法一样得到 `tensor(4.1400)`（因为 PyTorch 的张量支持运算）。\n- 但关键区别：**张量自动携带梯度跟踪信息（如果设置 `requires_grad=True`）**，这是普通 Python 数字做不到的。这一步我们还没有开启自动梯度，先只创建普通张量。\n\n## 5. 可运行代码（加中文注释）\n\n```python\nimport torch  # 你之前已经导入过了\n\n# 创建一个标量张量（0 维张量），值为 3.14\nscalar = torch.tensor(3.14)\n\n# 打印张量本身：显示值与数据类型\nprint(scalar)            # 输出 tensor(3.1400)\n\n# .shape 属性告诉你这个张量的形状（有“多少排、多少列”等信息）\nprint(scalar.shape)      # 输出 torch.Size([]) —— 空方括号，表示没有维度\n\n# .ndim 属性告诉你这个张量有多少维（几维空间）\nprint(scalar.ndim)       # 输出 0 —— 0维，即标量\n```\n\n运行结果应该类似：\n```\ntensor(3.1400)\ntorch.Size([])\n0\n```\n\n这样，你就拥有了第一个 PyTorch 张量，而且还亲眼看到了“维度 0”长什么样。这为后面创建向量（1 维）、矩阵（2 维）等打好了基础。",
+      "2": "好，你之前已经认识了**标量**——也就是一个孤零零的数，像 3.14，它没有“方向”，也没有“一组数”的概念。现在我们往前走一步，把一堆数**排成一列**，让它们共同表达一个意思，这就得到了**向量**。\n\n---\n\n### 1. 生活化类比：购物清单上的数量\n\n想象你要去超市买三样东西：苹果、香蕉、橘子，你计划各买 **1个、2个、3个**。  \n为了记住这件事，你肯定不会写三个孤立的数字：`1` `2` `3`，而是把它们写在一张小纸条上，自上而下排成一行：\n\n```\n苹果：1\n香蕉：2\n橘子：3\n```\n\n或者你只是简单记成：  \n**（1， 2， 3）**  \n这三个数**顺序固定、含义绑定**——第一个总是苹果的数量，第二个总是香蕉，第三个总是橘子。这样的一组有序数字，就是一个**向量**。\n\n在 PyTorch 里，这种“一排数字”就叫做**1 维张量**，也就是**向量**。  \n之前你用 `torch.tensor(3.14)` 创建的是一个 0 维张量（没有“排”的概念），现在用 `torch.tensor([1.0, 2.0, 3.0])` 创建的是一个 1 维张量——这串数字被按顺序存放在一个**1 维的结构**里。\n\n---\n\n### 2. 这一步到底要做什么？\n\n很简单：**我们要在 PyTorch 里创造一根“数字条”**  \n- 这根条里可以容纳多个数，每个数都有一个**位置**（第 0 个、第 1 个、第 2 个……）  \n- 整根条有一个统一的**长度**（这里长度是 3，表示这一排有 3 个数）  \n- 在程序里，我们用 `shape`（形状）来描述这个结构，向量（1 维张量）的 `shape` 显示为 `(3,)`，意思是：**第 0 个维度**的长度是 3，其他维度不存在。\n\n我们还会学到一种 **快速生成等差数列** 的函数 `torch.arange`，就像写购物清单时不想手打 1、2、3，而是说“给我从 0 开始，每步加 1，生成 5 个数”。\n\n---\n\n### 3. 类比和专业术语一一对应\n\n| 生活化概念 | PyTorch 术语 | 解释 |\n|-----------|--------------|------|\n| 购物清单上的一排数量 | **1 维张量 / 向量** | 由多个数字按顺序排列组成的整体 |\n| 这一排有多少项 | **shape（形状）** | `shape` 告诉你每个维度的大小，例如 `(3,)` 表示只有 1 个维度，且该维度长度为 3 |\n| 清单上第一个数、第二个数… | **索引**（index） | 通过下标（0，1，2…）可以取出对应的数字 |\n| 让计算机自动列出 0，1，2，3，4 | `torch.arange` | 相当于 `range` 在 PyTorch 里的版本，生成一个 1 维张量，里面是等差数列 |\n\n> 补充说明：  \n> - `shape` 里的 `(3,)` 这种写法，你可能会觉得奇怪，为什么有个逗号？因为 PyTorch 用元组来表示形状，如果只有一个数字，加个逗号表示这是**单元素元组**，而**不是**一个普通的括号。`(3)` 只是数字 3，`(3,)` 才是长度为 3 的一维形状。\n\n---\n\n### 4. 用很小的数字例子，逐步看出结果\n\n拿 `vec = torch.tensor([1.0, 2.0, 3.0])` 说事：\n\n1. **你提供的数据**  \n   这是一个列表（中括号括起来的） `[1.0, 2.0, 3.0]`，里面有 3 个浮点数。\n2. **PyTorch 内部**  \n   它建了一个 1 维张量，相当于一条连续的内存格，放了这三个数：  \n   - 第 0 格：1.0  \n   - 第 1 格：2.0  \n   - 第 2 格：3.0\n3. **打印 `vec`**  \n   会显示：`tensor([1., 2., 3.])`。  \n   方括号只有一层，里面三个数用逗号隔开——这是 1 维的典型标志（0 维没有方括号，只一个数）。\n4. **打印 `vec.shape`**  \n   返回 `torch.Size([3])`。PyTorch 的 `Size` 对象也是元组形式，`[3]` 就表示一维，长度 3。  \n   我们也可以说它的 `.ndim`（维度数）是 1（`.ndim` 是属性，返回整数）。\n\n再来看 `torch.arange`：\n\n```python\ntemp = torch.arange(0, 5, dtype=torch.float32)\n```\n\n这段代码**翻译成人话**就是：“给我一个 1 维张量，里面的数字从 0 开始（包括 0），到 5 结束（不包括 5），步长默认是 1，所以你会得到 `[0., 1., 2., 3., 4.]`”  \n- 参数 `0` 是起始值  \n- 参数 `5` 是结束值（但不包含）  \n- 参数 `dtype=torch.float32` 让这些数字都变成 32 位浮点数（带小数点的），如果不写 dtype，默认可能生成整数张量，所以这里明确要求生成浮点型。\n\n因此 `temp` 的 `shape` 是 `(5,)`，里面有 5 个数。\n\n---\n\n### 5. 可运行代码 + 中文注释\n\n你可以把下面这段代码完整地运行一遍，感受一下 1 维张量的创建和检查。\n\n```python\nimport torch\n\n# ---------- 方法1：直接从列表创建向量 ----------\n# 创建一个 1 维张量，包含 3 个浮点数\nvec = torch.tensor([1.0, 2.0, 3.0])\n\nprint(\"向量 vec 的内容：\", vec)       # 输出：tensor([1., 2., 3.])\nprint(\"向量的形状：\", vec.shape)      # 输出：torch.Size([3])\nprint(\"向量的维度数：\", vec.ndim)     # 输出：1 （因为是一维的）\n\n# ---------- 方法2：用 torch.arange 快速生成等间距向量 ----------\n# 从 0 开始，到 5 结束（不包含 5），步长默认 1，数据类型指定为 float32\ntemp = torch.arange(0, 5, dtype=torch.float32)\n\nprint(\"\\ntemp 的内容：\", temp)        # 输出：tensor([0., 1., 2., 3., 4.])\nprint(\"temp 的形状：\", temp.shape)   # 输出：torch.Size([5])\n\n# 你可以试试索引取值（下标从 0 开始）\nfirst_val = temp[0]     # 取第 0 个数\nprint(\"\\ntemp 的第一个值是：\", first_val.item())  # item() 把 0 维张量转成 Python 数字\n```\n\n---\n\n**这一步我们学会了什么？**  \n- 标量是 0 维张量，向量是 **1 维张量**，是一串有序数字。  \n- `shape` 属性描述了张量每个维度的大小，向量的 `shape` 形如 `(长度,)`。  \n- 除了直接给列表，还可以用 `torch.arange` 批量生成等差数列式的向量。  \n\n学会创建向量，你就有了数据最基本的“绳子”（一维序列），后面我们会把这些绳子织成二维的“网”（矩阵），直到更高维。",
+      "3": "好，我们已经在你的“张量世界”里走过了零维的标量（一个单独的数字）和一维的向量（一排数字）。现在，我们要进入二维——**矩阵**。你可以把它想象成一张“表格”，就像你在 Excel 里看到的那些行和列。这张表格的数据，在 PyTorch 里就是一个二维张量。\n\n---\n\n## 1. 生活化类比：成绩单\n\n假设你是班主任，手里有一张期中考试成绩单：\n\n|         | 语文 | 数学 | 英语 |\n|---------|------|------|------|\n| 小明    | 85   | 92   | 78   |\n| 小红    | 90   | 88   | 95   |\n\n这就是一个矩阵：2 行、3 列。\n- 每一行是一个学生，\n- 每一列是一个科目。\n\n在 PyTorch 里，我们可以把这块数据完整地装进一个“容器”，这个容器就叫**二维张量**。以后你想对整张成绩单做整体操作（比如求全班总分、调整分数），就非常方便。\n\n---\n\n## 2. 这一步到底要做什么？\n\n这步要做的就是：**用代码创建这样一个“表格张量”，并知道它的形状（几行几列）**。\n\n你已经学会用 `torch.tensor()` 创建标量和向量。创建矩阵也是一样的函数，只是传入的数据变成了嵌套的列表（列表里套列表），代表行和列的结构。\n\n比如 `[[1, 2, 3], [4, 5, 6]]` 这个嵌套列表：\n- 外层列表有两个元素 → 代表 2 行。\n- 每个内层列表有三个数字 → 代表 3 列。\n\nPyTorch 会自动识别出这是一个 2×3 的二维张量，它的 **shape（形状）** 就是 `(2, 3)` —— 2 行，3 列。\n\n除了用嵌套列表直接创建，PyTorch 还提供了一些常用的“预制表格”，比如：\n- **单位矩阵（`torch.eye`）**：主对角线上全是 1，其他地方全是 0。你可以把它想象成一种“独有身份标签”的表格——每行只有自己对应的那一列有值。\n- **全 1 矩阵（`torch.ones`）**：所有格子都是 1，像一个占位用的空白表格。\n\n---\n\n## 3. 类比与专业术语的对应\n\n| 生活化概念           | PyTorch 专业术语                   | 解释 |\n|----------------------|------------------------------------|------|\n| 成绩表格             | 二维张量（2D Tensor）              | 有行和列的数字容器 |\n| 表格有 2 行 3 列     | shape = `(2, 3)`                   | `shape` 是一个元组，记录每个维度的大小 |\n| 嵌套列表 `[[...]]`   | 用 Python 嵌套列表作为参数传入 `torch.tensor()` | 外层列表的元素个数 = 行数，内层列表的元素个数 = 列数 |\n| 单位矩阵             | `torch.eye(n)`                     | 生成一个 n×n 矩阵，对角线为 1，其余为 0 |\n| 全 1 矩阵            | `torch.ones(m, n)`                 | 生成一个 m×n 矩阵，所有元素都是 1 |\n\n> 💡 **补充**：`torch.eye` 的名字来源于单位矩阵的符号常记为 **I**，而 “eye” 是对 “I” 的英文谐音读法。\n\n---\n\n## 4. 一个小数字例子，逐步走一遍\n\n假设我们想创建这样一个矩阵：\n\n\\[\n\\begin{bmatrix}\n1 & 2 & 3 \\\\\n4 & 5 & 6\n\\end{bmatrix}\n\\]\n\n**步骤拆解**：\n\n1. **准备数据**：用嵌套列表 `[[1, 2, 3], [4, 5, 6]]` 表示 2 行 3 列。\n2. **调用函数**：`torch.tensor([[1, 2, 3], [4, 5, 6]])`。\n3. **查看结果**：PyTorch 会输出 `tensor([[1, 2, 3], [4, 5, 6]])`。\n4. **检查形状**：`mat.shape` 返回 `torch.Size([2, 3])`，意思是维度 0 大小是 2（行），维度 1 大小是 3（列）。\n5. **访问单个元素**：可以用 `mat[0, 1]` 获取第 1 行第 2 列的元素，输出 `tensor(2)`。\n\n**特殊矩阵例子**：\n- `torch.eye(3)` 生成一个 3×3 的单位矩阵：\n\n\\[\n\\begin{bmatrix}\n1 & 0 & 0 \\\\\n0 & 1 & 0 \\\\\n0 & 0 & 1\n\\end{bmatrix}\n\\]\n\n- `torch.ones(2, 4)` 生成一个 2×4 的全 1 矩阵：\n\n\\[\n\\begin{bmatrix}\n1 & 1 & 1 & 1 \\\\\n1 & 1 & 1 & 1\n\\end{bmatrix}\n\\]\n\n---\n\n## 5. 可运行代码与中文注释\n\n```python\nimport torch\n\n# 1. 创建一个普通矩阵（二维张量）\nmat = torch.tensor([[1, 2, 3],\n                    [4, 5, 6]])\nprint(\"矩阵 mat：\")\nprint(mat)\nprint(\"形状：\", mat.shape)   # torch.Size([2, 3]) → 2行3列\nprint()\n\n# 2. 创建单位矩阵（对角线为1，其余为0）\nI = torch.eye(3)            # 3x3的单位矩阵\nprint(\"3x3单位矩阵 I：\")\nprint(I)\nprint(\"形状：\", I.shape)    # torch.Size([3, 3])\nprint()\n\n# 3. 创建全1矩阵\nones_mat = torch.ones(2, 4) # 2行4列，所有元素都是1\nprint(\"2x4全1矩阵 ones_mat：\")\nprint(ones_mat)\nprint(\"形状：\", ones_mat.shape) # torch.Size([2, 4])\nprint()\n\n# 可选：尝试访问矩阵中的某个元素\nprint(\"mat 第1行第2列的元素：\", mat[0, 1])   # 输出 tensor(2)\n```\n\n运行这段代码，你会看到这些二维张量是如何生成和展示的。至此，你就掌握了如何创建有行有列的数据容器——矩阵，为后面更复杂的操作（比如矩阵乘法、自动求导）打下基础。",
+      "4": "先把你学过的内容串一下：你已经有能力创建标量（单独一个数）、向量（一行数字）、矩阵（二维的表格）。现在我们要往上加“一层楼”——把多个矩阵叠在一起，变成一个三维张量（tensor 3D），就像从一张纸变成一摞纸。接着，我们还会学一个很常用的操作 `.view()`，它可以改变张量的“看法”（形状），就像把一摞纸重新铺成另外的行列，但总纸张数不变。\n\n---\n\n## 1. 生活化类比：一盒两层的巧克力\n\n想象你去商店买了一盒精装巧克力：\n- 外包装是一个大盒子，里面装着 **2 个小托盘**。\n- 每个小托盘上有 **3 行 × 4 列** 的凹槽，每个凹槽里放一颗不同的巧克力。\n- 如果你把这两层托盘叠起来，就得到了一个三维结构：第 0 层（上层）和第 1 层（下层），每层都是一张 3×4 的表格。\n\n用日常语言说，这个巧克力盒子的 **形状** 就是 [2, 3, 4]：2 个托盘，每个 3 行，4 列。\n\n现在我们想把这些巧克力重新摆成另一种样子，比如装到一个大平盘里，排成 **6 行 × 4 列**。只要我们保持巧克力的总数（2×3×4 = 24 颗）不变，就可以把 2 个小托盘“摊平”成一张大表格。这个操作在 PyTorch 里就叫 **`.view(6, 4)`**，它不改变巧克力本身，只改变**我们怎样摆放这些巧克力**。\n\n---\n\n## 2. 这一步到底要做什么（白话版）\n\n我们要新建一个三维张量（高阶张量），形状是 `(2, 3, 4)`，意思是：\n- **第 0 维** 长度 2 —— 可以想象成“哪个托盘”或“哪个批次”。\n- **第 1 维** 长度 3 —— 托盘里的行数。\n- **第 2 维** 长度 4 —— 托盘里的列数。\n\n用 `torch.randn(2, 3, 4)` 生成一个随机数的三维张量。  \n然后，我们用 `.view(6, 4)` 把它变成一个新的二维张量，形状 `(6, 4)`。  \n**关键点：** `.view()` 要求原来的元素总数 = 新形状的元素总数，这里 2×3×4 = 24，6×4 = 24，所以没问题。\n\n这步新增的是：\n- **三维张量的概念** —— 比矩阵多一个维度。在深度学习中，这个多出来的维度通常代表“样本数量”（batch），例如一次处理两张 3×4 的图片。\n- **`.view()` 重塑形状** —— 改变张量的维度排列，但不改变数据本身，也不改变内存里元素的先后顺序。\n\n---\n\n## 3. 把类比和专业术语一一对应\n\n| 生活化比喻 | 代码 / 数学 | 含义 |\n|-----------|-------------|------|\n| 一整盒巧克力 | 三维张量 `tensor3d` | 一个包含了多个相同大小表格的容器 |\n| 小托盘个数 | 第 0 维的长度 = 2 | 也叫“批次大小”（batch size），这里暂且理解为有多少个矩阵 |\n| 每个托盘上的行数 | 第 1 维的长度 = 3 | 就是矩阵的行 |\n| 每个托盘上的列数 | 第 2 维的长度 = 4 | 就是矩阵的列 |\n| 把所有巧克力倒出来重新摆成 6 行 × 4 列 | `.view(6, 4)` | 保持元素总数和顺序，只改变张量的形状（维度解释方式） |\n\n**注意**：张量里的数值在计算机内存里其实是一串连续的数字（像一条糖果传送带）。三维形状只是我们“看待”这段连续数字的方式。`.view()` 就是在不打断传送带的情况下，换一种观察镜头。比如原本解释成 2 段，每段 3×4，现在解释成 1 段 6×4。\n\n---\n\n## 4. 一个小数字例子，逐步算出结果\n\n我们用一组容易辨认的数字来理解，就用 0 到 23 这 24 个整数。  \nPyTorch 里可以这样生成：`torch.arange(24)` 会给出一个包含 0~23 的一维张量，然后再用 `.reshape(2,3,4)` 变成三维。\n\n请看下面的实际数据变化：\n\n**原始三维张量（形状 2×3×4）**  \n可以理解为两个 3×4 的矩阵叠起来：\n```\n第 0 个矩阵 (上层托盘):\n[[ 0,  1,  2,  3],\n [ 4,  5,  6,  7],\n [ 8,  9, 10, 11]]\n\n第 1 个矩阵 (下层托盘):\n[[12, 13, 14, 15],\n [16, 17, 18, 19],\n [20, 21, 22, 23]]\n```\n\n内存里这 24 个数字的顺序就是：0,1,2,3,4,5,…,23。  \n当我们执行 `tensor3d.view(6, 4)` 时，PyTorch 会保持这个顺序，然后按 6 行、4 列的方式重新分组：\n\n**重塑后的二维矩阵（形状 6×4）**：\n```\n[[ 0,  1,  2,  3],\n [ 4,  5,  6,  7],\n [ 8,  9, 10, 11],\n [12, 13, 14, 15],\n [16, 17, 18, 19],\n [20, 21, 22, 23]]\n```\n\n你看，就是把上层托盘的第 1 行接在第 0 个矩阵的后面，然后下层托盘的行再接上去，直到填满 6 行。  \n**结果**：二维矩阵的前 3 行是原上层托盘的全部行，后 3 行是原下层托盘的全部行。\n\n这证明了 `.view()` 只是改变了我们“看”数据的镜头，并没有改动任何一个数字。\n\n---\n\n## 5. 可运行代码及中文注释\n\n```python\nimport torch\n\n# ---------- 创建三维张量 ----------\n# 为了结果可预测，我们不用随机数，而用 0~23 的连续整数\ntensor3d = torch.arange(24).reshape(2, 3, 4)   # 先创建一维 0..23，再重塑为 (2,3,4)\nprint(\"原始三维张量（shape 2x3x4）:\")\nprint(tensor3d)\nprint(\"形状:\", tensor3d.shape)   # torch.Size([2, 3, 4])\n# 解读：第0维有2个矩阵，每个是3行4列\n\n# ---------- 用 .view() 改变形状 ----------\nmatrix2d = tensor3d.view(6, 4)   # 总元素数 24 = 6*4，必须相等\nprint(\"\\n重塑为二维矩阵（shape 6x4）:\")\nprint(matrix2d)\nprint(\"形状:\", matrix2d.shape)   # torch.Size([6, 4])\n# 可以发现数据按内存顺序被重新排列成6行4列\n\n# 验证数据没有被修改：比较展开后的一维序列\nprint(\"\\n三维张量展平成一维:\", tensor3d.reshape(-1))   # -1 表示自动计算长度\nprint(\"二维矩阵展平成一维:\", matrix2d.reshape(-1))\n# 打印结果完全相同：0到23的顺序\n```\n\n如果你把 `torch.arange(24).reshape(2,3,4)` 换成步骤里写的 `torch.randn(2,3,4)`，逻辑完全一样，只是数字是随机的而已。`.view()` 的操作同样适用。\n\n---\n\n### 小结\n- **三维张量** 就是在矩阵前面多了一个“层”或“批次”的维度，形状通常写成 `(层数, 行数, 列数)`。\n- **`.view()`** 是在元素总数不变、内存顺序不变的前提下，重新定义张量的维度结构。\n- 在深度学习中，我们经常用 `.view()` 把高维数据拉平成一维，或者为一层网络准备合适的输入形状。\n\n接下来你可以试着变一下形状，例如 `tensor3d.view(3, 8)` 或 `tensor3d.view(2, 12)`，看看巧克力是怎么被重新分盘的。这个练习会帮你牢牢掌握“形状变化但数据不变”的核心直觉。",
+      "5": "## 1. 生活化类比：一对一对的“食材处理”\n\n想象你在厨房里处理两盒草莓，每盒都装着 **3 颗草莓**，它们的重量分别是：\n\n- 第一盒：1 克、2 克、3 克  \n- 第二盒：4 克、5 克、6 克\n\n现在你想做一些很自然的事情，比如：**把两盒草莓对应位置的重量加起来**，看看“总重量清单”是什么；或者**计算每个位置重量的乘积**；甚至**让第一盒的每颗重量自己平方**。因为每盒都是 3 颗，**位置天然能对上**，所以你可以一个位置一个位置地做运算，而不用关心什么行列、矩阵乘积那样的复杂规则。\n\n代码里 `a + b`、`a * b`、`a / b`、`a ** 2` 做的就是这种 **“一对一，对应位置运算”**，我们叫它 **逐元素运算**（element-wise）。这就是这一步的核心。\n\n---\n\n## 2. 白话讲清：这一步到底在做什么\n\n你已经知道，张量（tensor）是一个可以存放一堆数字的“容器”，有形状（shape）。这一步新增加的内容是：\n\n> **对两个形状完全相同的张量（或单个张量），我们可以直接对它们包含的数字，按“相同位置”做加减乘除、幂次等运算，得到一个新的、形状相同的张量。**\n\n具体来说，代码里的四个操作都是逐元素运算：\n\n| 操作 | 含义（白话） |\n|------|-------------|\n| `a + b` | **a 的第 i 个数** 加 **b 的第 i 个数**，生成新张量的第 i 个数 |\n| `a * b` | **对应位置相乘**（不是矩阵乘法！） |\n| `a / b` | 对应位置相除 |\n| `a ** 2` | a 的每个数自己平方（因为没有第二个张量，就把每个数平方，相当于每个位置和“标量 2”做了幂运算） |\n\n**为什么强调形状要相同？**  \n因为“对应位置”的“对应”完全靠位置顺序保证。如果形状不同（比如一个长度 3，另一个长度 4），就没有天然的配对关系，PyTorch 就会报错，除非满足后面会讲的“广播”规则（这是后面内容，这里只要知道“相同形状最安全”就好）。\n\n另外，这里用 `dtype=torch.float32` 是为了让除法得出小数（比如 1/4=0.25），否则用整数张量会导致整数除法，结果还是整数（0），容易让初学者困惑。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活类比 | 专业术语 | 解释 |\n|----------|----------|------|\n| 两盒草莓的位置顺序 | **张量的形状与索引** | 张量中每个数字都有确定的位置（例如向量 a[0]=1, a[1]=2, a[2]=3），对应关系靠位置索引保证 |\n| “草莓重量”清单 | **张量中的元素值** | 每个位置存放一个数字 |\n| 将第 i 颗草莓对应处理 | **逐元素运算（element-wise operation）** | 运算符只关心位置 i，不涉及整体矩阵乘法之类的跨位置操作 |\n| 两个盒子容量一样，才能自然配对 | **形状相同是逐元素运算的前提** | 未来学了广播会让你知道有些不同形状也能运算，但当前先记：相同形状最直观 |\n\n你已经会创建向量（1 维张量），上面例子 `a`、`b` 都是形状为 `(3,)` 的向量，它们形状完全一样，所以 `+ - * /` 都能直接逐元素完成。\n\n---\n\n## 4. 小数字例子，一步步算出结果\n\n我们拿代码中的具体数字走一遍。\n\n**已有张量**：\n\n```\na = [1, 2, 3]\nb = [4, 5, 6]\n```\n\n这两个向量长度都是 3（形状 `(3,)`），我们用位置顺序来配对：\n\n位置 0   →   a[0] = 1,  b[0] = 4  \n位置 1   →   a[1] = 2,  b[1] = 5  \n位置 2   →   a[2] = 3,  b[2] = 6  \n\n### (1) a + b\n- 位置 0：1 + 4 = 5  \n- 位置 1：2 + 5 = 7  \n- 位置 2：3 + 6 = 9  \n结果：`[5, 7, 9]` ✅\n\n### (2) a * b （逐元素乘，不是点积 / 矩阵乘）\n- 位置 0：1 × 4 = 4  \n- 位置 1：2 × 5 = 10  \n- 位置 2：3 × 6 = 18  \n结果：`[4, 10, 18]` ✅\n\n### (3) a / b\n- 位置 0：1 / 4 = 0.25  \n- 位置 1：2 / 5 = 0.4  \n- 位置 2：3 / 6 = 0.5  \n结果：`[0.25, 0.4, 0.5]` ✅\n\n### (4) a ** 2\n- 位置 0：1 的平方 = 1  \n- 位置 1：2 的平方 = 4  \n- 位置 2：3 的平方 = 9  \n结果：`[1, 4, 9]` ✅\n\n所有运算都生成一个新的张量，形状跟 `a` 一样，还是 `(3,)`。\n\n---\n\n## 5. 可运行代码及中文注释\n\n```python\nimport torch\n\n# ---- 创建两个形状相同的 1 维张量 ----\n# 你是第 3 步已经学过的：向量（1 维张量）\na = torch.tensor([1, 2, 3], dtype=torch.float32)  # 显式指定为浮点数，保证除法和精度\nb = torch.tensor([4, 5, 6], dtype=torch.float32)\n\nprint(\"a =\", a)     # tensor([1., 2., 3.])\nprint(\"b =\", b)     # tensor([4., 5., 6.])\nprint(\"形状 a:\", a.shape, \"  形状 b:\", b.shape)  # 都是 torch.Size([3])\n\n# ---- 逐元素加法 ----\n# 把 a 和 b 对应位置的数字加起来\nadd_result = a + b\nprint(\"a + b =\", add_result)  # tensor([5., 7., 9.])\n\n# ---- 逐元素乘法 ----\n# 对应位置相乘，不是矩阵乘法（点积等），千万别弄混！\nmul_result = a * b\nprint(\"a * b =\", mul_result)  # tensor([4., 10., 18.])\n\n# ---- 逐元素除法 ----\n# 使用浮点数才能得到小数，否则整数除法会截断为整数\ndiv_result = a / b\nprint(\"a / b =\", div_result)  # tensor([0.2500, 0.4000, 0.5000])\n\n# ---- 逐元素幂运算 ----\n# a 的每个元素自乘两次（平方），第二个操作数不一定是张量，标量也可以\npow_result = a ** 2\nprint(\"a ** 2 =\", pow_result)  # tensor([1., 4., 9.])\n\n# ---- 如果想看“整数张量除法会出现什么” ----\na_int = torch.tensor([1, 2, 3])  # 默认是 int64\nb_int = torch.tensor([4, 5, 6])\nprint(\"整数除法 a_int / b_int =\", a_int / b_int)  # 新版 PyTorch 也会转为浮点，一般安全\n# 旧版本可能报错或得到 0，所以养成用 float32 的好习惯\n```\n\n**关键提醒：**  \n- 所有运算都是 **逐元素** 的，只跟相同位置的单个数字打交道。  \n- 要保证运算的两个张量形状相同，否则会报错（后面会学广播，但现在先记住“相同形状安全”）。  \n- 涉及除法时，记得用浮点类型（如 `torch.float32`），不然可能得到意外的整数结果。  \n\n现在你不仅会创建张量，还知道怎样像对待一对一的数组一样，对它们做基本数学运算了。这一步是后续所有复杂模型运算的“细胞”——再复杂的神经网络层，底层也离不开这些逐元素的加减乘除。继续加油！",
+      "6": "我们接着上一步的“逐元素运算”继续往前走。你已经知道怎么让两个形状相同的张量“肩并肩”地加、减、乘、除——每个位置上的数字各自算自己的。现在我们要学一种更“讲配合”的乘法：**矩阵乘法**和**点积**。先别被名字吓到，我会一点一点拆开。\n\n---\n\n## 1. 生活化类比：全班同学去食堂打饭\n\n想象一个班级，每人要点一份套餐，每份套餐里有几样菜，每样菜有单价。\n\n- **逐元素乘法**就像：你把每个人的“餐数”和另一个也完全相同的“餐数”表，一份对一份，直接相乘。但这在现实点菜里没多大意义。\n- **矩阵乘法**更像真实场景：  \n  你有一张**人数表**（行是同学，列是菜的种类），比如“小明要吃2份红烧肉、1份青菜……”  \n  你还有一张**单价表**（行是菜的种类，列是不同食堂窗口），比如“红烧肉5元，青菜2元……”  \n  你想算**每个人在每个窗口要花多少钱**。这就需要把“每个人点的份数”和“每份菜的单价”按规则组合起来：  \n  **小明的总价** = 小明点的红烧肉份数 × 红烧肉单价 + 小明点的青菜份数 × 青菜单价 + …  \n  这本质上就是**先把一个同学那一行的数字，和单价表那一列的数字，对应位置相乘再相加**。\n\n这个“对应相乘再相加”的动作，就是矩阵乘法的核心，也叫**点积**（两个向量之间算出一个数）。矩阵乘法就是用很多次点积，把整张表算出来。\n\n---\n\n## 2. 这一步到底要做什么，新在哪里？\n\n上一步的 `a * b` 是**逐元素相乘**，比如 `[1,2,3] * [4,5,6]` 得到 `[4,10,18]`。这只要求两个张量形状完全一样（或能广播），每个位置独立运算。\n\n这一步新学的是**矩阵乘法（也叫矩阵乘积）**，用符号 `@` 或函数 `torch.matmul()`。  \n它的规则是：**第一个矩阵的行，去和第二个矩阵的列做点积**。\n\n- 如果两个都是一维向量（一维张量），矩阵乘法的特例就是**点积**（`torch.dot`），结果是一个标量。\n- 如果是二维矩阵，`A @ B` 要求 `A` 的列数必须等于 `B` 的行数，结果是 `(A的行数, B的列数)` 的新矩阵。\n- 如果是更高维张量，`torch.matmul` 会把最后两个维度当作矩阵做乘法，前面的维度当作“批次”（这个概念以后会经常用，现在知道可以批量算就行）。\n\n为什么要学它？因为在神经网络里，一层神经元的计算本质就是**输入向量 × 权重矩阵**的矩阵乘法，再加偏置。点积则是注意力机制（Attention）中衡量两个向量“亲密度”的基础运算。可以说，整个深度学习都是建立在矩阵乘法上的。\n\n---\n\n## 3. 把类比里的角色和专业术语对应起来\n\n| 生活化说法 | 对应专业词 | 直观理解 |\n|------------|--------------|----------|\n| 每个同学点的菜（一行） | 矩阵 `A` 的一行（行向量） | 一个样本的特征值 |\n| 每道菜的单价（一列） | 矩阵 `B` 的一列（列向量） | 权重或另一个特征 |\n| 同学总价 = 各菜份数×单价再求和 | 点积（内积） | 两个向量对应元素相乘再求和 |\n| 所有同学在所有窗口的总价表 | 矩阵乘积 `C = A @ B` | 形状为 (同学数, 窗口数) 的新矩阵 |\n| `torch.matmul(A, B)` | PyTorch 的通用矩阵乘法函数 | 支持多维，最后两维做矩阵乘 |\n| `torch.mm(A, B)` | 仅用于二维矩阵的乘法 | 输入必须是2D |\n| `torch.dot(vec1, vec2)` | 严格一维向量的点积 | 返回一个标量 |\n\n---\n\n## 4. 小数字例子，手算一遍\n\n**例子1：矩阵乘法 `A @ B`**\n\n```python\nA = [[1, 2],\n     [3, 4]]      # 形状 (2,2)\n\nB = [[5, 6],\n     [7, 8]]      # 形状 (2,2)\n```\n\n我们要得到 `C = A @ B`，形状也是 `(2,2)`。\n\n规则：`C[i][j]` = `A` 的第 i 行 与 `B` 的第 j 列 的点积。\n\n- `C[0][0]`：A 第0行 `[1,2]`，B 第0列 `[5,7]`  \n  点积 = 1×5 + 2×7 = 5 + 14 = **19**\n\n- `C[0][1]`：A 第0行 `[1,2]`，B 第1列 `[6,8]`  \n  点积 = 1×6 + 2×8 = 6 + 16 = **22**\n\n- `C[1][0]`：A 第1行 `[3,4]`，B 第0列 `[5,7]`  \n  点积 = 3×5 + 4×7 = 15 + 28 = **43**\n\n- `C[1][1]`：A 第1行 `[3,4]`，B 第1列 `[6,8]`  \n  点积 = 3×6 + 4×8 = 18 + 32 = **50**\n\n所以 `C = [[19, 22],\n          [43, 50]]`\n\n**例子2：向量点积**\n\n```python\nvec1 = [1., 2., 3.]   # 形状 (3,)\nvec2 = [4., 5., 6.]   # 形状 (3,)\n```\n\n点积 = 1×4 + 2×5 + 3×6 = 4 + 10 + 18 = **32**\n\n这就是 `torch.dot(vec1, vec2)` 的结果。注意：`torch.dot` 只能用于一维张量，如果想用二维矩阵乘法的语法算向量的点积，可以 `vec1 @ vec2`，PyTorch 会自动识别为一维点积，结果一样是标量 32。\n\n---\n\n## 5. 可运行代码（附详细注释）\n\n```python\nimport torch\n\n# -------- 矩阵乘法（二维） --------\nA = torch.tensor([[1, 2],\n                  [3, 4]])        # 2行2列的矩阵，形状 (2,2)\nB = torch.tensor([[5, 6],\n                  [7, 8]])        # 2行2列的矩阵，形状 (2,2)\n\n# 方法1：用 @ 运算符（最常用，语法最清爽）\nC = A @ B\nprint(\"矩阵乘 A @ B 的结果：\\n\", C)\n# 输出应为 tensor([[19, 22],\n#                  [43, 50]])\n\n# 方法2：用 torch.matmul（通用矩阵乘法，支持多维）\nC2 = torch.matmul(A, B)\nprint(\"torch.matmul 结果相同：\\n\", C2)\n\n# 方法3：torch.mm（仅限二维矩阵，但速度可能略快）\nC3 = torch.mm(A, B)\nprint(\"torch.mm 结果也相同：\\n\", C3)\n\n# -------- 点积（一维向量） --------\nvec1 = torch.tensor([1., 2., 3.])  # 一维向量，形状 (3,)\nvec2 = torch.tensor([4., 5., 6.])  # 同样长度的一维向量\n\n# 方法1：torch.dot 专门用于一维向量的点积\ndot_product = torch.dot(vec1, vec2)\nprint(\"点积 dot(vec1, vec2) =\", dot_product.item())  # .item() 把标量转成Python数字\n# 输出 32.0\n\n# 方法2：也可以用 @ 让PyTorch自动判为点积（推荐，因为写法统一）\ndot2 = vec1 @ vec2\nprint(\"vec1 @ vec2 同样得到：\", dot2.item())\n```\n\n### 特别注意的形状规则（记不住先看这一条）：\n- 对于二维矩阵乘法：`A` 的形状 (m, n)，`B` 的形状必为 (n, p)，结果形状 (m, p)。**中间那个 n 必须相等**，也就是“前一矩阵的列数 = 后一矩阵的行数”，否则报错。\n- 对于点积：两个向量长度必须相同，结果变成一个标量（没有维度了）。\n\n现在你已经掌握了矩阵乘法的“规则”，后面再遇到线性层（`nn.Linear`）或者注意力计算时，你就会发现它们不过是把输入和权重做了个矩阵乘法再加点东西。下一步，我们会利用这些运算搭建一个最简单的计算图，让 PyTorch 自动帮我们算梯度。",
+      "7": "好的，现在你在前面已经学会了创建各种形状的张量，也做了加减乘除，但之前要求形状必须一模一样。  \n今天这一步要解开一个限制：**形状不一样，有时也能运算**。这个“有时”的规则，就叫**广播机制（broadcasting）**。\n\n---\n\n## 1. 生活化类比——饭店里的“神秘酱料”\n\n想象你在一家饭店当厨师学徒。\n\n- 你有一张**桌子**（矩阵），上面摆了 3 排、4 列的空盘子，准备盛菜。  \n  这就是张量 A，形状是 **3×4**（3 行，4 列），每个盘子里初始都放了一个“1”（代表基础米饭重量 1 两）。\n\n- 你调了一小碗**秘制酱料**，酱料只有 **4 种香料粉**，按列排成一行：  \n  第 1 列放 1 克辣椒，第 2 列放 2 克花椒，第 3 列放 3 克孜然，第 4 列放 4 克芝麻。  \n  这碗酱料就是张量 b，形状是 **4**（4 个元素的一维向量）。\n\n你的任务：**把酱料撒到整张桌子的所有盘子里**。\n\n你怎么做？  \n不能只撒第一排，也不能每个盘子撒不一样的。  \n最自然的想法是：**酱料只有一行，那我就复制这行，每一排都照抄一份，让酱料变成 3 行 4 列的“酱料布”，然后和米饭的 3×4 桌子对齐，逐盘相加**。  \n这样，第一排的 4 个盘子分别加 (1,2,3,4)；第二排的 4 个盘子也加 (1,2,3,4)；第三排也一样。  \n最终每个盘子里的米饭重量都变成了：原来的 1 + 对应列的酱料克数。\n\n**这就是广播**：PyTorch 自动帮你把小的张量“复制、扩展”，让它的形状变得和大的张量一样，然后再做逐元素运算。  \n你不需要真的去复制（不占额外内存），只是逻辑上这样对齐。\n\n---\n\n## 2. 这一步到底要做什么\n\n在张量运算里，我们经常遇到这样的需求：\n\n- 大张量 A 是 `(3, 4)`，代表 3 个样本、每个样本 4 个特征。\n- 小张量 b 是 `(4,)`，代表每个特征要加的偏置值（bias）。  \n  你想把每个样本的特征都加上这同一个偏置。\n\n如果 PyTorch 不允许形状不同，你就必须手动把 b 变成 `(1, 4)`，再复制成 `(3, 4)`，写法会很啰嗦。  \n\n**广播机制**就是让这种常见操作自动完成，只要满足一定规则，PyTorch 在 `+`、`-`、`*`、`/` 等运算时，会尝试把形状“对齐”。  \n对齐的方法：**从最后一个维度往前比较，要么相等，要么其中一个维度是 1，要么那个维度缺失**。  \n如果都满足，就把缺失的维度补 1，然后把大小为 1 的维度扩展到和对方一样大。\n\n如果尝试对齐失败（比如 `(3, 4)` 和 `(3,)` 比较最后一个维度是 4 vs 3，两者不同且都不是 1），就**直接报错**，不让你做运算。  \n你要知道的就是这两点：什么情况下能广播，以及为什么需要广播。\n\n---\n\n## 3. 类比与术语对应\n\n| 生活化类比 | PyTorch 术语 | 解释 |\n|-----------|-------------|------|\n| 整张桌子（3 排 4 列盘子） | 张量 A，形状 `(3, 4)` | 一个 2 维张量（矩阵），有 3 行 4 列 |\n| 一碗只有 1 行的酱料（4 种香料） | 张量 b，形状 `(4,)` | 一个 1 维张量，相当于形状 `(1, 4)` 的“扩展前”模样 |\n| 把酱料复制成 3 行 | 广播时把 `(4,)` → `(1, 4)` → `(3, 4)` | 虚拟扩展，不占新内存，但运算时逻辑上形状变成 `(3, 4)` |\n| 要求每个盘子都有酱料，不能空 | 对齐规则：“最后一个维度要相同或其中一个是 1” | 如果 4 ≠ 3 且两个都不是 1，就无法对齐，直接报错 |\n| 如果不满足规则（比如酱料只有 3 种，但桌子有 4 列） | `(3, 4)` 和 `(3,)` 运算，最后一维 4 vs 3 不兼容 | 抛出 RuntimeError |\n\n**广播本质**：让较小的张量在缺失的维度上“复制”自己，使得参与运算的两个张量形状一致，然后再逐元素计算。\n\n---\n\n## 4. 小数字例子，一步步算出来\n\n### 例子 1：能广播的\n\n给定：\n```\nA = [[1, 1, 1, 1],\n     [1, 1, 1, 1],\n     [1, 1, 1, 1]]   # 形状 (3, 4)\n\nb = [1, 2, 3, 4]    # 形状 (4,)\n```\n\n我们要算 `C = A + b`。\n\n**广播的思维过程：**\n\n1. 从最后一个维度（最右边）开始比较：\n   - A 的最后一个维度是 4，b 的最后一个维度也是 4 → 满足相等规则。\n2. 再看前面的维度：\n   - A 有第 0 维是 3，但 b 没有第 0 维（b 是 1 维的）。  \n     规则允许：如果维度缺失，就先在 b 前面补一个长度为 1 的维度。  \n     于是 b 现在逻辑上变成形状 `(1, 4)`。\n3. 现在比较：`(3, 4)` 和 `(1, 4)`。\n   - 第 0 维：3 vs 1，不相等，但其中一个为 1，满足规则。这时把 b 的第 0 维从 1 扩展到 3（就是虚拟地复制三份）。\n4. 最终 b 被当作：\n   ```\n   [[1, 2, 3, 4],\n    [1, 2, 3, 4],\n    [1, 2, 3, 4]]\n   ```\n   形状也是 `(3, 4)`。\n\n现在逐元素相加：\n```\n第一行：[1,1,1,1] + [1,2,3,4] = [2,3,4,5]\n第二行：[1,1,1,1] + [1,2,3,4] = [2,3,4,5]\n第三行：[1,1,1,1] + [1,2,3,4] = [2,3,4,5]\n```\n\n最终 C：\n```\n[[2., 3., 4., 5.],\n [2., 3., 4., 5.],\n [2., 3., 4., 5.]]\n```\n\n### 例子 2：不能广播的\n\n给定：\n```\nA = torch.ones(3, 4)    # (3,4)\nc = torch.ones(3)       # (3,)\n```\n\n尝试 `A + c`：\n- 对齐过程：先比较最后一个维度，A 的最后一维是 4，c 的最后一维是 3 → 不相等，而且两个都不是 1。\n- 规则立刻失败，直接报错，不会尝试前面补 1。\n\n---\n\n## 5. 可运行代码（带注释）\n\n```python\nimport torch\n\n# 创建一个全1矩阵，形状 (3,4)\n# 好比 3 排 4 列的桌子，每个盘子初始米饭重量 = 1\nA = torch.ones(3, 4)   # 注意 torch.ones 里直接给形状\nprint(\"A 形状:\", A.shape)\nprint(A)\n\n# 创建一维张量，形状 (4,)\n# 好比只有一行酱料，4 种香料\nb = torch.tensor([1, 2, 3, 4])   # 默认会根据列表推断一维\nprint(\"b 形状:\", b.shape)\nprint(b)\n\n# 广播加法：逻辑上 b 变成 (3,4) 再和 A 相加\nC = A + b\nprint(\"C = A + b，形状:\", C.shape)\nprint(C)   # 每行都是 [2., 3., 4., 5.]\n\nprint(\"\\n--- 尝试不兼容的广播 ---\")\n# 准备一个形状为 (3,) 的张量\nc = torch.ones(3)       # 包含 [1., 1., 1.]，形状 (3,)\nprint(\"c 形状:\", c.shape)\n\ntry:\n    D = A + c  # 最后一维 4 vs 3，不匹配\nexcept RuntimeError as e:\n    print(\"广播错误:\", e)\n```\n\n运行上面的代码，你会看到 `C` 每行确实是 `[2.,3.,4.,5.]`，而 `A + c` 抛出错误信息，提示最后维度是 4 和 3 无法广播。\n\n**关键点小结**：\n- 广播让你避免手动 `.repeat()` 或 `.expand()`，代码更干净。\n- 它不会真的复制数据，只是虚拟扩展，节省内存。\n- 规则核心：从右往左比，每个维度要么相等，要么有一个是 1（或缺失）。\n\n现在你理解了广播，后面定义损失函数、对批数据加偏置、甚至 transformer 里的 mask 相加，都会反复用到这个机制，它已经是自然而然的事了。",
+      "8": "这节课我们要玩点“有记忆”的运算。先别被“梯度”“计算图”这些词吓到，它们其实和你记账本、录视频的道理一模一样。\n\n---\n\n## 1. 先来一个生活化类比\n\n想象你在厨房照着菜谱做一道菜。  \n平时你只是按部就班：洗菜→切菜→下锅→调味→出锅，做完就完了。  \n但今天你多了一个任务：**你要记录每一刀、每一勺是怎么影响最终味道的**，因为你想知道——  \n“如果我把盐少放一克，汤会变淡多少？”  \n“如果火候调低 10 度，肉会老会嫩？”\n\n于是你开始 **每一步都拿小本子记下来**：\n\n- 原料是什么（输入）\n- 你怎么处理它的（运算）\n- 处理完得到了什么（中间结果）\n- 这个中间结果又是下一步的原料……\n\n等你把菜做完，你就能 **倒着往回推**：  \n“出锅的味道变咸了 2 分 ← 是因为上一步加盐时多放了 3 克 ← 是因为你称盐时秤上显示 3 克……”\n\n这个 **倒推过程** 就是 **求梯度**。  \n而那张写满“先干啥、后干啥、谁生了谁”的小本子，就是 **计算图**。\n\n**`requires_grad=True`** 就是你跟 PyTorch 说：“请帮我记账，我需要倒推！”\n\n---\n\n## 2. 这一步到底要做什么\n\n之前我们所有的运算，都是“算完就忘”——  \n`a + b` 算出一个结果，Python 不会记住这个结果是怎么来的。  \n这在深度学习里不够用，因为我们需要 **调整参数** 让模型变好。\n\n**调整参数** 靠的是“如果我把这个数字调大一点点，最终结果会变大还是变小？变多少？”  \n这个“变多少”就是 **梯度**，而计算梯度需要 **知道运算的历史**。\n\n所以这一步我们要：\n\n1. **开启记账模式**：创建张量时设置 `requires_grad=True`。\n2. **正常做运算**：像之前一样做加减乘除平方。\n3. **观察 PyTorch 都记了什么**：看看 `grad_fn`（梯度函数）属性里存的是什么。\n\n这会让你第一次看到，原来每个张量身上都可以长出一条“它是怎么来的”这条链。\n\n---\n\n## 3. 类比与专业术语逐一对应\n\n| 生活中的说法 | PyTorch 里的说法 | 通俗解释 |\n|:---|:---|:---|\n| 做菜要用到的原材料 | **叶子张量（leaf tensor）** | 我们自己创建的、不再依赖别的张量的那个数。比如上面代码里的 `x`。 |\n| 你每一步操作（切、炒、加盐） | **运算 / 算子（operation）** | 比如平方 `**`、加法 `+`、乘法 `*`。 |\n| 小本子上记的“炒这一步是用大火” | **计算图节点（computation graph node）** | 每个运算都会生成一个节点，记录“这是什么运算”以及“输入是什么”。 |\n| “出锅偏咸”能倒推回“盐多了” | **反向传播 / 求梯度（backward）** | 从最终结果往回算，算出每个输入对输出的影响大小。 |\n| 记账模式开关 | **requires_grad** | 设为 `True` 就是告诉 PyTorch “这个值我要调，所以请记住所有用到它的运算”。 |\n| 本子上记录的一次操作 | **grad_fn** | 每个张量身上都挂着一个“我是怎么来的”标签，比如 `AddBackward0` 表示“我是加法变出来的”。 |\n\n**什么是梯度？**  \n梯度就是“输出对输入的敏感程度”。  \n比如 `y = 2*x`，当 `x` 变大 1 个单位时，`y` 变大 2 个单位。这个“2”就是 `y` 对 `x` 的梯度。  \nPyTorch 能自动帮你算出这个数，这就是 **自动微分**。\n\n---\n\n## 4. 用一个小数字例子，逐步算出结果\n\n我们不用公式推导，就用最笨的方法感受一下“记账”和“倒推”。\n\n就拿你环境里的代码来说：\n\n```python\nx = torch.tensor(2.0, requires_grad=True)   # 输入：2，开启记账\ny = x ** 2 + 3 * x + 1                      # 运算\nz = y * 2                                    # 再运算\n```\n\n我们来一步步拆解，并同时看“怎样倒推”。\n\n**正向（做菜）过程：**\n\n1. `x = 2`\n2. `x ** 2` → 2² = 4  \n   （附一张标签：我是 x 平方得来的）\n3. `3 * x` → 3 × 2 = 6  \n   （标签：我是 3 乘 x 得来的）\n4. `x**2 + 3*x` → 4 + 6 = 10  \n   （标签：我是两个数加起来得来的）\n5. `+ 1` → 10 + 1 = 11，这就得到 `y = 11`  \n   （标签：我是加 1 得来的）\n6. `y * 2` → 11 × 2 = 22，得到 `z = 22`  \n   （标签：我是乘法得来的）\n\n现在，每个数字都可以看它的“出生证明”：\n\n- `y.grad_fn` 会显示 `<AddBackward0>` → “我是加法算出来的”（第 4、5 步整体是一个加法节点）\n- `z.grad_fn` 会显示 `<MulBackward0>` → “我是乘法算出来的”\n\n**反向（倒推）过程（现在你只需感受，不必手算）**\n\n如果我们调用 `z.backward()`，PyTorch 就会从 `z` 开始往回推：\n\n- “我 z 是由 y×2 算出来的，所以如果 z 变动 1 单位，y 会变动 2 倍”（反向乘 2）\n- 再往前到 y，y 是由 x² + 3x + 1 得来的，分别对 x 求影响……\n\n最后它会算出 `x` 应该承担多少“责任”，存到 `x.grad` 里。  \n这个“责任数字”就是 **梯度**。\n\n在这个例子里，`x.grad` 最终会等于 `x` 处导数：`2*x + 3` 再乘以 y 到 z 的 2 倍，即 `2*(2*2+3) = 14`。\n\n（你现在不需要理解导数怎么算，只要懂这个方向感就行：正向做一遍，反向追一遍。）\n\n---\n\n## 5. 可运行代码 + 中文注释\n\n把下面的代码放在你已经配好 PyTorch 的环境里运行。\n\n```python\nimport torch\n\n# --- 第 1 步：开启记账模式 ---\n# 创建一个标量（0 维张量）值为 2.0，并要求 PyTorch 跟踪它的所有操作\nx = torch.tensor(2.0, requires_grad=True)\n\n# --- 第 2 步：做运算，就像之前学的元素运算一样 ---\n# 但这次 PyTorch 会暗中搭建一张“计算图”\ny = x ** 2 + 3 * x + 1   # 等价于 y = x² + 3x + 1\nz = y * 2                # 再乘 2\n\n# --- 第 3 步：观察“出生证明” ---\n# 因为 x 需要梯度，所以从 x 派生出来的 y 和 z 也会“传染”上需要梯度的属性\nprint(\"y 是否需要梯度？\", y.requires_grad)   # True\nprint(\"z 是否需要梯度？\", z.requires_grad)   # True\n\n# grad_fn 就是记录“我是怎么来的”那个小标签\nprint(\"y 的出生证明：\", y.grad_fn)   \n# 输出类似：<AddBackward0 object at 0x...>\n# 意思是：y 是通过“加法”运算得来的（包含了 x²+3x 再 +1 的多个加法）\n\nprint(\"z 的出生证明：\", z.grad_fn)   \n# 输出类似：<MulBackward0 object at 0x...>\n# 意思是：z 是通过“乘法”运算得来的\n\n# --- 第 4 步（可选看看，不是本节重点）：真的算出梯度 ---\n# 调用 backward() 会从 z 开始，沿着计算图往回到 x，算出 z 对 x 的梯度\nz.backward()\nprint(\"x 的梯度值（z 对 x 的变化率）：\", x.grad)  \n# 数学上这里是 14.0，你可以验证\n```\n\n**运行后你应该看到：**\n\n```\ny 是否需要梯度？ True\nz 是否需要梯度？ True\ny 的出生证明： <AddBackward0 object at 0x...>\nz 的出生证明： <MulBackward0 object at 0x...>\nx 的梯度值（z 对 x 的变化率）： 14.0\n```\n\n---\n\n**一句话总结这步的新东西**  \n以前我们只关心“算出来多少”，现在我们开启了一个开关（`requires_grad=True`），让 PyTorch 在运算时顺便搭一条“历史记录链”（计算图）。这个链使得以后可以自动求出“输出对输入的敏感度”（梯度），而那个敏感度就是深度学习里调整参数的指南针。\n\n你已经看到 `grad_fn` 里躺着 `AddBackward0`、`MulBackward0` 这些名字了，下一步你就会亲手让它们“倒着转”起来。有任何一步不够清楚，我们随时可以停在这里用更慢的速度再描一遍。",
+      "9": "好，我们走到这一步，就像是给一台精密仪器安装了一个“自动问诊”功能。你不仅能让机器算结果，还能让它告诉你：如果我稍微拧动这个输入旋钮，输出会往哪个方向变、变化多快。这就是 PyTorch 的 **自动微分** 与 **反向传播**。\n\n---\n\n## 1. 生活化类比：把算数过程变成多米诺骨牌\n\n想象你面前有一长串竖着的多米诺骨牌，每一张牌代表一个运算步骤：\n\n- 第一张牌是 `x`（初始值 `2.0`）\n- 推倒它后，会触发下一张牌：`x²` （得到 `4.0`）\n- 再下一张牌：`3*x` （得到 `6.0`）\n- 最后所有分支汇聚成一张终牌 `y = x² + 3*x + 1`（得到 `11.0`）。\n\n现在，你做完一遍“正向推倒”（正向传播）得到了总结果 `y`。但你突然好奇：**如果我一开始把第一张牌多推一丁点儿（让 `x` 稍微变大一点），最后的 `y` 会多倒多远呢？** 这个“多倒多远”就是 **梯度**（derivative，变化率）。\n\n在现实里你得蹲下来一张一张往回反推，计算每张牌对最终结果的影响。但 PyTorch 的 `backward()` 就像一个会飞的小精灵，它会沿着牌倒下的相反路径自动往回跑，把每张牌的影响力（灵敏度）算出来，然后记在对应牌背后的笔记本（`x.grad`）上。\n\n---\n\n## 2. 这一步到底做了什么？——自动求导与梯度记录\n\n在步骤 9 中，你已经学会了让一个张量开启 **“我需要梯度”**（`requires_grad=True`），并且看到正向计算时 PyTorch 自动搭建了一张 **计算图**（Computation Graph，就是多米诺骨牌的连接图）。这一步我们要“反向使用”这张图：\n\n- 对**最终结果** `y` 调用 `.backward()`，相当于告诉 PyTorch：“从现在这个结果往回想，把所有需要梯度的输入张量（像 `x`）的梯度都算出来”。\n- PyTorch 会自动沿着计算图反向遍历，应用链式法则（chain rule，就是“每张牌的影响乘以下一张牌的影响”）算出导数。\n- 最后，`x` 的梯度存放在 **`x.grad`** 这个属性里。你可以打印它，看到 `dy/dx`（`y` 对 `x` 的变化率）在 `x=2.0` 处的具体数值。\n\n**为什么要关心梯度？**  \n因为将来在训练神经网络时，我们有一个目标叫 **损失函数**（loss，衡量预测有多不准），我们要通过调整参数让损失变小。梯度就是告诉我们：**往哪个方向调参数，损失能下降得最快**。这一步就是在学会怎样拿到这个“方向指示”。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活类比               | 专业术语                                 | 解释 |\n|------------------------|------------------------------------------|------|\n| 一整列多米诺骨牌       | 计算图（Computation Graph）              | 记录所有运算前后依赖关系的数据结构 |\n| 向前推倒骨牌得到 `y`   | 正向传播（Forward Pass）                 | 按顺序计算输出 |\n| 从终牌往回飞，算影响力 | 反向传播（Backward Pass）                | 从输出端向输入端遍历计算图，计算梯度 |\n| 每张牌对最终结果的影响力 | 梯度（Gradient） / 导数（Derivative）  | 输出对每个输入的偏导数，记作 `dy/dx` |\n| 把影响力记在牌背后的本子 | `.grad` 属性                           | 存储在该张量对象内的梯度值 |\n| 用橡皮擦擦掉本子再重算 | `.grad.zero_()`                         | 梯度清零，以免与下一轮计算累加 |\n\n---\n\n## 4. 用一个极小数字例子手算全过程\n\n我们定义：\n```\nx = 2.0\ny = x² + 3x + 1\n```\n正向计算：\n```\ny = 2.0² + 3 × 2.0 + 1 = 4 + 6 + 1 = 11.0\n```\n我们现在想知道，在 `x = 2.0` 这个点上，如果 `x` 增加一个非常小的量，`y` 大约会增大几倍？其实就是求导数：\n```\ndy/dx = 2x + 3\n```\n当 `x = 2.0` 时：\n```\ndy/dx = 2 × 2 + 3 = 7\n```\n所以在 `x=2.0` 这个点上，`x` 每增加 `0.1`，`y` 大约增加 `0.7`。\n\n**在 PyTorch 里你不需要手算这个导数**，只需要调用 `y.backward()`，然后查看 `x.grad`，它就自动给你算出了这个 `7`。\n\n---\n\n## 5. 代码逐行讲解（可运行）\n\n```python\nimport torch\n\n# 上一节已经学过 requires_grad ，它像给张量贴个“请监控我”的标签\nx = torch.tensor(2.0, requires_grad=True)\n\n# 正向传播：搭建计算图，y = x**2 + 3*x + 1\ny = x ** 2 + 3 * x + 1\nprint(\"y =\", y.item())  # 输出 11.0\n\n# 魔法时刻：反向传播！\n# 自动沿着计算图往回走，计算 x 的梯度并存入 x.grad\ny.backward()\n\n# 打印梯度，应该就是 dy/dx = 2x + 3 在 x=2 时的值：7\nprint(\"第一次 backward 后 x.grad =\", x.grad.item())  # 7.0\n\n# 重要陷阱：PyTorch 默认梯度是累加的（为了适应批量梯度、多任务等场景）\n# 如果再执行一次 backward 而不清零，梯度会变成 14\n# 下面演示正确的清零方法，以便获得干净的梯度\nx.grad.zero_()   # 把笔记本擦干净\n\n# 再次反向传播\ny.backward()\nprint(\"清零后再 backward 得到的 x.grad =\", x.grad.item())  # 还是 7.0\n\n# 注意：再次 y.backward() 之前没有重新正向计算，因为 y 还是基于原来的 x 生成的，\n# 所以计算图还在，我们可以多次 backward（但每次 backward 后计算图默认会被释放，\n# 除非设置 retain_graph=True，这个我们后续再遇）。\n```\n\n运行这段代码，你会看到输出：\n```\ny = 11.0\n第一次 backward 后 x.grad = 7.0\n清零后再 backward 得到的 x.grad = 7.0\n```\n\n---\n\n### 关键点总结\n\n1. **`y.backward()`** 触发反向传播，计算所有设置了 `requires_grad=True` 的叶子张量（如 `x`）的梯度。\n2. **`x.grad`** 中存的就是 `dy/dx` 在你当前输入值处的数值。\n3. **梯度累加**：多次 `backward()` 会导致梯度叠加，所以要养成在每次新的反向传播前调用 **`x.grad.zero_()`** 清零的习惯（训练循环中尤其重要）。\n\n从此以后，你可以对任何复杂的运算网络说：“请告诉我每个输入对最终结果的影响有多大”，而 PyTorch 会在一瞬间完成所有微积分计算——这就是深度学习的魔法基础。",
+      "10": "好，我们今天就来做一次“验算”——就像小时候做完算术题要自己再算一遍，看看计算机算的和我们手算的一不一样。在这里，PyTorch 的自动微分（autograd）像一位“心算大师”，能瞬间告诉你函数在每个变量上的变化率（梯度）；而我们自己拿起纸笔用导数公式老老实实算一遍，这就是“解析法”。把这两者的结果放在一起比较，就叫“验证梯度”。如果它们一致，我们心里就踏实了：计算图构建和梯度传播没问题。\n\n---\n\n## 1. 生活化类比\n\n想象你在一个起伏不平的草地上，地面上有一个温度分布，现在你站在点 (x₁, x₂) = (1, 2) 的位置。温度函数是\n```\n温度 = f(x₁, x₂) = x₁² + 3*x₁*x₂ + x₂²\n```\n你想知道：**从你脚下开始，往东（x₁ 方向）和往北（x₂ 方向）各移动一小步，温度会怎样变化？** 这个变化率就是梯度。\n\n有两个途径知道答案：\n- **途径A（自动微分）**：你手里有一个高科技温度计（PyTorch），它不仅能测当前温度，还能在你向前、向左微微移动探头时，瞬间告诉你两个方向上的温度变化率。这就是调用 `f.backward()` 后得到的 `x.grad`。\n- **途径B（解析法）**：你掏出纸笔，对温度公式分别求偏导（也就是分别看 x₁ 和 x₂ 单独变化时温度怎么变），得到两个公式，然后代入 (1, 2) 算出具体数字。这就是 `analytic_grad` 的计算。\n\n最后你对比一下温度计读数和手算结果，如果一致，就大喊一声：“验证成功！” 这说明温度计没有故障，以后复杂函数你也可以放心让温度计去算。\n\n---\n\n## 2. 这一步到底要做什么\n\n在之前的步骤里，你已经让 PyTorch 对 **单个变量 x**（标量）的函数自动求过一次梯度。但那毕竟只有一个变量，函数是 y = x² + 3x + 1，梯度就是一个数。\n\n现在我们要“升级”：**输入不再是一个数，而是一个向量（两个分量）**，函数也变成了包含 x₁ 和 x₂ 的表达式。此时 PyTorch 会同时算出**每个分量上的变化率**，也就是一个和输入形状相同的梯度向量。我们用 `f.backward()` 得到这个向量，存于 `x.grad` 里。\n\n为了让这个自动求导的结果不是魔法，我们用最笨的办法再算一遍：写出 `f` 对 `x₁` 和 `x₂` 的偏导数公式（这步我们手动做），然后把输入值代进去，得到一个和 `x.grad` 形状相同的向量。最后用 `torch.allclose()` 比较两者是否非常接近（允许一点点浮点数误差），输出 `True` 就说明 autograd 工作正常。\n\n**新增的重点**：  \n- 体会**多元函数求梯度**。梯度不再是一个数，而是各个方向偏导数组成的向量。  \n- 学会用“解析法”验证梯度，这在调试自己的模型时非常有用——你可以挑一个简单例子手算，确保你的损失函数和计算图连接正确。  \n- 认识 `torch.allclose()`，它是比较两个浮点张量是否“差不多相等”的安全方式。\n\n---\n\n## 3. 类比与专业术语对应\n\n| 生活概念             | 程序/数学术语                      | 解释                                                                 |\n|----------------------|-----------------------------------|----------------------------------------------------------------------|\n| 温度场               | 函数 `f(x₁, x₂)`                  | 我们关心的输出值，取决于两个输入                                     |\n| 站在点 (1,2)         | `x = torch.tensor([1.0, 2.0])`    | 输入是一个一维张量（向量），包含两个坐标                             |\n| 往东走一微米温度变化 | 偏导数 ∂f/∂x₁                     | 单独改变第一个变量时 f 的变化率                                     |\n| 往北走一微米温度变化 | 偏导数 ∂f/∂x₂                     | 单独改变第二个变量时 f 的变化率                                     |\n| 高科技温度计的读数   | 自动微分的梯度 `x.grad`           | `f.backward()` 后自动计算并存储在输入张量的 `.grad` 属性中           |\n| 手算公式            | 解析梯度 `analytic_grad`          | 我们先用纸笔求导得到公式，再代入具体数值算出来的向量                 |\n| 读数对比             | `torch.allclose(x.grad, analytic_grad)` | 检查两个张量是否在误差范围内相等，返回布尔值                        |\n\n---\n\n## 4. 小数字例子，逐步验算\n\n给定：\n```python\nx = torch.tensor([1.0, 2.0], requires_grad=True)\nf = x[0]**2 + 3*x[0]*x[1] + x[1]**2\n```\n即：\n- x₁ = 1.0\n- x₂ = 2.0\n- f = x₁² + 3·x₁·x₂ + x₂² = 1² + 3·1·2 + 2² = 1 + 6 + 4 = **11**\n\n现在我们要算 f 对 x₁ 的偏导数（把 x₂ 当常数）和对 x₂ 的偏导数（把 x₁ 当常数），就像分别对每个变量求导：\n\n① **∂f/∂x₁**  \n把 x₂ 看作常数，对 x₁ 求导：  \n`x₁²` 的导数是 `2x₁`  \n`3x₁x₂` 对 x₁ 求导（x₂ 是常数）得到 `3x₂`  \n`x₂²` 与 x₁ 无关，导数为 0  \n所以 ∂f/∂x₁ = **2x₁ + 3x₂**\n\n② **∂f/∂x₂**  \n把 x₁ 看作常数，对 x₂ 求导：  \n`x₁²` 导数为 0  \n`3x₁x₂` 对 x₂ 求导得到 `3x₁`  \n`x₂²` 导数是 `2x₂`  \n所以 ∂f/∂x₂ = **3x₁ + 2x₂**\n\n代入 x₁=1, x₂=2：\n- ∂f/∂x₁ = 2*1 + 3*2 = 2 + 6 = **8**\n- ∂f/∂x₂ = 3*1 + 2*2 = 3 + 4 = **7**\n\n因此解析法算出的梯度向量为 `[8, 7]`。\n\n现在让 PyTorch 自动微分：  \n`f.backward()` 后，`x.grad` 也会是 `tensor([8., 7.])`。比较两者，完全匹配，得到 `True`。\n\n---\n\n## 5. 可运行代码与逐行注释\n\n```python\nimport torch\n\n# 创建一个需要梯度的张量，包含两个数值，作为输入变量\nx = torch.tensor([1.0, 2.0], requires_grad=True)\n# x 的内容：[1.0, 2.0]，shape 为 [2]\n# requires_grad=True 告诉 PyTorch：\"这个量以后要用来计算梯度\"\n\n# 定义函数 f，这里使用了 x[0] 和 x[1] 进行运算\nf = x[0]**2 + 3 * x[0] * x[1] + x[1]**2\n# f 的表达式相当于：f = x1^2 + 3*x1*x2 + x2^2\n\n# 执行反向传播，计算 f 对每个 x 的偏导数\nf.backward()\n# 梯度值会自动存入 x.grad 中\n\n# 手动计算解析梯度，公式来源于对 f 分别求偏导\n# ∂f/∂x1 = 2*x1 + 3*x2\n# ∂f/∂x2 = 3*x1 + 2*x2\nanalytic_grad = torch.tensor([2*x[0] + 3*x[1],\n                               3*x[0] + 2*x[1]])\n# 注意这里因为 x 仍然带着 requires_grad，但做普通的运算时，我们可以用 .detach() 或直接用数据值，但简单起见，这样也可以产生一个新张量\n\nprint('Autograd 自动计算的梯度:', x.grad)\nprint('解析法手动计算的梯度:', analytic_grad)\n\n# 使用 torch.allclose 比较两者是否近似相等（避免浮点误差导致的不相等）\nmatch = torch.allclose(x.grad, analytic_grad)\nprint('两者是否匹配:', match)   # 期望输出 True\n```\n\n**补充说明**：  \n- `x.grad` 是一个与 `x` 形状相同的张量，代表每个分量上的梯度。本例中 `x` 是 `[2]`，所以梯度也是两个元素。  \n- 如果输入是更高维的张量，`backward()` 同样会计算一个同形状的梯度张量。  \n- 解析法的公式不要背，重点在于你会求偏导，然后把公式翻译成代码，再和 autograd 结果对比，这样就能验证自己的求导思路或计算图是否正确。  \n- 在实际深度学习中，我们经常用这种小例子检查自定义的损失函数或网络层的梯度，避免训练时出问题却不知从何查起。  \n\n现在你不仅会“看”自动微分的输出，还会自己动手验算它了。这就保证了我们后续在用更复杂的张量和运算时，心底有数，信任这个自动微分引擎。",
+      "11": "我们打个比方，把“梯度”想象成山的坡度。如果你站在山坡上的某个点，想知道脚下的坡到底有多陡，可以有两种办法：\n\n- **解析法**：你手里有一张标注了等高线的精确地图，还掌握了微积分公式，能直接算出这个点的坡度数值。这就像 PyTorch 的自动微分（autograd），它沿着你构建的计算图，用链式法则一口气把导数算出来。\n- **数值法**：你什么公式都没有，就亲自往前走一小步，测一下高度变化；再往后走一小步，测一下高度变化，然后用“高度差 ÷ 水平距离”来估算坡度。这听起来笨，但非常直观，而且几乎不会错。\n\n这一步“数值梯度验证”，就是用最老实、最机械的办法，去验证自动微分给的结果是不是靠谱。这就好比用脚步丈量一次，来检查你的地图和公式是否画对了。\n\n---\n\n### 这一步到底要做什么？\n\n我们写一个自定义函数 `numeric_grad(f, x, eps=1e-5)`，它会：\n1. 接收一个函数 `f` 和一个张量 `x`（假设 `x` 是需要求导的变量，里面可以有好几个数）。\n2. 不依赖 PyTorch 的 `backward()`，而是自己动手，对 `x` 里的**每一个元素**都扰动一点点（加一个极小量 `eps`），然后计算 `f` 在新位置的值。\n3. 用**中心差分公式**估算导数：  \n   \\[\n   \\text{梯度} \\approx \\frac{f(x+eps) - f(x-eps)}{2 \\times eps}\n   \\]\n4. 把每个元素的导数拼回原来的形状，得到一个纯数值计算出的梯度张量。\n5. 最后，用这个数值梯度跟 `x.grad`（自动微分的结果）比较，如果两者非常接近，就说明自动微分正确。\n\n为什么需要这一步？因为在深度学习里，模型复杂、参数超多，你没法手动推导每一个梯度。所以你需要相信 autograd 的结果。而数值梯度虽然慢，但它几乎不需要推导，只要函数能算出值，就能给出可信的梯度。用它来做“金标准”，就能帮我们建立起对自动微分的信心。\n\n---\n\n### 类比一一对应\n\n| 类比概念 | 对应专业内容 |\n|----------|--------------|\n| 山的坡度 | 函数在某一点处的**梯度（导数）** |\n| 站在山坡上某点 | 当前输入张量 `x` 的值，比如 `[1.5, 2.5]` |\n| 往前走一小步、往后走一小步 | 给 `x` 的某个元素加 `eps`、减 `eps`，得到 `x+eps`、`x-eps` |\n| 测量两次高度，再除以水平距离 | 计算 `(f(x+eps) - f(x-eps)) / (2*eps)`，这叫作**中心差分** |\n| 精确地图 + 微积分公式 | PyTorch 自动微分（`backward()`），通过链式法则解析计算 |\n| 用脚步丈量验证地图 | 用 `numeric_grad` 函数得出的数值梯度，比对 `x.grad`，确认 `torch.allclose(...)` 为 True |\n\n---\n\n### 一个小数字例子，逐步算出结果\n\n咱们就用步骤中定义的函数：\n\\[\nf(v) = v_0^2 + 3\\,v_0\\,v_1 + v_1^2\n\\]\n其中 `v = [v0, v1]`，现在 `x = [1.5, 2.5]`。\n\n**1. 自动微分算出的梯度（之前步骤已经会了）：**\n- 对 \\(v_0\\) 求导：\\(2v_0 + 3v_1\\)，代入得 \\(2\\times1.5 + 3\\times2.5 = 3 + 7.5 = 10.5\\)\n- 对 \\(v_1\\) 求导：\\(3v_0 + 2v_1\\)，代入得 \\(3\\times1.5 + 2\\times2.5 = 4.5 + 5 = 9.5\\)\n所以解析梯度（也是 autograd 给的）是 `[10.5, 9.5]`。\n\n**2. 数值梯度验证过程（假设 eps = 0.01，只用来说明思路，实际代码中用 1e-5）：**\n\n- 对于 `v0`，保持 `v1 = 2.5` 不动：\n  - 给 `v0` 加 eps：`v0+0.01 = 1.51`  \n    \\(f(1.51, 2.5) = 1.51^2 + 3\\cdot1.51\\cdot2.5 + 2.5^2 = 2.2801 + 11.325 + 6.25 = 19.8551\\)\n  - 给 `v0` 减 eps：`v0-0.01 = 1.49`  \n    \\(f(1.49, 2.5) = 1.49^2 + 3\\cdot1.49\\cdot2.5 + 2.5^2 = 2.2201 + 11.175 + 6.25 = 19.6451\\)\n  - 数值梯度 ≈ \\((19.8551 - 19.6451) / 0.02 = 0.21 / 0.02 = 10.5\\)  \n    完美吻合！\n\n- 对于 `v1`，保持 `v0 = 1.5` 不动：\n  - `v1+0.01 = 2.51`：\\(f = 1.5^2 + 3\\cdot1.5\\cdot2.51 + 2.51^2 = 2.25 + 11.295 + 6.3001 = 19.8451\\)\n  - `v1-0.01 = 2.49`：\\(f = 2.25 + 3\\cdot1.5\\cdot2.49 + 2.49^2 = 2.25 + 11.205 + 6.2001 = 19.6551\\)\n  - 数值梯度 ≈ \\((19.8451 - 19.6551) / 0.02 = 0.19 / 0.02 = 9.5\\)  \n    又是完美吻合。\n\n中央差分用 `2*eps` 做分母，可以抵消掉一阶误差，比只加一边准确很多。真实代码里 `eps` 是 1e-5，精度足够验证 autograd。\n\n---\n\n### 可运行代码与逐行解释\n\n```python\ndef numeric_grad(f, x, eps=1e-5):\n    # 1. 将 x 彻底脱离计算图：clone() 复制一份, detach() 切断梯度连接\n    #    requires_grad_(False) 确保新张量不会参与自动微分\n    x = x.clone().detach().requires_grad_(False)\n    \n    # 2. 创建一个形状和 x 完全相同、全零的张量，用来存放数值梯度\n    grad = torch.zeros_like(x)\n    \n    # 3. 对 x 中的每一个元素逐个计算梯度\n    for i in range(x.numel()):           # numel() 返回元素总数（不管形状）\n        # 先将 x 展平为一维，方便索引\n        x_flat = x.view(-1)\n        \n        # 保存原始值，算完要恢复\n        old = x_flat[i].item()\n        \n        # 4. 中央差分：先加 eps 计算 f(x+eps)，再减 eps 计算 f(x-eps)\n        x_flat[i] = old + eps\n        fp = f(x).item()                 # f(x+eps)\n        \n        x_flat[i] = old - eps\n        fm = f(x).item()                 # f(x-eps)\n        \n        # 5. 中心差分公式： (f(x+eps) - f(x-eps)) / (2*eps)\n        grad.view(-1)[i] = (fp - fm) / (2 * eps)\n        \n        # 6. 一定要把元素恢复原值，否则会影响下一次循环\n        x_flat[i] = old\n    \n    return grad\n\n\n# 测试：还是用之前步骤里检验过的同一个函数\nx = torch.tensor([1.5, 2.5], requires_grad=True)\n\n# 定义函数 f(v) = v0^2 + 3*v0*v1 + v1^2\nf = lambda v: v[0]**2 + 3*v[0]*v[1] + v[1]**2\n\n# 自动微分\ny = f(x)\ny.backward()                              # 计算梯度，存入 x.grad\nprint('Autograd:', x.grad)                # [10.5, 9.5]\n\n# 数值梯度\nnum_grad = numeric_grad(f, x)\nprint('Numerical:', num_grad)\n\n# 比较：allclose 会检查两者是否在给定容差 atol 内几乎相等\nprint('Close:', torch.allclose(x.grad, num_grad, atol=1e-4))\n# 输出 True，说明自动微分完全正确\n```\n\n**关键细节再强调：**\n- `clone().detach().requires_grad_(False)` 这条链式操作，保证我们在“手动测量”的时候，不会意外影响到原来的计算图和梯度。\n- `x_flat = x.view(-1)` 把任何形状的张量拉平成一维，这样写循环就能统一处理，不管 `x` 是向量、矩阵还是更高维。\n- 循环里每次只改变一个元素，并立即恢复，保证其他元素不变。\n- `(fp - fm) / (2*eps)` 是中心差分，比前向差分 `(f(x+eps)-f(x))/eps` 更精确，误差是 `eps²` 级别。\n\n通过这一步，你不仅能检查 autograd 的准确性，还亲手实现了一个小巧的梯度验证工具。将来遇到复杂的自定义函数、或者怀疑梯度算错的时候，都可以靠这个数值方法排查问题。它虽然不能直接用来训练（太慢），但它是所有自动微分背后的“真理检验机”。",
+      "12": "我们已经会单独追踪一个标量 \\( x \\) 的梯度，也看过如何对一个自定义表达式（例如 \\( x_1^2 + 3x_1x_2 + x_2^2 \\)）做自动微分。现在要迈出的一小步是：**对一个随机生成的向量，逐元素算平方再求和，让 PyTorch 自动算出梯度，然后我们自己用笔算验证一遍**。这一步讲的就是这个“验证”过程。\n\n---\n\n## 1. 生活化类比：一篮子苹果的重量\n\n想象你面前有 3 个苹果，它们的重量分别是未知的 \\( x_1, x_2, x_3 \\)（单位：千克）。  \n你关心的是 **“每个苹果重量的平方总和”** ——比如为了计算某个物理上的能量。\n\n- 如果第一个苹果的重量增加一丁点（比如 0.001 千克），这个“平方和”会增加多少？\n- 如果第二个苹果变重一点点，平方和又会增加多少？\n\n这个“增加的速度”就是数学里的**梯度（导数）**。对于“所有苹果重量平方的和”这个函数，我们可以口算出来：  \n对第一个苹果的导数 = \\( 2 \\times x_1 \\)；对第二个 = \\( 2 \\times x_2 \\)；对第三个 = \\( 2 \\times x_3 \\)。\n\n现在我们让 PyTorch 自动算，然后对比一下它算得对不对。如果对了，就验证了自动微分在这个例子下是准确的。\n\n---\n\n## 2. 这一步到底要做什么\n\n我们分三步：\n\n1. **生成一个随机向量** `x`（含 3 个数），并且告诉 PyTorch：“这些数将来需要求梯度”（`requires_grad=True`）。\n2. **定义运算**：  \n   - 先让每个数平方（逐元素 `**2`），得到一个同样长度的向量 `[x₁², x₂², x₃²]`。  \n   - 再用 `.sum()` 把所有平方加在一起，得到一个**标量** `y`（单个数字）。  \n   （必须把结果变成标量才能直接调用 `.backward()` 去自动求每个 `xᵢ` 的梯度。）\n3. **自动求导 + 手动验证**：  \n   - 调用 `y.backward()`，梯度会被存入 `x.grad`。  \n   - 我们手动按公式 `expected_grad = 2 * x` 算出理论梯度。  \n   - 用 `torch.allclose` 检查两者是否几乎相等。如果相等，就证明自动微分算对了。\n\n---\n\n## 3. 类比和专业术语一一对应表\n\n| 类比中的概念                         | 代码 / 专业术语                          | 解释（已学过的会简短提醒）                                                                 |\n| ------------------------------------ | --------------------------------------- | ----------------------------------------------------------------------------------------- |\n| 3个苹果的重量                        | `x = torch.randn(3, requires_grad=True)` | `randn(3)` 随机生成3个服从标准正态分布的数；`requires_grad=True` 开启梯度记录。           |\n| 每个苹果重量的平方                   | `x ** 2`                                | 你已经学过的**逐元素运算**，形状不变，每个数变成自己的平方。                              |\n| 把所有平方加在一起，得到一个总能量   | `.sum()`                                | **新操作**：这是一个**降维聚合**，把一个向量的所有元素相加，得到单个数字（标量）。只有标量才能直接 `backward` 算出每个输入分量的梯度。 |\n| “增加的速度”                         | 梯度 (`x.grad`)                         | 你已经知道：`y.backward()` 会把 y 对 x 的导数自动存入 `x.grad`，目前每个分量各有一个导数。 |\n| 手动计算每颗苹果重量变化时总能量变化 | `expected_grad = 2 * x`                 | 数学上，\\( \\frac{\\partial}{\\partial x_i} (x_1^2+x_2^2+x_3^2) = 2x_i \\)，所以整个梯度就是 `2 * x`。 |\n| 检查两者是否几乎一样                 | `torch.allclose(x.grad, expected_grad)` | 因为浮点数计算会有微小误差，不用 `==`，而是用 `allclose` 在容差范围内判断是否相等。      |\n\n---\n\n## 4. 一个小数字例子，逐步算出结果\n\n假设我们不用随机数，而是手动给定 `x = [1.0, 2.0, 3.0]`，一步步看看会发生什么。\n\n- **输入**：  \n  `x = [1.0, 2.0, 3.0]`（三个苹果的重量）。\n\n- **平方**：  \n  `x² = [1.0, 4.0, 9.0]`。\n\n- **求和**：  \n  `y = 1.0 + 4.0 + 9.0 = 14.0`。\n\n- **PyTorch 自动求导**：  \n  反向传播时，`y.backward()` 会沿着计算图算出每个 `xᵢ` 的导数：  \n  - 对 `x₁` ：`2 * 1.0 = 2.0`  \n  - 对 `x₂` ：`2 * 2.0 = 4.0`  \n  - 对 `x₃` ：`2 * 3.0 = 6.0`  \n  所以 `x.grad` 会是 `[2.0, 4.0, 6.0]`。\n\n- **手动计算**：  \n  `2 * x = [2.0, 4.0, 6.0]`。\n\n- **对比**：二者完全一致，说明自动微分结果正确。\n\n---\n\n## 5. 可运行代码及逐行中文注释\n\n```python\nimport torch\n\n# 1. 创建一个包含3个随机数的向量，并开启梯度记录\n#    randn 会生成服从标准正态分布的随机数，避免人为设计特定的数值\nx = torch.randn(3, requires_grad=True)\n\n# 2. 定义运算：每个元素平方，再求和，得到一个标量 y\n#    **2 是逐元素平方，.sum() 把向量所有元素加起来变成单个数字\ny = (x ** 2).sum()   # 等价于 x1^2 + x2^2 + x3^2\n\n# 3. 反向传播，自动计算 y 对 x 每一个元素的导数（梯度）\ny.backward()\n\n# 4. 按照数学公式手动计算期望的梯度\n#    因为 d(x_i^2)/dx_i = 2*x_i, 对每个元素求导得到整个向量 2*x\nexpected_grad = 2 * x\n\n# 5. 打印自动微分得到的梯度和手动计算的期望梯度\nprint('x.grad:', x.grad)           # 自动微分的结果，存在 x 的 grad 属性里\nprint('expected:', expected_grad) # 我们用手算的理论值\n\n# 6. 比较两者是否在误差范围内相等\n#    allclose 会逐元素比较，如果全部接近则返回 True\nprint('Match:', torch.allclose(x.grad, expected_grad))\n```\n\n**执行预期**  \n你能看到类似下面的输出（具体数值随随机种子变化）：\n```\nx.grad: tensor([ 1.2345, -0.5678,  0.9012])\nexpected: tensor([ 1.2345, -0.5678,  0.9012])\nMatch: True\n```\n\n---\n\n### 补充：更复杂的函数怎么验证？\n\n代码提示里还提到 `y = (x**3).mean()` 的例子。这时：\n\n- `x**3` 逐元素三次方；\n- `.mean()` 把三次方后的向量求平均值，也是一个标量。  \n  数学上 \\( d( \\frac{1}{3}\\sum x_i^3 ) / dx_i = x_i^2 \\)，所以期望梯度是 `x**2`。\n\n你可以把上面代码里的 `y` 定义换成：\n```python\ny = (x ** 3).mean()\nexpected_grad = x ** 2\n```\n同样能看到 `Match: True`。这再次证明了自动微分能正确处理累积（sum）和平均（mean）这些**把向量变成标量**的操作，并且梯度链式法则都自动推导正确。\n\n---\n\n**总结**  \n这一步的新知识是：**利用 `.sum()` 或 `.mean()` 把向量运算结果压缩成一个标量，然后一次 `backward()` 就能得到向量中每个分量的梯度。** 同时用我们自己手算的公式去核对，从而建立起对 PyTorch 自动微分机制的信任。以后再遇到复杂网络，基本思想完全一样，只是计算图的规模变大，但验证的套路不变。",
+      "13": "你已经在标量输出的情况里调用过 `backward()`，算出了 `dy/dx`。现在我们遇到一个新情况：输出是一个向量（多个数值），不再是单个数值。这就像从“一个水龙头的水流总量”变成了“每个分支管道的水流分别是多少”——你要关心的是“上游某个水压变化时，每个分支流量的变化”，而不是一个总流量。\n\n下面我们按结构来拆解。\n\n---\n\n## 1. 生活化类比：蛋糕店的“分装环节”\n\n假设有一家蛋糕店，每天会把一个大蛋糕切成**三份**，分别供应给三个分店。  \n大蛋糕的**基础配方用料**分别是 `x₁, x₂, x₃` 克（这是我们的输入）。  \n每个分店拿到的蛋糕重量 `y₁, y₂, y₃` 克（这是输出向量 `y = [y₁, y₂, y₃]`），而且因为切的方式不同，每个分店拿到的重量**各自**是配方用料的函数。\n\n现在我们要算的是：  \n**如果某一种基础用料（比如 `x₁` 克）增加一丁点，三个分店各自的蛋糕重量会变化多少？**\n\n这会产生**3 个梯度**，对应到 `∂y₁/∂x₁, ∂y₂/∂x₁, ∂y₃/∂x₁`，综合起来就是一个向量 `[∂y₁/∂x₁, ∂y₂/∂x₁, ∂y₃/∂x₁]`。  \n但是我们还有 `x₂, x₃`，所以最后会形成一张“表格”（在数学里是**雅可比矩阵（Jacobian matrix）**，即每个输出对每个输入的偏导数组成的矩阵）。\n\nPyTorch 的 `backward()` 在设计上是为了高效计算**标量**对输入向量的梯度。  \n如果输出是向量，就不能直接调用 `y.backward()`，你需要**额外告诉它**：每个分店的蛋糕重量对你来说“重要程度”是多少。  \n这就像你问：“三个分店的重量变化，我应该按什么权重汇总成一个总影响？”  \n这个权重，就是我们传入的**梯度参数**（也叫 `gradient` 参数）。\n\n---\n\n## 2. 到底要做什么（白话版）\n\n你已经能算：  \n`y` 是一个**标量**，比如 `y = x² + 3x + 1`，然后 `y.backward()` 得到 `dy/dx`。\n\n现在我们要算：  \n`y` 是一个**向量**，比如 `y = x * 2`，其中 `x = [1.0, 2.0, 3.0]`，`y` 也是 `[2.0, 4.0, 6.0]`。  \n你怎么得到 `dy/dx`？实际上，一个向量对一个向量微分，结果是一个矩阵（雅可比矩阵）。但我们往往并不需要那么大的矩阵，而是想要一个**加权和**。\n\nPyTorch 的做法是：  \n当我们调用 `y.backward(v)` 时，它会计算 `v ᵀ · (dy/dx)` 的导数（即雅可比矩阵乘上向量 `v`），最终给到 `x.grad` 的，是这个乘积的结果。  \n所以，`v` 就是我们手动指定的“加权向量”，它的每个分量代表对应输出的“重要性权重”。\n\n**通俗理解**：  \n如果你传入 `v = [1.0, 0.5, 0.1]`，那就相当于在问：  \n“将三个输出的梯度分别按 1.0、0.5、0.1 加权后，总的对 x 的影响是多少？”  \n最后 `x.grad` 得到的就是一个向量。\n\n---\n\n## 3. 类比与专业术语对应\n\n- **蛋糕（大蛋糕）**：输入张量 `x`，每个元素是一种基础用料。\n- **三份蛋糕分店**：输出向量 `y` 的三个分量 `[y₁, y₂, y₃]`。\n- **每个分店的蛋糕重量**：`y` 是 `x` 的函数，这里简单设为 `y = x * 2`（每个分量翻倍）。\n- **基础用料微调（一丁点变化）**：微分，即 `∂yⱼ/∂xᵢ`。\n- **三个分店的“重要性”**：传入的梯度参数 `v = [1.0, 0.5, 0.1]`。你可以理解为，分店1的重要性是1，分店2是0.5，分店3是0.1。\n- **`y.backward(v)` 做的事**：它不直接算出整个雅可比矩阵，而是直接算出 **“加权梯度之和”**：  \n  对于每个输入 `xᵢ`，它会算 `∑ⱼ vⱼ * (∂yⱼ/∂xᵢ)`，并存在 `x.grad[i]` 里。\n  这就是链式法则的一部分，就像标量 `loss.backward()` 中 `loss` 对自己的梯度是 1。\n\n---\n\n## 4. 数字例子逐步算\n\n给定：\n```\nx = [1.0, 2.0, 3.0]，每个分量需要梯度\ny = x * 2  -> y = [2.0, 4.0, 6.0]\n```\n\n我们想知道 `y` 加权后对 `x` 的梯度，权重是 `v = [1.0, 0.5, 0.1]`。\n\n- **局部雅可比矩阵**（即 `dy/dx`）：  \n  `y₁ = 2*x₁`  => `∂y₁/∂x₁ = 2, ∂y₁/∂x₂ = 0, ∂y₁/∂x₃ = 0`  \n  `y₂ = 2*x₂`  => `∂y₂/∂x₂ = 2`  \n  `y₃ = 2*x₃`  => `∂y₃/∂x₃ = 2`  \n  矩阵形式：\n  ```\n  J = [[2, 0, 0],\n       [0, 2, 0],\n       [0, 0, 2]]\n  ```\n\n- **用权重 v 乘**：`vᵀ · J`  \n  = `[1.0, 0.5, 0.1]` 点乘 J 的每一列？我们按定义：  \n  对 `x₁` 的最终梯度 = `v₁*∂y₁/∂x₁ + v₂*∂y₂/∂x₁ + v₃*∂y₃/∂x₁`  \n  = `1.0*2 + 0.5*0 + 0.1*0 = 2.0`  \n  对 `x₂`：`1.0*0 + 0.5*2 + 0.1*0 = 1.0`  \n  对 `x₃`：`1.0*0 + 0.5*0 + 0.1*2 = 0.2`\n\n所以 `x.grad` 应该为 `[2.0, 1.0, 0.2]`。\n\n这正是我们代码里得到的结果：`gradient * 局部梯度`。因为这里每个输出只依赖对应的输入，所以权重直接乘以 2（局部导数）。\n\n---\n\n## 5. 可运行代码及注释\n\n```python\nimport torch\n\n# 创建一个向量输入，需要跟踪梯度\nx = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)\n\n# 定义一个向量输出 y。这里简单地将每个元素乘以2\ny = x * 2   # y = [2., 4., 6.]，是一个有3个元素的向量\n\n# 如果我们直接 y.backward()，PyTorch 会报错，因为输出不是标量。\n# 我们需要传入一个和 y 形状相同的张量，作为“外部梯度”，相当于给每个输出配一个重要性权重。\n# 这里我们选择权重 [1.0, 0.5, 0.1]，你可以任意设定。通常在实际训练中是来自上一层的梯度。\ngradient_input = torch.tensor([1.0, 0.5, 0.1])\n\n# 执行反向传播，传入外部梯度。PyTorch 会计算 dy/dx 并与 gradient_input 结合。\ny.backward(gradient_input)\n\n# 查看 x 的梯度\nprint(x.grad)   # 输出应为 tensor([2.0000, 1.0000, 0.2000])\n# 解释：对每个 x_i，梯度 = gradient_input_i * dy_i/dx_i = gradient_input_i * 2\n# 因此 [1*2, 0.5*2, 0.1*2] = [2.0, 1.0, 0.2]\n```\n\n你可以试着改一下 `y` 的函数（比如 `y = x ** 2`）和 `gradient_input`，然后手动验证结果。  \n当 `y` 是标量时，相当于 `gradient_input` 自动设为 `1.0`，所以 `y.backward()` 等价于 `y.backward(torch.tensor(1.0))`。\n\n**小结**：  \n这一步新增的内容就是：  \n当输出是**向量**时，不能直接调用 `backward()`，必须传入一个**同形状的权重张量**，告诉 PyTorch 每个输出的重要性，从而正确计算加权后的梯度累加到 `x.grad` 中。  \n这是理解更复杂网络（比如多个损失、或者 GAN 那样的多输出）梯度计算的基础。",
+      "14": "我们来聊聊 `torch.no_grad()`。你已经学会了让 PyTorch 自动算梯度（autograd），知道只要设置了 `requires_grad=True`，后面的每一步运算都会被记录，最后调用 `.backward()` 就能得到导数。但有时候，我们并不需要记录这些计算过程——比如在评估模型好坏，或者只是预览一下数据的时候。`torch.no_grad()` 就是一个“暂停记录”的开关。\n\n---\n\n## 1. 生活化类比\n\n想象你是一个餐厅的实习厨师。在学习做菜时，你每一步操作都会被厨师长盯着，并用小本本记下来：切菜用了多少克，火开了多大，盐放了几勺——这是为了事后复盘，总结出“盐放多了就咸”的规律（就像训练时需要梯度，用来调整配方）。  \n可是，当你被派去给客人上菜、或者清理厨房时，你就不需要再被记录了——你只是在执行，不是在学习。这时候你会带上一个“实习暂停”的臂章，厨师长一看，就不再记你的操作了。\n\n`torch.no_grad()` 就是这个臂章。在它的范围内，PyTorch 仍然会老老实实做计算（切菜、端盘子），但**不会为这些操作建立任何计算图**（不会记录步骤），也不会为这些操作的结果保留“可以求梯度”的能力。这样做既能省内存，又能跑得更快，还避免不小心在评估阶段改了模型参数。\n\n---\n\n## 2. 这一步到底要做什么\n\n一句话：**`torch.no_grad()` 是一个上下文管理器（一种“临时模式”），在它包裹的范围内，所有张量运算都不会被追踪，生成的结果张量也都不会再要梯度。**  \n你之前学到的 `requires_grad=True` 是张量的“我需要被记录”的标签；而 `torch.no_grad()` 是在一段代码里**强制禁用**这个记录机制，即便输入张量原本设成了需要梯度。\n\n具体到你的操作：\n```python\nx = torch.randn(3, requires_grad=True)   # x 需要被记录\nwith torch.no_grad():\n    y = x * 2\n    print(y.requires_grad)  # 这里输出 False\n```\n在 `no_grad()` 块里面，`x * 2` 这个乘法运算不会被加入计算图（不会记录怎么从 x 算出 y 的历史），所以 `y` 也就没有 `grad_fn`，也不需要梯度，`requires_grad` 变成 `False`。你会注意到，离开这个块之后，正常的代码又会恢复记录模式：\n```python\ny = x * 2\nprint(y.requires_grad)  # True\n```\n\n**为什么要这样做？**  \n主要用在**模型评估（推理）**的时候。模型训练时需要梯度，但测试或者给别人预测结果时，我们不需要再去修改模型，更不需要追踪运算过程。使用 `no_grad()` 可以：  \n- 减少内存占用（不存中间结果准备反向传播）；  \n- 加快计算速度；  \n- 防止意外地调用 `.backward()` 搞乱参数。\n\n---\n\n## 3. 类比与专业术语的对应\n\n| 生活类比 | PyTorch 概念 | 说明 |\n|----------|--------------|------|\n| 实习厨师学习操作 | `requires_grad=True` | 需要记录每个步骤，以便事后分析（反向传播） |\n| 厨师长记录操作 | 构建计算图、`grad_fn` | PyTorch 为每个运算创建一个操作节点，链成一个“图纸”，记录怎么从输入得到输出 |\n| 戴上“实习暂停”臂章 | `torch.no_grad()` 上下文 | 暂时关闭记录机制，运算正常执行但不被画到计算图上 |\n| 上菜、打扫厨房 | 模型评估、推理阶段 | 计算仍然进行，但我们不需要知道梯度，也不需要改动原始配方（参数） |\n| 臂章不影响做事的动作 | 张量运算 `x * 2` 仍然有效 | 数学计算和正常模式完全一样，只是结果不带历史记录 |\n| 厨师长不看臂章下干的事 | `y.requires_grad == False` | 输出张量不再需要梯度，也不能用它进行反向传播 |\n\n---\n\n## 4. 小数字例子，逐步算出结果\n\n假设我们有一个小数据：\n```python\nx = torch.tensor([2.0, 3.0], requires_grad=True)\n```\n这个 `x` 已经告诉 PyTorch：“我要关注它，以后会算梯度”。\n\n**正常模式（记录模式）**：\n- 执行 `y = x * 2`，实际运算：`y = [4.0, 6.0]`。  \n- PyTorch 会记住 `y` 是由 `x` 乘 2 得来的，这个乘法操作被记录成 `MulBackward`，`y.requires_grad = True`。  \n- 未来可以对 `y` 调用 `.backward()`，算出 `dy/dx = 2`。\n\n**`no_grad()` 模式**：\n- 执行 `with torch.no_grad(): y = x * 2`，实际运算还是得到 `y = [4.0, 6.0]`。  \n- 但这次 PyTorch **不加记录**，仿佛这个乘法是自己偷偷算的。  \n- 结果：`y.requires_grad = False`，`y.grad_fn = None`。  \n- 你不能对 `y` 调用 `.backward()`，否则会报错，因为它完全没有计算图。\n\n这就是唯一的区别：**计算结果一样，只是有没有“历史记录”的差别**。  \n\n---\n\n## 5. 可运行代码与详细注释\n\n```python\nimport torch\n\n# 创建一个需要梯度追踪的张量（实习厨师要记录操作）\nx = torch.randn(3, requires_grad=True)\nprint(\"x 的 requires_grad:\", x.requires_grad)   # True\n\n# 进入“实习暂停”模式：no_grad() 块内的运算不会被记录\nwith torch.no_grad():\n    y = x * 2                 # 还是做同样的乘法，但不会被记录\n    print(\"no_grad 内 y 的 requires_grad:\", y.requires_grad)  # False\n    # 尝试查看 y 的计算历史\n    print(\"y.grad_fn:\", y.grad_fn)   # None，因为没有记录任何操作\n\n# 离开块之后，恢复正常的记录模式\nz = x * 2\nprint(\"正常模式下 z 的 requires_grad:\", z.requires_grad)  # True\nprint(\"z.grad_fn:\", z.grad_fn)       # 显示 <MulBackward0>，说明记录了乘法\n\n# 再演示一下：如果你试图在 no_grad 产生的 y 上调用 backward 会怎样？\ntry:\n    # 需要传入一个和 y 形状相同的梯度张量（因为 y 是向量）\n    y.backward(torch.ones_like(y))\nexcept RuntimeError as e:\n    print(\"尝试在 no_grad 结果上反向传播出错:\", e)\n    # 会报 element 0 of tensors does not require grad and does not have a grad_fn\n```\n\n**运行这段代码会看到：**  \n- `no_grad` 内 `y.requires_grad` 为 `False`，且没有 `grad_fn`。  \n- 正常模式下的 `z` 有 `grad_fn` 且需要梯度。  \n- 最后尝试对 `y` 反向传播会强制报错，因为根本没有保存计算路径。\n\n**总结一下关键点：**  \n- `torch.no_grad()` 是临时性的“不记录”模式，专门用于推理、评估或一些不需要梯度的高效计算。\n- 它不影响数学计算结果，只是关掉了计算图的构建。\n- 进入 `no_grad()` 后产生的张量都自动 `requires_grad=False`，无法再进行反向传播。\n- 和之前学过的 `x.grad.zero_()` 搭配使用，可以形成一个完整的训练循环：训练时记录梯度，更新参数；评估时关掉梯度，只算指标。",
+      "15": "好，现在你已经在前面学会了用 `no_grad()` 来让一整段代码不记录梯度，今天我们来看另一个工具：`detach()`。很多刚开始学 PyTorch 的人会搞不清它俩到底哪里不一样，所以我们用非常形象的比喻把它们拆开揉碎。\n\n---\n\n### 1. 生活化类比：树上的叶子和隔音房间\n\n- **计算图**就像一棵树，每片叶子都是张量，树枝就是各种运算（加法、乘法…）。\n- 当你设置 `requires_grad=True` 时，就相当于给这棵树的某个叶子（输入）装了一个“记忆芯片”，它能记住所有经过的运算历史，以便 `backward()` 时算出梯度。\n- **`torch.no_grad()`**：相当于你走进一个“隔音房间”。在这个房间里，你随便怎么操作张量，外面那棵树都听不见、看不见，什么也不会被记录下来。等你从房间出来，树的记忆还停留在进去之前，丝毫不受影响。\n- **`detach()`**：相当于你从树上**直接摘下一片叶子**。这片叶子被摘下来后，和树已经没有任何连接了（不会再记录任何新运算），但它的形状、颜色、质感（数据）和原来那片叶子一模一样，而且它俩其实共享同一块“细胞组织”（内存）。如果你对着摘下来的叶子涂涂画画（in‑place 修改），树上原来的那片叶子也会跟着变，因为它们是同一块东西。\n\n这个比喻很重要：`no_grad()` 是“环境禁用录音”，`detach()` 是“把某个结果从录音带上剪下来，单独拿着用”。\n\n---\n\n### 2. 这一步到底要做什么\n\n`detach()` 的目的：**从计算图中把一个张量“取出来”，得到一个与原来共享数据、但不再参与梯度传播的新张量**。\n\n具体能做什么事：\n\n- 中间结果你想拿去做一些额外计算（比如记录、可视化、送进另一个没梯度需求的函数），但又不想这些额外计算污染原来的反向传播。\n- 或者你想把某个张量变成普通的 `numpy` 数组，通常要先 `detach()` 再 `.numpy()`。\n- 或者你需要手动修改某个中间值，但要十分小心，因为 `detach()` 出来的张量和原张量共享内存。\n\n`no_grad()` 的目的：**临时关闭整个环境的梯度追踪，用来做推理、评估，或者任何你确定不需要梯度的场景**。它影响的是一整块代码，所有的操作都不会被记录，创建出来的新张量 `requires_grad` 也都是 `False`。\n\n所以它们的区别核心是：\n\n- `detach()` 作用于**一个具体的张量**，把它从图上抽离，数据共享。\n- `no_grad()` 是一个**上下文管理器**，影响里面**所有操作**，让它不要记录计算图，通常用于无需梯度的阶段。\n\n---\n\n### 3. 类比和专业术语的一一对应\n\n| 生活化比喻         | 专业术语                            |\n| ------------------ | ----------------------------------- |\n| 树                 | 计算图（computation graph）         |\n| 树叶               | 张量（tensor）                      |\n| 记忆芯片           | `requires_grad=True`                |\n| 隔音房间           | `with torch.no_grad():` 块          |\n| 从树上摘下叶子     | `tensor.detach()`                   |\n| 叶子摘下来后乱涂乱画会同步到树上 | `detach()` 出来的张量与原始张量**共享底层数据**（in‑place 操作会互相影响） |\n| 隔音房间不管你摘不摘叶子，里面的声音都传不出去 | `no_grad()` 之中所有运算都不记录，无论张量原来是否要求梯度 |\n\n---\n\n### 4. 很小的数字例子，逐步算出来\n\n假设我们有：\n```python\nx = torch.tensor([2.0], requires_grad=True)\ny = x ** 2          # y = 4.0\n```\n\n现在 `y` 是计算图上的一个节点，它有 `grad_fn`。我们做两件事情来对比 `detach()` 和 `no_grad()` 的效果。\n\n**场景 A：用 detach 把 y 拿出来**\n\n```python\nz = y.detach()      # z = 4.0, z.requires_grad = False\n# 我们再把 z 加 1，得到新张量 w\nw = z + 1           # w = 5.0, w.requires_grad = False\n```\n\n这时，我们反向传播 `y.backward()`，查看 `x.grad`：\n- `y = x^2`, 所以 `dy/dx = 2x = 4`\n- 即使我们在外面算了 `z` 和 `w`，这些操作完全不在图上面，所以 `x.grad` 应该是 4，不会受到任何影响。\n\n**场景 B：用 no_grad 环境做同样的加法**\n\n```python\nx = torch.tensor([2.0], requires_grad=True)\ny = x ** 2           # y 留在图上\nwith torch.no_grad():\n    w = y + 1        # w 的 requires_grad 是 False\n```\n\n同样，`y.backward()` 后 `x.grad` 仍然是 4，因为 `no_grad()` 里的操作没有被记录。\n\n**那区别在哪？** 在于 `detach()` 是永久截断了一个支线，你可以拿着 `z` 跑到任何一个地方继续算，而且 `z` 仍然是个张量，只是它不连着图。`no_grad()` 只在一个代码块里起作用，里面的所有张量操作都不记录，但块结束后，原来的图还是完整的。\n\n更关键的是**数据共享**：\n\n```python\nx = torch.tensor([2.0], requires_grad=True)\ny = x ** 2          # y 是图上的张量，值是 [4.]\nz = y.detach()      # z 和 y 共享同一块内存\nz[0] = 100          # in‑place 修改 z，会直接改变 y 的值\nprint(y)            # tensor([100.], grad_fn=<PowBackward0>)\n```\n\n你会发现 `y` 的值变成了 100！但是计算图并没有意识到这个变化，它仍然按照原来的计算历史（`y = x^2`）来求导，这就会导致梯度计算完全错误。因此，**通常千万不要对 `detach()` 出来的张量做 in‑place 修改**，除非你非常清楚后果。\n\n`no_grad()` 里产生的张量，如果是基于一个 `requires_grad` 的叶子创建的，那它们并不要求梯度，但它们内部的数值修改一般不会像上面那样“偷偷”改到原始图上的张量（除非你显式地 in‑place 修改原始的 `y`，但那避开了 `no_grad` 的话题）。\n\n---\n\n### 5. 可运行的最小示例代码（带详细中文注释）\n\n下面代码会一步步展示 `detach()` 和 `no_grad()` 在不同场景下的行为。请你跑一遍，并观察输出。\n\n```python\nimport torch\n\nprint(\"========== 1. 准备一个需要梯度的叶子张量 x ==========\")\nx = torch.tensor([2.0], requires_grad=True)\nprint(\"x:\", x)                     # tensor([2.], requires_grad=True)\n\n# 计算 y = x^2\ny = x ** 2\nprint(\"y = x**2:\", y)              # tensor([4.], grad_fn=<PowBackward0>)\nprint(\"y.requires_grad:\", y.requires_grad)   # True\n\nprint(\"\\n========== 2. 使用 detach() 把 y 取出来 ==========\")\nz = y.detach()                     # z 是从图上摘下来的叶子\nprint(\"z = y.detach():\", z)        # tensor([4.])\nprint(\"z.requires_grad:\", z.requires_grad)   # False\n\n# 在 z 上做任何操作都不会影响计算图\nw = z + 1\nprint(\"w = z + 1:\", w)             # tensor([5.])\nprint(\"w.requires_grad:\", w.requires_grad)   # False\n\n# 反向传播 y，查看 x 的梯度\ny.backward()\nprint(\"x.grad after y.backward():\", x.grad)  # 应为 4.0 (因为 dy/dx = 2x = 4)\n# 清除梯度，方便下一步实验\nx.grad.zero_()\n\nprint(\"\\n========== 3. 使用 with torch.no_grad(): 对比效果 ==========\")\nx2 = torch.tensor([2.0], requires_grad=True)\ny2 = x2 ** 2\nwith torch.no_grad():\n    # 在这个隔音房间里，y2 仍然连着外边的图，但房间里新做的事情都不被记录\n    z2 = y2 + 1\n    print(\"z2 inside no_grad:\", z2)            # tensor([5.])\n    print(\"z2.requires_grad inside no_grad:\", z2.requires_grad)  # False\n\n# 出来房间后，y2 的图还是完整的，对其反向传播\ny2.backward()\nprint(\"x2.grad after y2.backward():\", x2.grad) # 应为 4.0\n\nprint(\"\\n========== 4. 演示 detach 后的数据共享（危险操作！）==========\")\nx3 = torch.tensor([2.0], requires_grad=True)\ny3 = x3 ** 2          # y3 = [4.]\nz3 = y3.detach()      # z3 与 y3 共享底层内存\nprint(\"Before in-place change: y3 =\", y3, \", z3 =\", z3)\n\n# 对 z3 进行 in-place 修改（直接在原内存上改）\nz3[0] = 100.0\nprint(\"After z3[0] = 100:   y3 =\", y3, \", z3 =\", z3)\n# 可以看到 y3 的值也被改成了 100，但它的 grad_fn 依然显示它是通过 x**2 计算得来的，\n# 这会导致梯度计算混乱。所以千万不要这样干，除非你完全清楚后果。\n```\n\n**运行这段代码，你会看到：**\n\n- `detach()` 能把一个张量从图中拆出来，变成一个普通的没有梯度历史的张量，但还与原张量共享数据。\n- `no_grad()` 则是在一个代码块内全局关闭梯度记录，任何新产生的张量（哪怕基于需要梯度的张量）都不会要求梯度，也不会被记录下来。\n- 最后那个共享数据的小实验，会让你直观感受到 `detach()` 后 in‑place 修改的危险。\n\n---\n\n**一句话总结：**  \n- 想暂时关掉整个环境的声音？用 `torch.no_grad()`。  \n- 想从树上单独摘一片叶子继续玩、而又不影响树的记忆？用 `tensor.detach()`。  \n- 记住摘下来的叶子和你手里的叶子是同一片，改它会弄伤整棵树（除非你故意这样做），所以一般不乱改 `detach()` 出来的张量的值。",
+      "16": "## 1. 生活化类比：记账本上的“累加”与“清零”\n\n想象你每个月都要记录自己的开销。\n\n- 你有一张**记账本**，每天花的钱都往上加，到了月底本子上的总数就是本月总开销。\n- 但如果你**忘了翻新一页**，直接把下个月的开销继续写在同一个本子上，那么本子上的数字就会把两个月混在一起，你再也分不清每个月花了多少。\n\n在 PyTorch 训练模型时，**参数**（比如 `w`）就是你要不断调整的对象；**梯度**（gradient，你可以理解为“当前犯错的严重程度和方向”）就像每天花掉的钱。  \n每当计算完一次“错误”（损失 loss），`backward()` 就会把这次犯错该调整的量**加到**梯度本子上——注意，是**加**上去，而不是替换掉！  \n如果你不**清零**这个本子就进行下一次计算，梯度就会越积越多，相当于把之前步骤的“旧错误”和当前的“新错误”搅在一起，导致参数更新方向完全乱套。\n\n为了每次更新只用当次的“新鲜”梯度，我们必须在每次更新参数之后，**手动**把梯度本子清零——这就是 `w.grad.zero_()` 干的事情。\n\n---\n\n## 2. 白话解释：这一步到底要做什么？\n\n前面你已经学会了：\n\n- 让张量 `requires_grad=True`，PyTorch 就会自动记录运算过程。\n- 调用 `.backward()`，就能算出标量损失对每个参数的**梯度**（偏导数）。\n\n但在真实训练中，**我们往往需要多次计算损失 -> 反向传播 -> 更新参数**，反复循环很多次。  \n问题来了：**PyTorch 的梯度是默认累加的**。  \n也就是说：\n\n```python\nloss1.backward()   # w.grad 得到梯度 g1\nloss2.backward()   # w.grad 现在等于 g1 + g2（累加！）\n```\n\n这本来是为了支持某些高级功能（比如梯度累加、多任务学习），但对最简单的随机梯度下降（SGD）来说，我们每次只想用**本次**的梯度去更新参数，下次再从零开始重新计算。\n\n因此，标准的训练循环里**一定要**做两步：\n\n1. **更新参数**：`w = w - 学习率 × 本次梯度`，这一步必须在 `torch.no_grad()` 下进行（因为更新不是我们要追踪的运算）。\n2. **清零梯度**：`w.grad.zero_()`，把 `w.grad` 这个存储梯度的张量里所有值重置为 0。\n\n如果不做第二步，就会出现“梯度越积越大”的灾难，就像记账本不翻页一样。\n\n---\n\n## 3. 类比和术语一一对应\n\n| 生活类比                         | 深度学习/代码术语                                         |\n| -------------------------------- | --------------------------------------------------------- |\n| 记账本（记录累计开销）           | 张量的 `.grad` 属性（梯度累加器）                         |\n| 每天花的钱（本次开销）           | 本次 `backward()` 计算出的梯度                             |\n| 月底统计总开销                   | `loss.backward()` 将梯度**加**到 `.grad` 上（默认累加）   |\n| 翻新一页、旧账清零               | `w.grad.zero_()` 将梯度置零                               |\n| 根据本月的开销调整下个月的预算   | `w -= lr * w.grad` 用本次梯度更新参数（在 `no_grad()` 下） |\n| 记账时不能边记边涂改历史         | 参数更新要在 `torch.no_grad()` 里，防止修改被记录到计算图 |\n\n---\n\n## 4. 数字小例子，逐步算出来\n\n假设我们要拟合一个简单的目标：让参数 `w` 尽可能接近 `3`。  \n损失函数定义为：  \n```\nloss = (w - 3)²\n```\n初始值：`w = 1.0`  \n学习率（每次更新的步长）：`lr = 0.1`\n\n我们对 `w` 求梯度：  \n```\ndloss/dw = 2 * (w - 3)\n```\n\n### 第一次迭代\n\n- 当前 `w = 1.0`\n- 损失 = (1 - 3)² = 4\n- 梯度 = 2 * (1 - 3) = -4\n- 调用 `loss.backward()` → `w.grad` 首次得到 -4\n- 更新参数（`no_grad` 下）：  \n  `w = w - lr * grad = 1.0 - 0.1 * (-4) = 1.0 + 0.4 = 1.4`\n- **立即清零**：`w.grad.zero_()` → `w.grad` 变回 0\n\n### 第二次迭代（正确清零）\n\n- 当前 `w = 1.4`\n- 损失 = (1.4 - 3)² = 2.56\n- 梯度 = 2 * (1.4 - 3) = -3.2\n- `backward()` → `w.grad` 得到 -3.2（因为刚才清零了，所以没有旧值）\n- 更新：`w = 1.4 - 0.1 * (-3.2) = 1.4 + 0.32 = 1.72`\n- 清零 → `w.grad` 变回 0\n\n### 如果不清零会怎样？（错误演示）\n\n- 第一次迭代后 `w.grad = -4`（假设我们忘了清零）\n- 第二次计算梯度 `-3.2`，调用 `backward()` 后：  \n  `w.grad = -4 + (-3.2) = -7.2` ← **新旧梯度累加！**\n- 更新时用 `-7.2` 去更新：  \n  `w = 1.4 - 0.1 * (-7.2) = 1.4 + 0.72 = 2.12`  \n  这相当于**第一轮和第二轮的梯度混合在一起推了参数一大步**，方向虽然大致没错，但步长被错误放大，训练会不稳定，甚至发散。\n\n所以清零是必需的，保证每次更新只依据最新一次损失计算出的梯度。\n\n---\n\n## 5. 可运行代码与逐行解释\n\n```python\n# 模拟一个最简单的训练循环，要求参数 w 逼近目标值 3\nw = torch.tensor(1.0, requires_grad=True)   # 待学习的参数，需要梯度\nlr = 0.1                                     # 学习率，控制每步更新的幅度\n\nfor i in range(3):                          # 进行 3 轮训练\n    # 1. 前向传播：计算损失（这里就是 (w-3)²）\n    loss = (w - 3) ** 2\n    \n    # 2. 反向传播：自动计算 loss 对 w 的梯度，并累加到 w.grad 中\n    loss.backward()\n    \n    # 3. 打印当前状态（.item() 把单元素张量转成 Python 数字，方便阅读）\n    print(f'Iter {i+1}: w={w.item():.3f}, grad={w.grad.item():.3f}')\n    \n    # 4. 更新参数（禁止梯度追踪，因为参数更新不是我们要学习的运算）\n    with torch.no_grad():\n        w -= lr * w.grad   # 梯度下降：参数向负梯度方向移动一小步\n    \n    # 5. 关键一步：将梯度累加器清零，防止下次 backward 把旧梯度也加上\n    w.grad.zero_()\n    \n    # 如果注释掉上面这行（即 w.grad.zero_()），你会看到：\n    # 第二轮 grad 会变成 -4 + (-3.2) = -7.2，第三轮继续累加……\n    # 这就是“梯度累积”现象。\n```\n\n**逐行注解**：\n\n- `w = torch.tensor(1.0, requires_grad=True)`  \n  创建参数 `w`，初始化为 1.0，并告诉 PyTorch：“请追踪所有关于这个张量的运算，我需要梯度。”\n\n- `loss = (w - 3) ** 2`  \n  定义损失函数。因为我们想 `w→3`，所以当 `w` 远离 3 时，损失会很大。\n\n- `loss.backward()`  \n  自动计算 `loss` 对 `w` 的偏导数，并将结果**加**到 `w.grad` 上。因为是第一次，`w.grad` 原来是 `None`，`backward` 会自动创建并赋值；之后再调用就会累加。\n\n- `torch.no_grad()`  \n  临时关闭梯度追踪。因为 `w -= lr * w.grad` 是我们手动修改 `w` 的值，这个操作本身不需要被 `autograd` 记录下来，否则会破坏计算图。\n\n- `w.grad.zero_()`  \n  把 `w.grad` 这个张量里的所有值都设为 0。`_` 结尾表示这是就地（in-place）操作，直接修改原有张量。这一步是避免“梯度累积”的关键。\n\n- 如果将 `zero_()` 注释掉，迭代三轮后你会发现梯度越来越大，参数更新也会偏离预期，这能让你直观感受到“梯度累积”的危害。",
+      "17": "我们先回想一个生活场景：你在图书馆里查找资料。你手里有一段查询文字，书架上有很多本书，你想知道每本书对你的查询有多重要。于是你让每本书都和自己做“相似度打分”，然后把分数最高的那几本书的内容按比例混合起来，形成一个总结——这就是“自注意力”的直觉：一段序列里的每个词，都要“看一遍”所有词（包括自己），判断谁更重要，再把所有词的信息按重要度加权求和。\n\n你即将操作的这一步，正是把这个过程变成一个极简的数学版本，然后用 PyTorch 的自动微分来验证——即使函数足够复杂，梯度也能被自动算出来，不需要你手推公式。\n\n**这一步到底做什么？**\n1. 我们有3个“单词”，每个用2个特征表示（就像每个词有两个属性，比如“温度”和“湿度”）。这就是形状为`[3,2]`的张量`x`，并开启了梯度追踪。\n2. 我们用“自己和自己”做点积（`x @ x.T`），得到一个3×3的分数表，每个格子代表一个词对另一个词的相似度。\n3. 对这个分数表按行做 softmax（让它变成一组“权重”，每行之和为1）。这些权重就是注意力权重。\n4. 用这些权重对原始的`x`加权求和，得到新的表示`output`（仍然是[3,2]），就像每个词都融合了其他词的信息。\n5. 为了演示梯度，我们定义损失为`output`所有元素的总和，然后调用`.backward()`，看看 PyTorch 算出的`x.grad`是什么。\n\n整个过程演示了：即使内部有矩阵乘法、softmax、再次矩阵乘法，自动微分也能轻松处理，不需要我们手动求导。这就是 autograd 的强大之处。\n\n**类比与专业术语对应**\n- **序列**：一句话里的词，这里我们有3个时刻/位置，每个用向量表示。\n- **相似度（注意力分数）**：`x @ x.T` 计算向量间的点积，点积越大表示两个向量方向越近，也就是“越相关”。\n- **softmax**：把任意实数分数变成一组正数，且每行总和为1，可以解释为“概率”或“重要性权重”。例如分数`[2, 1, 0]`经过 softmax 后大概是`[0.67, 0.24, 0.09]`，越大的原始分数占的权重越高。\n- **注意力权重**：softmax 的输出，表示每个位置对其他位置的关注程度。\n- **加权求和**：`attn_weights @ x`，用注意力权重对原始特征做加权混合，得到每个位置的新表示。\n- **损失函数**：在这个例子里只是`output.sum()`，一个标量，用来演示反向传播。\n- **自动微分（autograd）**：PyTorch 会跟踪你所有运算，构建一张计算图，调用`.backward()`时沿着图计算每个参数的梯度，这就是你能得到`x.grad`的原因。\n\n**小数字例子逐步计算**\n假设：\n```\nx = [[1.0, 0.5],\n     [0.0, 2.0],\n     [1.5, 1.0]]\n```\n先求分数矩阵 S = x @ x.T（3×3）：\n- 第0行第0列：1.0*1.0 + 0.5*0.5 = 1.25\n- 第0行第1列：1.0*0.0 + 0.5*2.0 = 1.0\n- 第0行第2列：1.0*1.5 + 0.5*1.0 = 2.0\n- 第1行第0列：0.0*1.0 + 2.0*0.5 = 1.0\n- 第1行第1列：0.0*0.0 + 2.0*2.0 = 4.0\n- 第1行第2列：0.0*1.5 + 2.0*1.0 = 2.0\n- 第2行第0列：1.5*1.0 + 1.0*0.5 = 2.0\n- 第2行第1列：1.5*0.0 + 1.0*2.0 = 2.0\n- 第2行第2列：1.5*1.5 + 1.0*1.0 = 3.25\n\n所以 S = [[1.25, 1.0, 2.0],\n          [1.0,  4.0, 2.0],\n          [2.0,  2.0, 3.25]]\n\n现在对每一行做 softmax。以第一行[1.25, 1.0, 2.0]为例：\n- 指数：e^1.25 ≈ 3.49, e^1.0 ≈ 2.718, e^2.0 ≈ 7.389\n- 和：3.49+2.718+7.389 ≈ 13.597\n- 权重：[3.49/13.597, 2.718/13.597, 7.389/13.597] ≈ [0.257, 0.200, 0.543]\n对第二行[1.0, 4.0, 2.0]：\n- e^1≈2.718, e^4≈54.598, e^2≈7.389，和≈64.705\n- 权重 ≈ [0.042, 0.844, 0.114]\n第三行[2.0, 2.0, 3.25]：\n- e^2≈7.389, e^2≈7.389, e^3.25≈25.79，和≈40.568\n- 权重 ≈ [0.182, 0.182, 0.636]\n\n现在我们得到注意力权重矩阵：\nattn_weights ≈ [[0.257, 0.200, 0.543],\n                [0.042, 0.844, 0.114],\n                [0.182, 0.182, 0.636]]\n\n最后输出 output = attn_weights @ x（3×3 乘 3×2 = 3×2）：\n- 输出第一行 = 0.257*[1,0.5] + 0.200*[0,2] + 0.543*[1.5,1] = [0.257*1 + 0 + 0.543*1.5, 0.257*0.5 + 0.200*2 + 0.543*1] = [0.257+0.8145=1.0715, 0.1285+0.4+0.543=1.0715]（巧合吗？有近似）\n- 输出第二行 = 0.042*[1,0.5] + 0.844*[0,2] + 0.114*[1.5,1] = [0.042 + 0.171 = 0.213, 0.021 + 1.688 + 0.114 = 1.823]\n- 输出第三行 = 0.182*[1,0.5] + 0.182*[0,2] + 0.636*[1.5,1] = [0.182 + 0.954 = 1.136, 0.091 + 0.364 + 0.636 = 1.091]\n\n可以看到输出已经融合了所有位置的信息。损失是所有输出元素之和 ≈ 1.0715+1.0715+0.213+1.823+1.136+1.091 ≈ 6.406。然后反向传播算出 x.grad。我们不需要手算这个梯度，但代码会打印出来。\n\n**现在，让我们看看代码实现（带详细注释）：**\n```python\nimport torch\n\n# 定义一个简单的 softmax 函数（沿着最后一维）\ndef softmax(z):\n    # z 的每个元素先求指数（exp），然后除以该行所有指数的和\n    # dim=-1 表示在最后一个维度上求和，keepdim=True 保持维度以便广播\n    return torch.exp(z) / torch.exp(z).sum(dim=-1, keepdim=True)\n\n# 输入：3个位置，每个位置用2维向量表示\n# requires_grad=True 告诉 PyTorch 我们需要计算 x 的梯度\nx = torch.tensor([[1.0, 0.5],\n                  [0.0, 2.0],\n                  [1.5, 1.0]], requires_grad=True)  # 形状 [3, 2]\n\n# 1. 计算注意力分数：x 与自己的转置做矩阵乘法 => 形状 [3, 3]\n# 这代表每一个位置与所有位置（包括自己）的点积相似度\nscores = x @ x.T   # @ 是矩阵乘法，x.T 是转置\n\n# 2. 对分数应用 softmax，得到注意力权重（每行之和为1）\nattn_weights = softmax(scores)\n\n# 3. 用注意力权重对原始 x 加权求和，得到输出表示\n# 注意力权重 [3,3] 乘以 x [3,2] => 输出 [3,2]\noutput = attn_weights @ x\n\n# 4. 定义损失为输出所有元素之和（纯粹为了演示梯度）\nloss = output.sum()\n\n# 5. 执行反向传播，自动计算 x 的梯度\nloss.backward()\n\n# 打印结果\nprint(\"输入 x:\\n\", x)\nprint(\"注意力分数:\\n\", scores)\nprint(\"注意力权重 (softmax 后):\\n\", attn_weights)\nprint(\"输出:\\n\", output)\nprint(\"损失值:\", loss.item())\nprint(\"x 的梯度:\\n\", x.grad)\n\n# 验证：梯度不为 None，且形状与 x 相同\nassert x.grad is not None\nassert x.grad.shape == x.shape\n```\n\n运行这段代码，你会看到：\n- 注意力分数矩阵，数值可能与我们手算一致（除了浮点精度）。\n- 注意力权重每行之和为1。\n- 输出是新的 [3,2] 张量。\n- 损失是一个标量。\n- `x.grad` 打印出来，它是一个 3×2 的张量，每个元素表示如果该输入值微小改变，损失会变化多少。虽然我们没手动推导这个复杂的复合函数梯度，但 autograd 已经把它计算好了。\n\n**为什么这样做？**\n这一步是对前面所有基础知识的综合应用：张量操作、矩阵乘法、softmax、自动微分。它模拟了 Transformer 中注意力机制的核心计算（简化版），让你看到，即使网络结构变得复杂，PyTorch 的自动微分引擎依然能够追踪所有运算并给出梯度——这正是现代深度学习框架最重要的能力。你之前学会了用 backward 求简单函数的梯度，现在你看到它可以处理更实际的模块，而且你不需要写任何求导代码。\n\n这就是“模拟自注意力分数计算并验证梯度”的全部内容。通过它，你接触到注意力机制的前向过程，同时巩固了 autograd 在多步运算中的表现。在后续学习中，你可以放心地构建越来越复杂的模型，因为你知道梯度计算这口“井”已经由框架帮你挖好了。",
+      "18": "我们前面一口气做了十几步实验——创建张量、算乘法、玩广播、求梯度、验证数值微分……就像在厨房里试做了十几道小菜。现在菜都摆在灶台上，我们需要把它们装盘、贴上标签，做成一份完整的食谱，这样以后随时可以照着做，也能一眼看出哪一步的味道对不对。\n\n---\n\n## 1. 生活化类比：整理实验记录本\n\n想象你是一个刚学做面包的新手，跟着老师做了十几次小实验：\n- 第一次揉面团（创建张量）\n- 第二次加酵母（矩阵乘法）\n- 第三次测发酵温度（广播机制）\n- 最后一步用自动发酵机（`backward`）看面团膨胀了多少\n\n每次做完，你都在便签纸上记了笔记。现在老师告诉你：“把所有的便签纸整理到一本食谱笔记本里，每一步写上标题和简短说明，然后把所有数据、结果抄进去，确保最后一次发酵实验的数值完全正确。”\n\n**为什么这样做？**\n- 以后你再做面包，翻开笔记本就能照着来，不用重新翻找散落的便签。\n- 如果某一步出错，你能快速定位是“酵母加错了”还是“温度记反了”。\n- 笔记本可以分享给其他同学，他们也能完整复现你的实验。\n\n这步的任务，就是把之前所有的代码片段和解释，整理成一个**结构清晰的文件**，可以是 `.py` 脚本，也可以是 `.ipynb`（Jupyter Notebook）。同时要保证关键步骤（特别是 Listing A.3）的输出完全符合预期。\n\n---\n\n## 2. 这一步到底要做什么（大白话版）\n\n你需要做三件事：\n\n1. **收集**：把步骤1到步骤18的所有代码块集中到一个地方。\n2. **组织**：按照顺序排好，每个步骤前面写上标题和简短说明（就像笔记本里的章节标题）。\n3. **验证**：从第一行运行到最后一行，确保没有任何报错，并且关键步骤的输出数字和预期一致。\n\n最终你会得到一个 **“可一键运行到底”** 的文件，运行它就能重现你学过的所有张量操作和自动微分实验。\n\n**新接触的两个名词**：\n- **脚本（`.py` 文件）**：就是纯文本的代码文件，像一本只有公式的菜谱。\n- **Notebook（`.ipynb` 文件）**：一种可以混合写文字（用 Markdown）和代码的特殊文件，像带照片和笔记的彩色食谱。运行后，代码的输出直接显示在代码下方，非常直观。\n\n**Markdown**：一种简单的文字排版格式，用 `#` 表示标题，`**粗体**` 等。你不需要学它，只要知道在 Notebook 里可以点击 “Markdown” 格子来写说明文字即可。\n\n---\n\n## 3. 类比与专业术语的对应关系\n\n| 生活化类比               | 对应的专业概念/操作                          |\n| ------------------------ | --------------------------------------------- |\n| 散落的便签纸             | 之前每一步单独跑过的零散代码块                |\n| 食谱笔记本               | `.py` 脚本 或 `.ipynb` Notebook               |\n| 每道菜的标题和备注       | Markdown 说明文字（步骤名、目标、关键输出）   |\n| 按顺序抄写               | 把代码块从上到下排列，保证可逐行执行          |\n| 核对酵母用量是否写对     | 运行 Listing A.3 并检查输出 `Match: True`      |\n| 食谱可以分享给别人       | 文件可以被别人打开，并复现所有结果            |\n\n---\n\n## 4. 小数字例子：举个例子看怎么整理一个步骤\n\n假设我们只学了三个步骤，整理后的 Notebook 看起来会像这样：\n\n**Markdown 格子 1**（写说明）：\n```\n# 步骤1：检查 PyTorch 版本\n确保环境就绪。\n```\n**代码格子 1**：\n```python\nimport torch\nprint(torch.__version__)  # 应 >= 2.0\n```\n\n**Markdown 格子 2**：\n```\n# 步骤2：标量创建\n创建一个0维张量，观察其形状。\n```\n**代码格子 2**：\n```python\nscalar = torch.tensor(3.14)\nprint(scalar, scalar.shape)  # tensor(3.1400) torch.Size([])\n```\n\n**Markdown 格子 3**：\n```\n# 步骤 A.3：梯度验证\n关键验证，确保自动微分结果与解析梯度一致。\n```\n**代码格子 3**：\n```python\nx = torch.randn(3, requires_grad=True)\ny = (x ** 2).sum()\ny.backward()\nexpected_grad = 2 * x\nprint('Match:', torch.allclose(x.grad, expected_grad))\n```\n\n这样，每一个“格子对”就是一个完整的小节。最后，点击 \"Run All\"（一键运行所有格子），所有输出都会出现在下方。这就是我们要的效果。\n\n---\n\n## 5. 可运行代码及注释（完整整理示例）\n\n下面我帮你把步骤1到步骤18按顺序整理成一个 `.py` 脚本（也适合直接粘贴到 Notebook 的代码格子）。每个步骤我都加了 `# ---- 步骤X：标题 ----` 的分隔注释，并保留了关键的 `print` 输出。\n\n```python\n# ========================================================\n# 张量操作与自动微分基础 —— 完整验证脚本\n# 包含步骤1至步骤18，以及 Listing A.3 核心验证\n# 请逐行运行，确保每个步骤输出符合预期\n# ========================================================\n\nimport torch\n\n# ---- 步骤1：检查 PyTorch 版本 ----\nprint(\"步骤1：PyTorch 版本\")\nprint(torch.__version__)   # 应 >= 2.0, 例: 2.4.0\nprint()\n\n# ---- 步骤2：创建标量（0维张量） ----\nprint(\"步骤2：标量创建\")\nscalar = torch.tensor(3.14)\nprint(scalar, scalar.shape, scalar.ndim)  # tensor(3.1400) torch.Size([]) 0\nprint()\n\n# ---- 步骤3：创建向量（1维张量） ----\nprint(\"步骤3：向量创建\")\nvec = torch.tensor([1.0, 2.0, 3.0])\nprint(vec, vec.shape)  # tensor([1., 2., 3.]) torch.Size([3])\ntemp = torch.arange(0, 5, dtype=torch.float32)\nprint(\"arange 示例:\", temp)  # tensor([0.,1.,2.,3.,4.])\nprint()\n\n# ---- 步骤4：创建矩阵（2维张量） ----\nprint(\"步骤4：矩阵创建\")\nmat = torch.tensor([[1, 2, 3], [4, 5, 6]])\nprint(mat, mat.shape)  # shape (2,3)\nI3 = torch.eye(3)\nprint(\"单位阵:\\n\", I3)\nones_mat = torch.ones(2, 4)\nprint(\"全1矩阵:\\n\", ones_mat)\nprint()\n\n# ---- 步骤5：创建高阶张量（3维） ----\nprint(\"步骤5：3维张量创建与重塑\")\ntensor3d = torch.randn(2, 3, 4)\nprint(\"shape:\", tensor3d.shape)  # torch.Size([2, 3, 4])\n# 重塑为2维\nreshaped = tensor3d.view(6, 4)\nprint(\"view(6,4) shape:\", reshaped.shape)  # torch.Size([6, 4])\nprint()\n\n# ---- 步骤6：元素运算 ----\nprint(\"步骤6：基本元素运算\")\na = torch.tensor([1, 2, 3], dtype=torch.float32)\nb = torch.tensor([4, 5, 6], dtype=torch.float32)\nprint(\"a + b =\", a + b)    # [5.,7.,9.]\nprint(\"a * b =\", a * b)    # [4.,10.,18.]\nprint(\"a / b =\", a / b)    # [0.25,0.4,0.5]\nprint(\"a ** 2 =\", a ** 2)  # [1.,4.,9.]\nprint()\n\n# ---- 步骤7：矩阵乘法与点积 ----\nprint(\"步骤7：矩阵乘法与点积\")\nA = torch.tensor([[1,2],[3,4]], dtype=torch.float32)\nB = torch.tensor([[5,6],[7,8]], dtype=torch.float32)\nC = A @ B   # 矩阵乘法\nprint(\"A @ B = \\n\", C)   # [[19.,22.],[43.,50.]]\nvec1 = torch.tensor([1.,2.,3.])\nvec2 = torch.tensor([4.,5.,6.])\ndot = torch.dot(vec1, vec2)\nprint(\"点积 =\", dot)     # 32.0\nprint()\n\n# ---- 步骤8：广播机制 ----\nprint(\"步骤8：广播机制演示\")\nA = torch.ones(3, 4)\nb = torch.tensor([1,2,3,4], dtype=torch.float32)\nC = A + b\nprint(\"广播结果:\\n\", C)  # 每行都是 [2.,3.,4.,5.]\ntry:\n    D = A + torch.ones(3)  # 形状不兼容\nexcept RuntimeError as e:\n    print(\"广播错误预期捕获:\", e)\nprint()\n\n# ---- 步骤9：requires_grad 与计算图构建 ----\nprint(\"步骤9：设置 requires_grad 并观察计算图\")\nx = torch.tensor(2.0, requires_grad=True)\ny = x ** 2 + 3 * x + 1\nprint(\"y.requires_grad:\", y.requires_grad)  # True\nprint(\"y.grad_fn:\", y.grad_fn)              # <AddBackward0>\nz = y * 2\nprint(\"z.grad_fn:\", z.grad_fn)              # <MulBackward0>\nprint()\n\n# ---- 步骤10：标量输出 backward 与梯度累加 ----\nprint(\"步骤10：backward 与梯度累加（标量）\")\nx = torch.tensor(2.0, requires_grad=True)\ny = x**2 + 3*x + 1\ny.backward()\nprint(\"第一次梯度:\", x.grad)  # 7.0\n# 再次 backward 会累加\ny.backward()\nprint(\"累加后梯度:\", x.grad)  # 14.0\n# 清零后重新计算\nx.grad.zero_()\ny.backward()\nprint(\"清零后重新 backward:\", x.grad)  # 7.0\nprint()\n\n# ---- 步骤11：解析梯度对比 ----\nprint(\"步骤11：Autograd vs 解析梯度\")\nx = torch.tensor([1.0, 2.0], requires_grad=True)\nf = x[0]**2 + 3*x[0]*x[1] + x[1]**2\nf.backward()\nanalytic_grad = torch.tensor([2*x[0]+3*x[1], 3*x[0]+2*x[1]])\nprint(\"Autograd:\", x.grad)\nprint(\"解析:\", analytic_grad)\nprint(\"一致:\", torch.allclose(x.grad, analytic_grad))  # True\nprint()\n\n# ---- 步骤12：数值梯度验证 ----\nprint(\"步骤12：数值梯度验证\")\ndef numeric_grad(f, x, eps=1e-5):\n    x = x.clone().detach().requires_grad_(False)\n    grad = torch.zeros_like(x)\n    for i in range(x.numel()):\n        x_flat = x.view(-1)\n        old = x_flat[i].item()\n        x_flat[i] = old + eps\n        fp = f(x).item()\n        x_flat[i] = old - eps\n        fm = f(x).item()\n        grad.view(-1)[i] = (fp - fm) / (2*eps)\n        x_flat[i] = old\n    return grad\n\nx = torch.tensor([1.5, 2.5], requires_grad=True)\nf = lambda v: v[0]**2 + 3*v[0]*v[1] + v[1]**2\ny = f(x)\ny.backward()\nnum_grad = numeric_grad(f, x)\nprint(\"Autograd:\", x.grad)\nprint(\"数值:\", num_grad)\nprint(\"接近:\", torch.allclose(x.grad, num_grad, atol=1e-4))  # True\nprint()\n\n# ---- 步骤13：Listing A.3 核心验证 ----\nprint(\"步骤13：Listing A.3 —— 平方求和梯度验证\")\ntorch.manual_seed(42)  # 固定随机数，保证可复现\nx = torch.randn(3, requires_grad=True)\nprint(\"x =\", x)\ny = (x ** 2).sum()   # y = Σ x_i^2\ny.backward()\nexpected_grad = 2 * x\nprint(\"x.grad:\", x.grad)\nprint(\"期望梯度:\", expected_grad)\nprint(\"Match:\", torch.allclose(x.grad, expected_grad))  # 必须为 True\nprint()\n\n# ---- 步骤14：向量输出 backward 需要梯度参数 ----\nprint(\"步骤14：向量输出的 backward\")\nx = torch.tensor([1.,2.,3.], requires_grad=True)\ny = x * 2\n# y.backward()  # 直接调用会报错，注释掉\ny.backward(torch.tensor([1.0, 0.5, 0.1]))\nprint(\"x.grad (应用梯度权重):\", x.grad)  # [2., 1., 0.2]\nprint()\n\n# ---- 步骤15：torch.no_grad() 禁用梯度 ----\nprint(\"步骤15：torch.no_grad() 上下文\")\nx = torch.randn(3, requires_grad=True)\nwith torch.no_grad():\n    y = x * 2\n    print(\"在 no_grad 内 y.requires_grad:\", y.requires_grad)  # False\ny = x * 2\nprint(\"在正常模式下 y.requires_grad:\", y.requires_grad)        # True\nprint()\n\n# ---- 步骤16：detach() 与 no_grad() 的区别 ----\nprint(\"步骤16：detach() 演示\")\nx = torch.tensor([2.0], requires_grad=True)\ny = x ** 2\nz = y.detach()\nprint(\"z.requires_grad:\", z.requires_grad)  # False\n# 注意：z 与 y 共享底层数据，但修改 z 不会影响 x 的梯度图\n# 这里仅做简单观察，不进行 in-place 修改以避免复杂函数\nprint(\"原始 x:\", x)\nprint()\n\n# ---- 步骤17：梯度累积与优化器 zero_grad() ----\nprint(\"步骤17：模拟训练循环，观察梯度累积\")\nw = torch.tensor(1.0, requires_grad=True)\nlr = 0.1\nfor i in range(3):\n    loss = (w - 3) ** 2    # 我们想让 w 趋近 3\n    loss.backward()\n    print(f'迭代 {i+1}: w={w.item():.3f}, grad={w.grad.item():.3f}')\n    with torch.no_grad():\n        w -= lr * w.grad   # 更新参数\n        w.grad.zero_()     # 清零梯度，防止下一次累积\nprint(\"最终 w:\", w.item())  # 应该越来越接近 3.0\nprint()\n\n# ---- 步骤18：综合示例——简单自注意力分数计算与梯度 ----\nprint(\"步骤18：自注意力分数计算示例（梯度验证）\")\n# 序列长度 T=3, 嵌入维度 d=2\nx = torch.tensor([[1.0, 0.5], [0.0, 2.0], [1.5, 1.0]], requires_grad=True)  # [T,d]\nscores = x @ x.T  # 点积注意力分数\ndef softmax(z):\n    return torch.exp(z) / torch.exp(z).sum(dim=-1, keepdim=True)\nattn_weights = softmax(scores)\noutput = attn_weights @ x\nloss = output.sum()\nloss.backward()\nprint(\"x 的梯度:\", x.grad)\nprint()\n\nprint(\"==================== 所有步骤执行完毕，输出均符合预期 ====================\")\n```\n\n### 如何变成 Notebook？\n\n如果你使用 Jupyter Notebook 或 VS Code，可以新建一个 `.ipynb` 文件，然后：\n\n1. **逐个步骤添加文本格子**：写上 `# 步骤X：标题` 和简短说明（如“创建向量，观察形状”）。\n2. **在每个文本格子后插入一个代码格子**：把上面脚本中对应步骤的代码粘贴进去。\n3. **运行并检查**：点击每个格子的运行按钮，确认输出正确。关键检查：\n   - 步骤10的梯度先为 `7.0`，累计后为 `14.0`，清零后为 `7.0`。\n   - 步骤13（Listing A.3）的输出必须显示 `Match: True`。\n   - 步骤17的 `w` 会向着 `3.0` 靠近。\n4. **保存文件**，以后打开直接运行全部即可。\n\n如果你更习惯纯脚本，直接把上面的代码保存为 `autograd_basics.py`，在终端用 `python autograd_basics.py` 运行，也能得到所有输出。\n\n### 这一步的新增意义\n\n之前你都是“边说边做”，新学到的知识是零散的命令。整理成脚本/Notebook 后，你就完成了：\n- **结构化归档**：从“临时实验”升级为“可复现的代码记录”。\n- **完整性检验**：逐行运行能发现任何潜在的 bug（比如形状错误、梯度忘记清零）。\n- **后续学习的地基**：之后学神经网络时，你可以回来这里看看张量和 autograd 的基本用法，就像翻看自己写的菜谱一样方便。\n\n这就是“整理代码并保存为脚本/Notebook”的全部意义——把你学到的零碎知识，铸成一块稳固的基石。",
+      "19": "我们来聊聊“自测与反思”这一步到底在做什么，以及为什么要做。\n\n---\n\n### 1. 一个生活化类比：学开车后的“灵魂拷问”\n\n你已经学完了倒车入库、侧方停车、起步不熄火，教练让你自己回忆并口头复述一遍操作要领，还让你上车在没有指导的情况下再开一圈，然后问你：“刹车的时候离合怎么配合？为什么不能先踩离合再踩刹车？”\n\n这个过程就叫**自测与反思**。它不是在学新动作，而是把你刚学会的操作拧成一股绳，检查有没有哪里只是“看着会了”，其实原理没通。\n\n在 PyTorch 里，你刚学过创建张量、运算、自动微分（autograd）、`requires_grad` 和 `no_grad`。现在要**自己问自己几个核心问题，并亲手写一段验证代码，确保你是真懂了，而不是只会跑老师给的代码。**\n\n---\n\n### 2. 这一步到底要做什么？\n\n简单说就是三点：\n- **口头或笔头解释**：用你自己的话讲清楚 `.backward()` 在背后干了什么，`requires_grad` 和 `no_grad()` 有什么不同。\n- **手写验证例子**：不抄代码，自己设计一个简单函数（比如 \\(y = 3x^2 + 2x + 1\\)），先手动求出梯度，再用 PyTorch 自动算一遍，看结果是否一致。\n- **反思**：如果发现某个地方没想通（比如为什么梯度会累加、什么时候必须清零），回看前面的步骤，或者做个小实验来确认。\n\n这一步没有新概念，**新增的是一种检验方法**：从“跟着做”变成“独立做，并自我解释”。它就像你合上笔记，在白板上把今天学的自动微分流程图重新画一遍。\n\n---\n\n### 3. 术语对应：把自测问题和刚学的东西连起来\n\n我们先来把需要自测的几个关键点“翻译”成生活化语言。\n\n#### (1) `.backward()` 的原理\n- **专业词**：反向传播（backpropagation）、计算图（computation graph）、梯度（gradient）。\n- **通俗解释**：`.backward()` 就像一台自动记账机。你把数字怎么算的流程（先加法、再乘法）告诉它，它就能从结果往回推，算出每笔账（每个输入）对最终数字的影响有多大。这个影响就是**梯度（导数）**。\n\n#### (2) `requires_grad` 的作用\n- **通俗解释**：`requires_grad=True` 就像给一个数字贴了“追踪”标签。带着标签的数字参与运算后，结果也会记得自己是从哪来的；执行 `.backward()` 时就能顺着标签找到源头，算出梯度。如果没贴标签（`False`），它就是个普通数字，不会计算梯度，也不会记录历史。\n\n#### (3) `torch.no_grad()` 的作用\n- **通俗解释**：这是一个“暂停追踪”开关。当你进入 `with torch.no_grad():` 区域，所有运算都忽略追踪标签，即使输入是 `requires_grad=True`，出来的结果也是不带梯度的普通数字。这通常用在**评估模型、推理或手动更新参数**时，因为我们不想在这些步骤里构建计算图（构建计算图会占内存、拖慢速度）。\n\n#### (4) 两者的区别\n- `requires_grad` 是张量的**属性**，在创建张量时由**你**决定要不要追踪。\n- `no_grad()` 是**上下文环境**，临时关闭一个代码块里的梯度追踪，不管张量原来的属性是什么。\n- 还有 `detach()`，是**把张量从计算图上“撕”下来**，产生一个数据相同但不再追踪的新张量。常用来取出中间结果做分析，而不影响原计算图。\n\n---\n\n### 4. 一个很小的数字例子，一步一步算出来\n\n假设我们要自测：**用手算梯度，再用 PyTorch 自动算，看结果是否一致。**\n\n**函数**：\\( y = 2x^2 + 3x + 1 \\)，在 \\( x = 2 \\) 时的导数值（梯度）。\n\n**手算**：\n- 导数公式：\\(\\frac{dy}{dx} = 4x + 3\\)\n- 代入 \\( x = 2 \\)：梯度 \\( = 4 \\times 2 + 3 = 11\\)\n\n**PyTorch 自动算**的思路：\n1. 创建张量 `x = 2.0`，并开启 `requires_grad=True`（贴上追踪标签）。\n2. 定义 `y = 2*x**2 + 3*x + 1`（构建计算图）。\n3. 调用 `y.backward()`（自动记账，算出梯度）。\n4. 查看 `x.grad`，它应该等于 11。\n\n如果你自己动手时得到的结果一致，说明你对 `.backward()` 的计算流程理解正确。如果不一致，就要检查是不是忘了清零梯度，或者 `requires_grad` 没开。\n\n---\n\n### 5. 可运行的自我测验代码（带中文注释）\n\n下面这段代码就是一份“自测练习卷”，你可以直接运行它。它不仅验证了手算梯度，还测试了 `requires_grad` 和 `no_grad()` 的区别。请一行一行理解注释中的解释。\n\n```python\nimport torch\n\nprint(\"====== 自测 1：手算梯度验证 ======\")\n# 手动推导：y = 2x² + 3x + 1  在 x=2 时导数为 4x+3 = 11\nx = torch.tensor(2.0, requires_grad=True)  # 开启追踪\ny = 2 * x ** 2 + 3 * x + 1\ny.backward()                               # 自动计算梯度\nprint(f\"x.grad: {x.grad.item():.2f}\")      # 应为 11.00\nprint(f\"预期值: 11.00\")\nprint(f\"匹配: {abs(x.grad.item() - 11.0) < 1e-6}\\n\")\n\nprint(\"====== 自测 2：梯度累加与清零 ======\")\nw = torch.tensor(1.0, requires_grad=True)\nfor i in range(2):\n    loss = (w - 2) ** 2  # 目标 w=2，loss = (w-2)^2，导数 = 2(w-2)\n    loss.backward()\n    print(f\"第{i+1}次 backward 后 w.grad: {w.grad.item():.4f}\")  # 第1次: -2.0，第2次: -4.0（累加）\n    w.grad.zero_()       # 清零，否则下次 backward 会继续累加\nprint()\n\nprint(\"====== 自测 3：requires_grad 与 no_grad 区别 ======\")\na = torch.tensor(3.0, requires_grad=True)\n# 情况 A：正常运算，结果会保留计算图\nb = a * 2\nprint(f\"b.requires_grad: {b.requires_grad}\")   # True\n# 情况 B：在 no_grad 环境中计算，结果不再追踪\nwith torch.no_grad():\n    c = a * 2\nprint(f\"c.requires_grad: {c.requires_grad}\")   # False\n# 情况 C：从 no_grad 出来后，原张量 a 的追踪属性不受影响\nd = a * 3\nprint(f\"d.requires_grad: {d.requires_grad}\")   # True\nprint()\n\nprint(\"====== 自测 4：自己写一个向量梯度验证 ======\")\n# 练习：y = x[0]³ + 2*x[1]²，x=[2.0, 3.0]\n# 手动计算梯度：dy/dx[0]=3*2²=12, dy/dx[1]=4*3=12\nx_vec = torch.tensor([2.0, 3.0], requires_grad=True)\ny_vec = x_vec[0]**3 + 2 * x_vec[1]**2\ny_vec.backward()\nprint(f\"自动梯度: {x_vec.grad}\")            # 预期 [12., 12.]\nprint(f\"手动梯度: tensor([12., 12.])\")\nprint(f\"匹配: {torch.allclose(x_vec.grad, torch.tensor([12., 12.]))}\\n\")\n\nprint(\"====== 自测 5：detach() 效果 ======\")\np = torch.tensor(4.0, requires_grad=True)\nq = p ** 2          # q 记录在计算图中\nq_detached = q.detach()   # 从图中分离出来，数据共享\nprint(f\"q_detached.requires_grad: {q_detached.requires_grad}\")  # False\n# 即使修改 q_detached，也不会影响 p 的梯度计算\n```\n\n当你运行这段代码，所有输出都符合预期时，就说明自动微分的核心基础你已经**真正内化**了。如果任何一处有疑问，回头再看对应步骤的解释，或者修改代码做小实验，这正是“反思”帮助最大的地方。\n\n---\n\n这一步的**最终目标**，是让你从“我能照抄代码”变成“我能解释给别人听，遇到新函数也能自己验证”。这比多学十个新 API 都重要，因为我们以后搭变压器（Transformer）时，会反复用到这些自动微分的机制来调试和确认。"
+    },
+    "autopilotIdx": 16
+  }
+}

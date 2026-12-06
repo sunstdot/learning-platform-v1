@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PyTorch 安装与设备检测 · 交互演示</title>
+<!--
+  TopDown《从零构建一个大模型》3.2 教学动画组件
+  纯 HTML + CSS + 原生 JS，无外部依赖，可直接嵌入或 iframe。
+-->
+<style>
+:root{
+  --bg:#f4f6f6;--paper:#fff;--line:#e5e9e8;--line-2:#d5dbda;
+  --ink:#151a19;--ink-2:#3c4746;--muted:#78837f;--faint:#a4aeaa;
+  --teal:#0f9d8f;--teal-d:#0a7c71;--teal-s:#e6f6f4;
+  --violet:#5b5bd6;--violet-d:#4646b8;--violet-s:#eeeefc;
+  --amber:#a86a12;--amber-s:#fdf6e8;
+  --red:#cf4139;--red-s:#fdecea;--red-d:#8f2a24;
+  --green:#17864b;--green-s:#e9f6ee;--green-d:#14663c;
+  --blue:#2565c7;--blue-s:#e9f0fb;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+.page{max-width:1120px;margin:0 auto;padding:24px 24px 64px}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.crumb b{color:var(--ink-2);font-weight:550}
+.crumb .sep{opacity:.4}
+
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 1px 2px rgba(16,24,24,.04),0 12px 28px -22px rgba(16,24,24,.4)}
+.viz{padding:20px 22px 18px}
+.viz-head{margin-bottom:14px}
+.kicker{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;
+  letter-spacing:.08em;color:var(--teal-d);text-transform:uppercase}
+.kicker .dot{width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px var(--teal-s)}
+h2{margin:6px 0 4px;font-size:19.5px;font-weight:650;letter-spacing:-.01em}
+.sub{margin:0;font-size:13px;color:var(--muted)}
+
+/* ---------- toolbar ---------- */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 16px;
+  padding-bottom:14px;border-bottom:1px dashed var(--line)}
+.tgroup{display:inline-flex;align-items:center;gap:7px}
+.tlabel{font-size:11.5px;color:var(--muted);white-space:nowrap}
+.seg{display:inline-flex;background:#eef1f0;border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;font:inherit;font-size:12.5px;font-weight:550;
+  color:var(--ink-2);padding:6px 12px;border-radius:7px;cursor:pointer;transition:.16s;white-space:nowrap}
+.seg button[aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(16,24,24,.14)}
+.seg button:hover{color:var(--ink)}
+.tbtn{font:inherit;font-size:12.5px;color:var(--ink-2);background:#fff;cursor:pointer;
+  border:1px solid var(--line-2);border-radius:8px;padding:6px 11px;display:inline-flex;
+  align-items:center;gap:6px;transition:.16s;white-space:nowrap}
+.tbtn:hover{border-color:#bcc6c4;background:#fafbfb}
+.tbtn[aria-pressed="true"]{background:var(--teal-s);border-color:#9fd8d2;color:var(--teal-d)}
+.tbtn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.tbtn.dark:hover{background:#000;border-color:#000}
+.tbtn.ghost{border-style:dashed;color:var(--muted);background:transparent}
+.tbtn.ghost:hover{color:var(--teal-d);border-color:#9fd8d2;background:var(--teal-s)}
+.tbtn:disabled{opacity:.4;cursor:not-allowed}
+.tbtn:disabled:hover{background:#fff;border-color:var(--line-2)}
+.spacer{flex:1}
+
+/* ---------- install track ---------- */
+.track-wrap{position:relative;border:1px solid var(--line);border-radius:12px;padding:16px 18px 14px;
+  background:linear-gradient(180deg,#fbfdfd 0%,#fff 70%)}
+.track{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:66px}
+.rnd{position:absolute;left:0;top:50%;transform:translateY(-50%);width:26px;height:26px;border-radius:50%;
+  pointer-events:none;z-index:4;opacity:0;transition:opacity .2s;filter:drop-shadow(0 4px 10px rgba(15,157,143,.35))}
+.rnd.on{opacity:1}
+.node{display:flex;flex-direction:column;align-items:center;gap:7px;flex:0 0 auto;width:150px;text-align:center;z-index:3}
+.node .box{width:56px;height:52px;border-radius:12px;border:1px solid var(--line-2);background:#fff;
+  display:grid;place-items:center;transition:.2s;position:relative}
+.node .box svg{width:24px;height:24px;color:var(--muted);transition:.2s}
+.node .nm{font-size:11.5px;font-weight:600;color:var(--ink-2);white-space:nowrap}
+.node .mt{font-family:var(--mono);font-size:10px;color:var(--faint);white-space:nowrap}
+.node.active .box{border-color:var(--teal);background:var(--teal-s);box-shadow:0 0 0 4px rgba(15,157,143,.12)}
+.node.active .box svg{color:var(--teal-d)}
+.node.done .box{border-color:#bfe3cc;background:var(--green-s)}
+.node.done .box svg{color:var(--green)}
+.node.venv .box{border-style:dashed;border-color:var(--teal)}
+.node.venv .box svg{color:var(--teal-d)}
+.link{flex:1 1 40px;height:2px;border-radius:2px;background:var(--line-2);position:relative;overflow:hidden;min-width:24px}
+.link::after{content:"";position:absolute;inset:0;background:var(--teal);transform:scaleX(0);
+  transform-origin:left;transition:transform .45s ease}
+.link.on::after{transform:scaleX(1)}
+.link .tag{position:absolute;left:50%;top:-17px;transform:translateX(-50%);font-size:10px;
+  font-family:var(--mono);color:var(--faint);white-space:nowrap;transition:.2s}
+.link.on .tag{color:var(--teal-d);font-weight:600}
+
+.track-foot{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:12px;padding-top:11px;
+  border-top:1px dotted var(--line);font-size:11.5px;color:var(--muted)}
+.track-foot .mono{font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+.track-foot .grow{flex:1}
+
+/* ---------- detail panel ---------- */
+.detail{display:none;margin-top:12px;border:1px solid var(--line);border-radius:10px;
+  background:#fcfdfd;padding:11px 13px;animation:slide .22s ease}
+.detail.on{display:block}
+@keyframes slide{0%{opacity:0;transform:translateY(-4px)}100%{opacity:1;transform:none}}
+.detail h4{margin:0 0 9px;font-size:11.5px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.dgrid{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;font-size:12px}
+.dgrid dt{color:var(--muted);white-space:nowrap}
+.dgrid dd{margin:0;font-family:var(--mono);font-size:11.5px;color:var(--ink-2);word-break:break-all}
+.bar{height:7px;border-radius:4px;background:#eceff0;overflow:hidden;margin-top:3px}
+.bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#37b6aa,#0f9d8f);
+  transition:width .6s cubic-bezier(.2,.7,.3,1)}
+.note-inline{margin:9px 0 0;font-size:11.5px;color:var(--muted);line-height:1.65}
+.note-inline b{color:var(--ink-2);font-weight:600}
+
+/* ---------- fork ---------- */
+.fork{margin-top:16px;border:1px solid var(--line);border-radius:12px;padding:14px 16px 6px;
+  background:linear-gradient(180deg,#fbfdfd,#fff);position:relative;overflow:hidden}
+.fork-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
+.fork-title{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:650;color:var(--ink-2)}
+.fork-title svg{width:14px;height:14px;color:var(--teal-d)}
+.fork-sub{font-size:11px;color:var(--faint);font-family:var(--mono)}
+.fork svg.wire{width:100%;height:auto;display:block}
+.road{cursor:default}
+.road .base{stroke:#dfe5e3;stroke-width:2.5;fill:none;stroke-linecap:round;transition:stroke .25s}
+.road .live{stroke:var(--green);stroke-width:2.5;fill:none;stroke-linecap:round;opacity:0;
+  transition:opacity .25s ease,stroke-dashoffset .55s ease}
+.road.pass .live{opacity:1}
+.road.pass .base{stroke:#bfe3cc}
+.road.fail .base{stroke:#f0cfcd}
+.road.testing .base{stroke:#f0dcb6;animation:pulseRoad 1s ease-in-out infinite}
+@keyframes pulseRoad{0%,100%{stroke:#f0dcb6}50%{stroke:#e6c98d}}
+.road .box{fill:#fff;stroke:#dfe5e3;stroke-width:1.4;transition:.22s}
+.road.pass .box{fill:var(--green-s);stroke:#8ed0a8}
+.road.fail .box{fill:#fbf1f0;stroke:#eebfba}
+.road.lock .box{fill:#f7f8f8;stroke:#dde3e1}
+.road .ic{font-family:var(--mono);font-size:13px;font-weight:700;fill:var(--muted);transition:.2s;text-anchor:middle}
+.road.pass .ic{fill:var(--green)}
+.road.fail .ic{fill:var(--red)}
+.road .label{font-size:12.5px;font-weight:650;fill:var(--ink-2);transition:.2s}
+.road.pass .label{fill:var(--green-d)}
+.road.fail .label{fill:#9aa5a1}
+.road.lock .label{fill:var(--faint)}
+.road .desc{font-size:9.5px;fill:var(--faint);font-family:var(--mono)}
+.road .gate{font-size:9.5px;fill:#b6beba;font-family:var(--mono);text-anchor:middle}
+.road.testing .gate{fill:var(--amber);font-weight:700}
+.fork.probe .road:not(.testing):not(.pass):not(.fail) .base{opacity:.55}
+
+/* ---------- bottom grid ---------- */
+.lower{display:grid;grid-template-columns:1.05fr .95fr;gap:14px;margin-top:16px;align-items:start}
+.code{border-radius:11px;background:#0c1211;border:1px solid #1c2927;overflow:hidden}
+.code-head{display:flex;align-items:center;gap:6px;padding:7px 11px;background:#111917;
+  border-bottom:1px solid #1c2927;font-family:var(--mono);font-size:10.5px;color:#61746f}
+.code-head .d{width:7px;height:7px;border-radius:50%;background:#2b3b37}
+.code-head .t{margin-left:6px}
+.code-body{padding:9px 0 10px;font-family:var(--mono);font-size:11.5px;line-height:1.85;
+  color:#9fb2ac;max-height:196px;overflow:auto}
+.cl{display:flex;gap:10px;padding:0 12px;transition:.18s;border-left:2px solid transparent;white-space:pre}
+.cl .no{color:#3d504b;min-width:14px;text-align:right;user-select:none}
+.cl.hi{background:rgba(15,157,143,.11);border-left-color:var(--teal);color:#dbe7e3}
+.cl.hi .no{color:#5f8a80}
+.kw{color:#c792ea}.st{color:#a5d6a7}.fn{color:#82c8e5}.cm{color:#4d5f5a}.ok{color:#5fd08a}.er{color:#ef8b84}
+.term{margin-top:11px;border-radius:11px;background:#0c1211;border:1px solid #1c2927;overflow:hidden}
+.term-head{display:flex;align-items:center;gap:6px;padding:7px 11px;background:#111917;
+  border-bottom:1px solid #1c2927;font-family:var(--mono);font-size:10.5px;color:#61746f}
+.term-head .d{width:7px;height:7px;border-radius:50%;background:#2b3b37}
+.term-head .t{margin-left:6px}
+.term-body{padding:9px 11px 11px;font-family:var(--mono);font-size:11.3px;line-height:1.75;
+  max-height:132px;overflow:auto;color:#a9bab5}
+.term-body::-webkit-scrollbar,.code-body::-webkit-scrollbar{width:8px}
+.term-body::-webkit-scrollbar-thumb,.code-body::-webkit-scrollbar-thumb{background:#22302d;border-radius:4px}
+.ln{white-space:pre-wrap;word-break:break-all}
+.prompt{color:#4ec9a8}.prompt .env{color:#d9b168}
+.ln.out{color:#7d918c}.ln.okc{color:#5fd08a}.ln.warn{color:#e3a75c}.ln.err{color:#ef8b84}
+
+/* ---------- verdict ---------- */
+.verdict{display:flex;gap:11px;align-items:flex-start;margin-top:15px;padding:12px 14px;
+  border-radius:11px;border:1px solid;font-size:13px;transition:.2s}
+.verdict[data-state="idle"]{background:#f7f9f9;border-color:var(--line);color:var(--ink-2)}
+.verdict[data-state="ok"]{background:var(--green-s);border-color:#c2e4cf;color:var(--green-d)}
+.verdict[data-state="bad"]{background:var(--red-s);border-color:#f1c6c2;color:var(--red-d)}
+.verdict[data-state="warn"]{background:var(--amber-s);border-color:#eddfc2;color:#7d4f0c}
+.v-ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;margin-top:1px;background:currentColor}
+.verdict[data-state="ok"] .v-ic{color:var(--green)}
+.verdict[data-state="bad"] .v-ic{color:var(--red)}
+.verdict[data-state="warn"] .v-ic{color:#c99a3a}
+.verdict[data-state="idle"] .v-ic{color:#c3cdc9}
+.v-ic span{color:#fff}
+.v-title{font-weight:650;font-size:13.5px;letter-spacing:-.01em}
+.v-body{font-size:12.5px;line-height:1.68;margin-top:2px;opacity:.93}
+.v-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag-mono{font-family:var(--mono);font-size:10.8px;padding:3px 7px;border-radius:5px;
+  background:rgba(255,255,255,.74);border:1px solid rgba(0,0,0,.07)}
+
+.note{margin-top:15px;padding-top:13px;border-top:1px dashed var(--line);
+  font-size:12.5px;color:var(--muted);line-height:1.75}
+.note b{color:var(--ink-2);font-weight:600}
+.note code{font-family:var(--mono);font-size:11.5px;background:#f1f4f3;color:var(--ink-2);
+  padding:1.5px 5px;border-radius:4px;border:1px solid #e6ebe9;white-space:nowrap}
+
+@media (max-width:760px){
+  .lower{grid-template-columns:1fr}
+  .node{width:auto;flex:1}
+  .node .mt{display:none}
+  .page{padding:16px 12px 48px}
+  .viz{padding:16px 14px}
+  .fork svg.wire{min-height:230px}
+}
+html.is-embed body{background:transparent}
+html.is-embed .page{max-width:none;padding:0}
+html.is-embed .crumb{display:none}
+html.is-embed .card{border:0;box-shadow:none;border-radius:10px}
+html.is-embed .viz{padding:14px 16px}
+</style>
+<script>
+if(new URLSearchParams(location.search).get('embed')==='1'){
+  document.documentElement.classList.add('is-embed');
+}
+</script>
+</head>
+<body>
+<div class="page">
+
+  <div class="crumb">
+    <span>学习计划</span><span class="sep">/</span>
+    <span>从零构建一个大模型</span><span class="sep">/</span>
+    <b>3. 搭建 Python/PyTorch 开发环境</b>
+  </div>
+
+  <section class="card viz">
+    <div class="viz-head">
+      <div class="kicker"><span class="dot"></span>交互演示 · 第 4 小步</div>
+      <h2>torch 装进哪个隔间，又该走哪条路</h2>
+      <p class="sub">先选机器和安装版本，看 pip 把包送到哪；再点一次检测，看它三条路怎么挑。</p>
+    </div>
+
+    <div class="toolbar">
+      <span class="tgroup">
+        <span class="tlabel">这台机器是</span>
+        <div class="seg" role="tablist" aria-label="机器类型">
+          <button role="tab" data-mach="nvidia" aria-selected="true">NVIDIA 显卡</button>
+          <button role="tab" data-mach="mac" aria-selected="false">Apple 芯片</button>
+          <button role="tab" data-mach="laptop" aria-selected="false">普通笔记本</button>
+        </div>
+      </span>
+      <span class="tgroup">
+        <span class="tlabel">装哪个版本</span>
+        <div class="seg" role="tablist" aria-label="安装版本">
+          <button role="tab" data-build="cpu" aria-selected="true">CPU 版</button>
+          <button role="tab" data-build="cu" aria-selected="false">CUDA 版</button>
+        </div>
+      </span>
+      <span class="spacer"></span>
+      <button class="tbtn dark" id="btnInstall">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M4 2.6l9 5.4-9 5.4z"/></svg>
+        <span id="btnInstallTxt">开始安装</span>
+      </button>
+      <button class="tbtn" id="btnDetect" disabled>检测设备</button>
+      <button class="tbtn" id="btnDetail" aria-pressed="false">查看包大小与路径</button>
+      <button class="tbtn ghost" id="btnReset">↺ 重来</button>
+    </div>
+
+    <!-- 安装轨迹 -->
+    <div class="track-wrap">
+      <div class="track" id="track">
+        <svg class="rnd" id="parcel" viewBox="0 0 26 26" aria-hidden="true">
+          <circle cx="13" cy="13" r="11" fill="#0f9d8f"/>
+          <path d="M13 6.5v7m0 0 3-3m-3 3-3-3M8 18h10" stroke="#fff" stroke-width="1.9"
+                fill="none" stroke-linecap="round" fill-rule="evenodd"/>
+        </svg>
+
+        <div class="node" id="nodeIndex">
+          <div class="box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <path d="M12 2.8 20 7v10l-8 4.2L4 17V7z"/><path d="M4 7l8 4.2L20 7M12 11.2v10"/>
+            </svg>
+          </div>
+          <div class="nm">远程仓库</div>
+          <div class="mt" id="mtIndex">download.pytorch.org</div>
+        </div>
+
+        <div class="link" id="link1"><span class="tag">pip 下载</span></div>
+
+        <div class="node" id="nodePip">
+          <div class="box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M13 15h4"/>
+            </svg>
+          </div>
+          <div class="nm">pip（当前激活的 venv）</div>
+          <div class="mt">~/projects/proj-a/.venv</div>
+        </div>
+
+        <div class="link" id="link2"><span class="tag">写入 site-packages</span></div>
+
+        <div class="node venv" id="nodeVenv">
+          <div class="box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10"/>
+            </svg>
+          </div>
+          <div class="nm">项目 A 的隔间</div>
+          <div class="mt">只影响这一个项目</div>
+        </div>
+      </div>
+
+      <div class="track-foot">
+        <span>本次下载</span>
+        <span class="mono" id="footSize">—</span>
+        <span class="grow"></span>
+        <span class="mono" id="footPath">—</span>
+      </div>
+
+      <div class="detail" id="detail">
+        <h4>装下去的是什么</h4>
+        <dl class="dgrid">
+          <dt>wheel 文件名</dt><dd id="dWheel">—</dd>
+          <dt>下载体积</dt><dd><span id="dSize">—</span><div class="bar"><i id="dBar" style="width:0%"></i></div></dd>
+          <dt>装到哪儿</dt><dd id="dWhere">—</dd>
+          <dt>调用哪一行</dt><dd id="dCmd">—</dd>
+        </dl>
+        <p class="note-inline" id="dNote"></p>
+      </div>
+    </div>
+
+    <!-- 设备检测分叉 -->
+    <div class="fork" id="fork">
+      <div class="fork-head">
+        <span class="fork-title">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <path d="M2 8h3l2-4 2 8 2-4h3"/>
+          </svg>
+          设备检测：三条路，代码自己挑
+        </span>
+        <span class="fork-sub" id="forkSub">torch.cuda.is_available() ?</span>
+      </div>
+
+      <svg class="wire" viewBox="0 0 600 214" role="img" aria-label="设备检测分叉示意">
+        <!-- 汇流 -->
+        <circle cx="42" cy="111" r="15" fill="#fff" stroke="#c9d6d2" stroke-width="1.6"/>
+        <text x="42" y="116" font-size="12" fill="#6f837e" text-anchor="middle" font-family="monospace">?</text>
+        <text x="42" y="146" font-size="9.5" fill="#a4aeaa" text-anchor="middle" font-family="monospace">检测设备</text>
+
+        <!-- CUDA -->
+        <g class="road" data-road="cuda" data-i="0">
+          <path class="base" d="M57 111 C 130 111, 120 40, 196 40"/>
+          <path class="live" d="M57 111 C 130 111, 120 40, 196 40"/>
+          <circle class="box" cx="140" cy="77" r="11"/>
+          <text class="gate" x="140" y="80.5">?</text>
+          <rect class="box" x="196" y="22" width="24" height="36" rx="7"/>
+          <text class="ic" x="208" y="44">▤</text>
+          <text class="label" x="232" y="35">CUDA 路</text>
+          <text class="desc" x="232" y="49">NVIDIA 显卡 · device="cuda"</text>
+          <text class="desc" x="232" y="62" id="cudaSize">torch+cu121 ≈ 2.5 GB</text>
+        </g>
+
+        <!-- MPS -->
+        <g class="road" data-road="mps" data-i="1">
+          <path class="base" d="M57 111 H 196"/>
+          <path class="live" d="M57 111 H 196"/>
+          <circle class="box" cx="140" cy="111" r="11"/>
+          <text class="gate" x="140" y="114.5">?</text>
+          <rect class="box" x="196" y="93" width="24" height="36" rx="7"/>
+          <text class="ic" x="208" y="115">▣</text>
+          <text class="label" x="232" y="106">MPS 路</text>
+          <text class="desc" x="232" y="120">Apple 芯片 · device="mps"</text>
+          <text class="desc" x="232" y="133">macOS 默认版自带</text>
+        </g>
+
+        <!-- CPU -->
+        <g class="road" data-road="cpu" data-i="2">
+          <path class="base" d="M57 111 C 130 111, 120 182, 196 182"/>
+          <path class="live" d="M57 111 C 130 111, 120 182, 196 182"/>
+          <circle class="box" cx="140" cy="146" r="11"/>
+          <text class="gate" x="140" y="149.5">?</text>
+          <rect class="box" x="196" y="164" width="24" height="36" rx="7"/>
+          <text class="ic" x="208" y="186">▢</text>
+          <text class="label" x="232" y="177">CPU 路</text>
+          <text class="desc" x="232" y="191">谁都能走 · device="cpu"</text>
+          <text class="desc" x="232" y="204">永远可用，只是慢一些</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="lower">
+      <div>
+        <div class="code">
+          <div class="code-head">
+            <span class="d"></span><span class="d"></span><span class="d"></span>
+            <span class="t">detect.py</span>
+          </div>
+          <div class="code-body" id="codeBody"></div>
+        </div>
+        <div class="term">
+          <div class="term-head">
+            <span class="d"></span><span class="d"></span><span class="d"></span>
+            <span class="t" id="termTitle">zsh — proj-a/.venv</span>
+          </div>
+          <div class="term-body" id="termBody"></div>
+        </div>
+      </div>
+      <div>
+        <div class="verdict" data-state="idle" id="verdict">
+          <div class="v-ic"><span id="vIc">·</span></div>
+          <div style="flex:1">
+            <div class="v-title" id="vTitle">还没开始</div>
+            <div class="v-body" id="vBody">先选机器和版本，点「开始安装」看 torch 被送到哪个隔间。</div>
+            <div class="v-tags" id="vTags"></div>
+          </div>
+        </div>
+
+        <p class="note">
+          <b>名词其实只有三个：</b>CUDA 是 NVIDIA 显卡的加速接口，MPS 是 Apple 芯片的加速接口，
+          CPU 是兜底的软件计算。装包时选对 wheel 决定你能不能「用上」显卡；代码里
+          <code>to(device)</code> 只认这三条路里的一条 —— 检测失败就退回 CPU，程序不会崩，只是慢。
+        </p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s,r){ return (r||document).querySelector(s); };
+  var $$ = function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+  var esc = function(s){ return String(s).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); };
+  var sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+
+  var MACH = {
+    nvidia:{ label:'NVIDIA 显卡', os:'Linux', gpu:true,            wheel:'linux_x86_64', detail:'RTX 4090 · 驱动 550.54' },
+    mac:   { label:'Apple 芯片', os:'macOS', gpu:false, mps:true,  wheel:'macosx_11_0_arm64', detail:'M3 Pro · 内存共享' },
+    laptop:{ label:'普通笔记本', os:'Windows', gpu:false,          wheel:'win_amd64', detail:'核显 / 无独显' }
+  };
+  var BUILDS = {
+    cpu:{ label:'CPU 版', pipArg:'torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu' },
+    cu: { label:'CUDA 版', pipArg:'torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121' }
+  };
+
+  var S = {
+    mach:'nvidia', build:'cpu',
+    installed:false, installing:false, detecting:false,
+    result:null,      // 'cuda' | 'mps' | 'cpu' | 'error'
+    showDetail:false, advancing:false
+  };
+
+  /* ================= 数据 ================= */
+  function sizeOf(){
+    var m = S.mach, b = S.build;
+    if(b === 'cu' && m === 'nvidia') return { gb:2.5,  txt:'≈ 2.5 GB', w:'100%',
+      note:'CUDA 版除了 torch 本体，还会装一堆 nvidia-* 依赖（cudnn、cublas、nccl…），几个 G 全在这一步进硬盘。' };
+    if(b === 'cu' && m === 'mac') return { gb:null, txt:'装不上', w:'0%',
+      note:'macOS 上没有 CUDA 版的 wheel —— pip 会直接报 Could not find a version that satisfies the requirement。这也算一种「选错路」。' };
+    if(m === 'mac') return { gb:0.065, txt:'≈ 65 MB', w:'5%',
+      note:'macOS 的官方 wheel 自带 MPS 支持，不用另外装 CUDA。体积小、装得快，是 Apple 芯片上最省事的选择。' };
+    if(m === 'laptop') return { gb:0.205, txt:'≈ 205 MB', w:'12%',
+      note:'Windows 的 CPU 版约 205 MB，Linux 约 180 MB。没有独显时装 CPU 版即可，省掉几个 G 的下载。' };
+    return { gb:0.18, txt:'≈ 180 MB', w:'10%',
+      note:'Linux 的 CPU 版约 180 MB。注意：就算机器有显卡，装的也该是「显卡能用的那个 wheel」。' };
+  }
+  function wheelOf(){
+    var m = S.mach, b = S.build;
+    if(m === 'mac') return 'torch-2.5.1-cp311-none-macosx_11_0_arm64.whl';
+    if(m === 'laptop') return b === 'cu'
+      ? 'torch-2.5.1+cu121-cp311-cp311-win_amd64.whl'
+      : 'torch-2.5.1+cpu-cp311-cp311-win_amd64.whl';
+    return b === 'cu'
+      ? 'torch-2.5.1+cu121-cp311-cp311-linux_x86_64.whl'
+      : 'torch-2.5.1+cpu-cp311-cp311-linux_x86_64.whl';
+  }
+  function versionOf(){
+    if(S.build === 'cu' && S.mach === 'nvidia') return '2.5.1+cu121';
+    if(S.mach === 'mac') return '2.5.1';
+    return '2.5.1+cpu';
+  }
+  // 安装后，这台机器实际能走哪条路
+  function expectedRoad(){
+    if(!S.installed) return null;
+    if(S.build === 'cu' && S.mach === 'mac') return 'error';
+    if(S.build === 'cu' && S.mach === 'nvidia') return 'cuda';
+    if(S.mach === 'mac') return 'mps';
+    return 'cpu';
+  }
+
+  /* ================= 终端 ================= */
+  var LOG = [];
+  function tcmd(text, env){ LOG.push({ t:'cmd', s:text, env: env || 'proj-a' }); }
+  function tout(text, cls){ LOG.push({ t:'out', s:text, c:cls||'out' }); }
+  function renderTerm(){
+    var body = $('#termBody');
+    body.innerHTML = LOG.slice(-60).map(function(l){
+      if(l.t === 'cmd'){
+        return '<div class="ln"><span class="prompt">(<span class="env">' + l.env + '</span>) $ </span>' +
+               '<span style="color:#dbe7e3">' + esc(l.s) + '</span></div>';
+      }
+      return '<div class="ln ' + l.c + '">' + esc(l.s) + '</div>';
+    }).join('');
+    body.scrollTop = body.scrollHeight;
+  }
+
+  /* ================= 代码面板 ================= */
+  var CODE = [
+    { h:'import torch', cls:'' },
+    { h:'', cls:'' },
+    { h:'# ① 有没有 NVIDIA 显卡 + 装的是不是 CUDA 版', cls:'cm' },
+    { h:'if torch.cuda.is_available():', cls:'' },
+    { h:'    device = "cuda"', cls:'' },
+    { h:'', cls:'' },
+    { h:'# ② 有没有 Apple 芯片', cls:'cm' },
+    { h:'elif torch.backends.mps.is_available():', cls:'' },
+    { h:'    device = "mps"', cls:'' },
+    { h:'', cls:'' },
+    { h:'# ③ 都没有，就用 CPU 兜底', cls:'cm' },
+    { h:'else:', cls:'' },
+    { h:'    device = "cpu"', cls:'' },
+    { h:'', cls:'' },
+    { h:'print(torch.__version__, device)', cls:'' }
+  ];
+  function renderCode(hiLines){
+    hiLines = hiLines || [];
+    $('#codeBody').innerHTML = CODE.map(function(l, i){
+      var hi = hiLines.indexOf(i) > -1 ? ' hi' : '';
+      var html = esc(l.h) || '&nbsp;';
+      if(l.cls === 'cm' && l.h) html = '<span class="cm">' + esc(l.h) + '</span>';
+      return '<div class="cl' + hi + '"><span class="no">' + (i+1) + '</span><span>' + html + '</span></div>';
+    }).join('');
+  }
+
+  /* ================= 分叉 ================= */
+  function setRoad(road, state, gate){
+    var g = $('.road[data-road="' + road + '"]');
+    g.classList.remove('testing','pass','fail','lock');
+    if(state) g.classList.add(state);
+    var gi = +g.dataset.i;
+    var gateEl = $('.road[data-road="' + road + '"] .gate');
+    gateEl.textContent = gate !== undefined ? gate : '?';
+  }
+  function resetRoads(){
+    $('#fork').classList.remove('probe');
+    $('#forkSub').textContent = 'torch.cuda.is_available() ?';
+    ['cuda','mps','cpu'].forEach(function(r){
+      setRoad(r, r === 'mps' ? 'lock' : '', '?');
+      var live = $('.road[data-road="' + r + '"] .live');
+      if(live){ live.style.strokeDasharray = ''; live.style.strokeDashoffset = ''; }
+    });
+  }
+  function pulseRoad(road){
+    var live = $('.road[data-road="' + road + '"] .live');
+    if(!live) return;
+    var len = live.getTotalLength();
+    live.style.strokeDasharray = len;
+    live.style.strokeDashoffset = len;
+    void live.getBoundingClientRect();
+    live.style.strokeDashoffset = '0';
+  }
+
+  /* ================= 渲染 ================= */
+  function render(){
+    var size = sizeOf();
+    var m = MACH[S.mach];
+
+    // 机器/版本按钮
+    $$('.seg button').forEach(function(b){
+      var on = b.dataset.mach ? b.dataset.mach === S.mach : b.dataset.build === S.build;
+      b.setAttribute('aria-selected', String(on));
+    });
+
+    // 轨迹状态
+    var nIndex = $('#nodeIndex'), nPip = $('#nodePip'), nVenv = $('#nodeVenv');
+    [nIndex,nPip,nVenv].forEach(function(n){ n.classList.remove('active','done'); });
+    $('#link1').classList.toggle('on', S.installed || S.installing);
+    $('#link2').classList.toggle('on', S.installed);
+
+    if(!S.installed && !S.installing){
+      nIndex.classList.add('active');
+      $('#footSize').textContent = size.txt;
+      $('#footPath').textContent = '还没安装';
+    } else {
+      nVenv.classList.add('done');
+      $('#footSize').textContent = size.txt;
+      $('#footPath').textContent = '~/projects/proj-a/.venv/lib/python3.11/site-packages/torch';
+    }
+
+    $('#mtIndex').textContent = 'download.pytorch.org · ' + m.wheel;
+    $('#cudaSize').textContent = (S.mach === 'mac')
+      ? 'macOS 上没有 CUDA 版 wheel'
+      : 'torch+cu121 ≈ 2.5 GB';
+
+    // 详情面板
+    $('#detail').classList.toggle('on', S.showDetail);
+    $('#dWheel').textContent = wheelOf();
+    $('#dSize').textContent = size.txt;
+    $('#dBar').style.width = size.w;
+    $('#dWhere').textContent = '~/projects/proj-a/.venv/lib/python3.11/site-packages/torch';
+    $('#dCmd').textContent = 'pip install ' + BUILDS[S.build].pipArg;
+    $('#dNote').textContent = size.note;
+
+    // 检测按钮
+    $('#btnDetect').disabled = !(S.installed && !S.installing && !S.detecting);
+    $('#btnInstallTxt').textContent = S.installed ? '重新安装' : '开始安装';
+    $('#btnInstall').disabled = S.installing || S.detecting;
+
+    renderTerm();
+  }
+
+  /* ================= 动画 ================= */
+  async function runInstall(){
+    if(S.installing || S.detecting) return;
+    S.installing = true;
+    S.installed = false;
+    S.result = null;
+    LOG = [];
+    resetRoads();
+    renderCode([]);
+    setVerdict('idle','还没装', '正在把 ' + BUILDS[S.build].label + ' 的 torch 下载到当前激活的隔间……');
+
+    var size = sizeOf();
+    var failImmediately = (S.build === 'cu' && S.mach === 'mac');
+    var m = MACH[S.mach];
+
+    $('#nodeIndex').classList.add('active');
+    tcmd('pip install ' + BUILDS[S.build].pipArg);
+    tout('Looking in indexes: https://download.pytorch.org/whl/' + (S.build === 'cu' ? 'cu121' : 'cpu'));
+    render();
+    await sleep(420);
+
+    if(failImmediately){
+      tout('ERROR: Could not find a version that satisfies the requirement torch', 'err');
+      tout('ERROR: No matching distribution found for torch', 'err');
+      S.installing = false;
+      S.installed = false;
+      setVerdict('bad','这条路根本不存在', 'macOS 上没有 CUDA 版的 wheel，pip 直接拒绝安装。换成 CPU 版（macOS 的 wheel 自带 MPS）就能装上。');
+      render();
+      return;
+    }
+
+    // 包裹下载
+    var parcel = $('#parcel');
+    var track = $('#track');
+    var index = $('#nodeIndex'), venv = $('#nodeVenv');
+    var a = index.getBoundingClientRect(), b = venv.getBoundingClientRect();
+    var t = track.getBoundingClientRect();
+    var fromX = a.left + a.width/2 - t.left - 13;
+    var toX   = b.left + b.width/2 - t.left - 13;
+    parcel.style.left = fromX + 'px';
+    parcel.classList.add('on');
+    tout('Downloading torch-2.5.1 … ' + size.txt, 'out');
+    await sleep(120);
+    var dur = 950;
+    var t0 = performance.now();
+    await new Promise(function(res){
+      function step(now){
+        var p = Math.min(1, (now - t0) / dur);
+        var e = p < .5 ? 2*p*p : 1-Math.pow(-2*p+2,2)/2;
+        parcel.style.left = (fromX + (toX - fromX) * e) + 'px';
+        if(p < 1) requestAnimationFrame(step); else res();
+      }
+      requestAnimationFrame(step);
+    });
+    $('#link1').classList.add('on');
+    await sleep(260);
+    parcel.classList.remove('on');
+
+    tout('  Collecting torch==2.5.1, torchvision, torchaudio', 'out');
+    await sleep(260);
+    if(S.build === 'cu' && S.mach === 'nvidia'){
+      tout('  Collecting nvidia-cudnn-cu12, nvidia-cublas-cu12, …', 'out');
+      await sleep(240);
+    }
+    tout('  Installing collected packages: torch, torchvision, torchaudio', 'out');
+    await sleep(300);
+
+    S.installing = false;
+    S.installed = true;
+    tout('Successfully installed torch-' + versionOf(), 'okc');
+    tcmd('python -c "import torch; print(torch.__version__)"');
+    tout('  ' + versionOf(), 'okc');
+    render();
+    $('#nodeVenv').classList.add('done');
+    $('#link2').classList.add('on');
+
+    setVerdict('idle','装好了，还不知道能用哪条路',
+      'torch 已经写进 proj-a/.venv 的 site-packages。但是不是能用显卡，得等设备检测跑完才知道。');
+    $('#btnDetect').focus();
+    render();
+  }
+
+  async function runDetect(){
+    if(!S.installed || S.detecting) return;
+    S.detecting = true;
+    render();
+    $('#fork').classList.add('probe');
+    resetRoads();
+
+    var expect = expectedRoad();
+
+    setVerdict('idle','正在检测', 'torch 会依次问三个问题，第一个点头的就决定走哪条路。');
+
+    // ① CUDA
+    setRoad('cuda','testing','检测中');
+    $('#forkSub').textContent = '① torch.cuda.is_available()';
+    renderCode([3,4]);
+    tcmd('python -c "import torch; print(torch.cuda.is_available())"');
+    await sleep(760);
+
+    if(expect === 'cuda'){
+      setRoad('cuda','pass','✓');
+      pulseRoad('cuda');
+      tout('  True', 'okc');
+      S.detecting = false;
+      $('#fork').classList.remove('probe');
+      $('#forkSub').textContent = '→ device = "cuda"';
+      setRoad('mps','lock','—'); setRoad('cpu','lock','—');
+      setVerdict('ok','走 CUDA 路，用上显卡了',
+        '这次装的正好是 CUDA 版，机器也有 NVIDIA 显卡 —— 张量会扔给显卡算，训练速度通常是 CPU 的几十倍。',
+        ['torch.cuda.is_available() → True','device = "cuda"','torch ' + versionOf()]);
+      render();
+      return;
+    }
+
+    setRoad('cuda','fail','✗');
+    tout('  False', 'warn');
+    await sleep(340);
+
+    // ② MPS
+    if(S.mach === 'mac'){
+      setRoad('mps','testing','检测中');
+      $('#forkSub').textContent = '② torch.backends.mps.is_available()';
+      renderCode([7,8]);
+      tcmd('python -c "import torch; print(torch.backends.mps.is_available())"');
+      await sleep(720);
+      setRoad('mps','pass','✓');
+      pulseRoad('mps');
+      tout('  True', 'okc');
+      S.detecting = false;
+      $('#fork').classList.remove('probe');
+      $('#forkSub').textContent = '→ device = "mps"';
+      setRoad('cpu','lock','—');
+      setVerdict('ok','走 MPS 路，用的是 Apple 芯片的 GPU',
+        'M3 这类芯片把 GPU 和内存做在一起，PyTorch 通过 MPS 直接调它 —— 不用装 CUDA，装上默认 wheel 就能用。',
+        ['torch.backends.mps.is_available() → True','device = "mps"','torch ' + versionOf()]);
+      render();
+      return;
+    }
+
+    setRoad('mps','lock','—');
+    $('#forkSub').textContent = '② torch.backends.mps.is_available()';
+    renderCode([7]);
+    tcmd('python -c "import torch; print(torch.backends.mps.is_available())"');
+    await sleep(520);
+    tout('  False（这台机器没有 Apple 芯片）', 'warn');
+    await sleep(240);
+
+    // ③ CPU
+    setRoad('cpu','testing','检测中');
+    $('#forkSub').textContent = '③ else → CPU 兜底';
+    renderCode([11,12]);
+    await sleep(640);
+    setRoad('cpu','pass','✓');
+    pulseRoad('cpu');
+    $('#forkSub').textContent = '→ device = "cpu"';
+
+    var warn = (S.build === 'cpu' && S.mach === 'nvidia');
+    S.detecting = false;
+    $('#fork').classList.remove('probe');
+    tcmd('python -c "import torch; print(torch.__version__, torch.cuda.is_available())"');
+    tout('  ' + versionOf() + ' False', warn ? 'warn' : 'okc');
+
+    if(warn){
+      setVerdict('warn','路通了，但不是你想走的那条',
+        '机器明明有 NVIDIA 显卡，装进去的却是 CPU 版 wheel —— 这个包里根本没有 CUDA，所以 is_available() 永远是 False。程序能跑，但一直在用 CPU 硬算。',
+        ['torch.cuda.is_available() → False','device = "cpu"','torch ' + versionOf()]);
+    } else {
+      setVerdict('warn','只能走 CPU 路',
+        '这台机器没有可用的 GPU 加速：没有 NVIDIA 显卡、也不是 Apple 芯片。CPU 路始终可用，先跑通流程，之后再换机器。',
+        ['torch.cuda.is_available() → False','torch.backends.mps.is_available() → False','device = "cpu"']);
+    }
+    render();
+  }
+
+  function setVerdict(state, title, body, tags){
+    var v = $('#verdict');
+    v.dataset.state = state;
+    $('#vIc').textContent = state === 'ok' ? '✓' : (state === 'bad' ? '!' : (state === 'warn' ? '!' : '·'));
+    $('#vTitle').textContent = title;
+    $('#vBody').textContent = body || '';
+    $('#vTags').innerHTML = (tags || []).map(function(t){
+      return '<span class="tag-mono">' + esc(t) + '</span>';
+    }).join('');
+  }
+
+  /* ================= 事件 ================= */
+  $$('.seg button').forEach(function(b){
+    b.addEventListener('click', function(){
+      if(S.installing || S.detecting) return;
+      if(b.dataset.mach){ S.mach = b.dataset.mach; }
+      else { S.build = b.dataset.build; }
+      S.installed = false; S.result = null;
+      LOG = [];
+      resetRoads(); renderCode([]);
+      $('#link1').classList.remove('on'); $('#link2').classList.remove('on');
+      setVerdict('idle','还没开始','这台机器配这个版本，装上之后能走哪条路？点「开始安装」看看。');
+      render();
+    });
+  });
+
+  $('#btnInstall').addEventListener('click', runInstall);
+  $('#btnDetect').addEventListener('click', runDetect);
+  $('#btnDetail').addEventListener('click', function(){
+    S.showDetail = !S.showDetail;
+    $('#btnDetail').setAttribute('aria-pressed', String(S.showDetail));
+    render();
+  });
+  $('#btnReset').addEventListener('click', function(){
+    if(S.installing || S.detecting) return;
+    S.installed = false; S.result = null; LOG = [];
+    resetRoads(); renderCode([]);
+    $('#link1').classList.remove('on'); $('#link2').classList.remove('on');
+    setVerdict('idle','还没开始','先选机器和版本，点「开始安装」看 torch 被送到哪个隔间。');
+    render();
+  });
+
+  /* ================= 启动 ================= */
+  resetRoads();
+  renderCode([]);
+  tcmd('python -c "import torch"   # 装之前先看看');
+  tout("ModuleNotFoundError: No module named 'torch'", 'err');
+  setVerdict('idle','还没开始','先选机器和版本，点「开始安装」看 torch 被送到哪个隔间。');
+  render();
+})();
+</script>
+</body>
+</html>

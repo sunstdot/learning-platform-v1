@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>虚拟环境隔离 · 交互演示</title>
+<!--
+  可嵌入组件：整块 .viz 卡片即为「原理图解」位置的内容。
+  纯 HTML + CSS + 原生 JS，无外部依赖，可直接 <iframe> 或复制进你的页面。
+-->
+<style>
+:root{
+  --bg:#f4f6f6;--paper:#fff;--line:#e5e9e8;--line-2:#d5dbda;
+  --ink:#151a19;--ink-2:#3c4746;--muted:#78837f;--faint:#a4aeaa;
+  --teal:#0f9d8f;--teal-d:#0a7c71;--teal-s:#e6f6f4;
+  --violet:#5b5bd6;--violet-d:#4646b8;--violet-s:#eeeefc;
+  --amber:#a86a12;--amber-s:#fdf6e8;
+  --red:#cf4139;--red-s:#fdecea;--red-d:#8f2a24;
+  --green:#17864b;--green-s:#e9f6ee;--green-d:#14663c;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;font-size:14px;line-height:1.6;
+}
+.page{max-width:1120px;margin:0 auto;padding:24px 24px 64px}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.crumb b{color:var(--ink-2);font-weight:550}
+.crumb .sep{opacity:.4}
+
+/* ---------- card ---------- */
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 1px 2px rgba(16,24,24,.04),0 12px 28px -22px rgba(16,24,24,.4)}
+.viz{padding:20px 22px 18px}
+
+.viz-head{margin-bottom:14px}
+.kicker{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;
+  letter-spacing:.08em;color:var(--teal-d);text-transform:uppercase}
+.kicker .dot{width:6px;height:6px;border-radius:50%;background:var(--teal);
+  box-shadow:0 0 0 3px var(--teal-s)}
+h2{margin:6px 0 4px;font-size:19.5px;font-weight:650;letter-spacing:-.01em}
+.sub{margin:0;font-size:13px;color:var(--muted)}
+
+/* ---------- toolbar ---------- */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;
+  margin:14px 0 16px;padding-bottom:14px;border-bottom:1px dashed var(--line)}
+.seg{display:inline-flex;background:#eef1f0;border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;font:inherit;font-size:12.5px;font-weight:550;
+  color:var(--ink-2);padding:6px 13px;border-radius:7px;cursor:pointer;transition:.16s;white-space:nowrap}
+.seg button[aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(16,24,24,.14)}
+.seg button:hover{color:var(--ink)}
+.tbtn{font:inherit;font-size:12.5px;color:var(--ink-2);background:#fff;cursor:pointer;
+  border:1px solid var(--line-2);border-radius:8px;padding:6px 11px;display:inline-flex;
+  align-items:center;gap:6px;transition:.16s;white-space:nowrap}
+.tbtn:hover{border-color:#bcc6c4;background:#fafbfb}
+.tbtn[aria-pressed="true"]{background:var(--teal-s);border-color:#9fd8d2;color:var(--teal-d)}
+.tbtn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.tbtn.dark:hover{background:#000;border-color:#000}
+.tbtn.ghost{border-style:dashed;color:var(--muted);background:transparent}
+.tbtn.ghost:hover{color:var(--teal-d);border-color:#9fd8d2;background:var(--teal-s)}
+.tbtn:disabled{opacity:.45;cursor:not-allowed}
+.spacer{flex:1}
+
+/* ---------- board ---------- */
+.board{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}
+.lane{position:relative;background:#fff;border:1px solid var(--line);border-radius:12px;
+  padding:12px 13px 13px;transition:border-color .18s,background .18s,box-shadow .18s}
+.lane.sys{grid-column:1/-1;border-color:#e8dfcb;
+  background:linear-gradient(180deg,#fdfaf3 0%,#fff 78%)}
+.lane[data-target="A"]{--accent:var(--teal);--accent-d:var(--teal-d);--accent-s:var(--teal-s);--accent-line:#a5ded8}
+.lane[data-target="B"]{--accent:var(--violet);--accent-d:var(--violet-d);--accent-s:var(--violet-s);--accent-line:#c2c2f2}
+.lane.venv{border-style:dashed;border-color:var(--accent-line,var(--line-2));
+  background:linear-gradient(180deg,#fbfdfd 0%,#fff 60%)}
+.lane[data-target="B"].venv{background:linear-gradient(180deg,#fbfbfe 0%,#fff 60%)}
+.lane.venv.active{border-style:solid;border-color:var(--accent);
+  box-shadow:0 0 0 3px var(--accent-s),0 10px 24px -22px var(--accent)}
+.lane.drop{border-color:var(--accent,var(--teal));background:var(--accent-s,var(--teal-s))}
+@keyframes ring{0%{box-shadow:0 0 0 0 rgba(15,157,143,.45)}100%{box-shadow:0 0 0 16px rgba(15,157,143,0)}}
+@keyframes ringRed{0%{box-shadow:0 0 0 0 rgba(207,65,57,.45)}100%{box-shadow:0 0 0 16px rgba(207,65,57,0)}}
+.lane.flash-ok{animation:ring .55s ease-out}
+.lane.flash-warn{animation:ringRed .55s ease-out}
+
+.lane-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:9px}
+.lane-title{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:650;line-height:1.3}
+.lane-title svg{width:15px;height:15px;flex:none;opacity:.85}
+.lane[data-target="A"] .lane-title svg,.lane[data-target="B"] .lane-title svg{color:var(--accent-d)}
+.lane.sys .lane-title svg{color:var(--amber)}
+.lane-meta{font-family:var(--mono);font-size:10.5px;color:var(--faint);margin-top:3px;letter-spacing:-.01em}
+.badge{font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:5px;white-space:nowrap;
+  background:#f0f3f2;color:var(--muted);border:1px solid var(--line)}
+.badge.sys{background:var(--amber-s);color:var(--amber);border-color:#eddfc2}
+.badge.on{background:var(--accent-s);color:var(--accent-d);border-color:var(--accent-line)}
+.badge.warn{background:var(--red-s);color:var(--red-d);border-color:#f1c6c2}
+.badge.ok{background:var(--green-s);color:var(--green-d);border-color:#c2e4cf}
+
+.need{font-family:var(--mono);font-size:10.8px;color:var(--muted);margin:0 0 9px;
+  padding-bottom:8px;border-bottom:1px dotted var(--line)}
+.need b{color:var(--ink-2);font-weight:600}
+
+/* ---------- chips ---------- */
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-content:flex-start;min-height:34px}
+.empty{display:flex;align-items:center;justify-content:center;width:100%;min-height:34px;
+  border:1px dashed var(--line-2);border-radius:8px;font-size:11.5px;color:var(--faint);
+  background:repeating-linear-gradient(135deg,#fafcfc 0 6px,#fff 6px 12px)}
+@keyframes pop{0%{transform:scale(.82);opacity:0}60%{transform:scale(1.04)}100%{transform:scale(1);opacity:1}}
+.chip{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11px;
+  padding:4px 7px;border-radius:7px;background:#f3f6f5;border:1px solid #e2e8e6;color:var(--ink-2);
+  animation:pop .2s ease;white-space:nowrap}
+.chip .nm{font-weight:650;color:var(--ink)}
+.chip[data-st="ok"]{background:var(--green-s);border-color:#c2e4cf;color:var(--green-d)}
+.chip[data-st="bad"]{background:var(--red-s);border-color:#f1c6c2;color:var(--red-d)}
+.chip[data-st="ok"] .nm,.chip[data-st="bad"] .nm{color:inherit}
+.chip.inherit{background:transparent;border-style:dashed;border-color:#cdd6d3;color:var(--muted);opacity:.9}
+.chip .bd{font-family:-apple-system,sans-serif;font-size:9.5px;font-weight:700;letter-spacing:.02em;
+  padding:1px 4px;border-radius:3px;background:rgba(0,0,0,.055)}
+.chip[data-st="ok"] .bd{background:rgba(20,102,60,.14)}
+.chip[data-st="bad"] .bd{background:rgba(143,42,36,.14)}
+.chip.inherit .bd{background:#eceeed;color:#7b8681}
+
+.path{display:none;margin-top:9px;padding:6px 8px;border-radius:7px;background:#0f1615;
+  font-family:var(--mono);font-size:10.5px;line-height:1.55;color:#84dccd;overflow:auto;white-space:nowrap}
+.path .lbl{color:#5b6e6a}
+.viz.show-path .lane.venv .path{display:block}
+.viz.show-path .lane.venv:not(.active) .path{opacity:.62}
+.viz.show-path .lane.sys .path{display:block}
+
+/* ---------- connectors ---------- */
+.flow{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:0 20px;height:34px}
+.conn{justify-self:center;width:1px;position:relative;
+  background:repeating-linear-gradient(180deg,#cfd8d5 0 4px,transparent 4px 8px)}
+.conn::after{content:"";position:absolute;left:-3px;bottom:-1px;width:0;height:0;
+  border-left:3.5px solid transparent;border-right:3.5px solid transparent;border-top:5px solid #c3ccc9}
+
+/* ---------- palette ---------- */
+.palette{margin-top:14px;padding-top:13px;border-top:1px dashed var(--line)}
+.pal-head{display:flex;align-items:center;gap:8px;margin-bottom:9px;font-size:11.5px;color:var(--muted)}
+.pal-head .hint{color:var(--teal-d);font-weight:600}
+.prow{display:flex;flex-wrap:wrap;gap:8px}
+.pkg{cursor:grab;user-select:none;border:1px solid var(--line-2);background:#fff;
+  border-radius:9px;padding:7px 10px;display:flex;flex-direction:column;gap:1px;
+  transition:.16s;text-align:left;font:inherit}
+.pkg:hover{border-color:var(--teal);box-shadow:0 6px 16px -12px rgba(15,157,143,.9);transform:translateY(-1px)}
+.pkg:active{cursor:grabbing}
+.pkg[aria-selected="true"]{border-color:var(--teal);background:var(--teal-s);
+  box-shadow:0 0 0 3px rgba(15,157,143,.15)}
+.pkg .pn{font-family:var(--mono);font-size:12px;font-weight:650;color:var(--ink);letter-spacing:-.01em}
+.pkg .pd{font-size:10.5px;color:var(--muted)}
+
+/* ---------- verdict ---------- */
+.verdict{display:flex;gap:11px;align-items:flex-start;margin-top:15px;padding:12px 14px;
+  border-radius:11px;border:1px solid;font-size:13px;transition:.2s}
+.verdict[data-state="idle"]{background:#f7f9f9;border-color:var(--line);color:var(--ink-2)}
+.verdict[data-state="ok"]{background:var(--green-s);border-color:#c2e4cf;color:var(--green-d)}
+.verdict[data-state="bad"]{background:var(--red-s);border-color:#f1c6c2;color:var(--red-d)}
+.verdict[data-state="miss"]{background:var(--amber-s);border-color:#eddfc2;color:#7d4f0c}
+.v-ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;margin-top:1px;background:currentColor;color:#fff}
+.verdict[data-state="ok"] .v-ic{color:var(--green)}
+.verdict[data-state="bad"] .v-ic{color:var(--red)}
+.verdict[data-state="miss"] .v-ic{color:#c99a3a}
+.verdict[data-state="idle"] .v-ic{color:#b9c3bf}
+.v-ic span{color:#fff}
+.v-title{font-weight:650;font-size:13.5px;letter-spacing:-.01em}
+.v-body{font-size:12.5px;line-height:1.65;margin-top:2px;opacity:.92}
+.v-rows{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.prow-item{font-family:var(--mono);font-size:10.8px;padding:3px 7px;border-radius:5px;
+  background:rgba(255,255,255,.72);border:1px solid rgba(0,0,0,.07);color:inherit}
+
+/* ---------- terminal ---------- */
+.term{margin-top:14px;border-radius:11px;background:#0c1211;border:1px solid #1c2927;overflow:hidden}
+.term-head{display:flex;align-items:center;gap:6px;padding:7px 11px;background:#111917;
+  border-bottom:1px solid #1c2927;font-family:var(--mono);font-size:10.5px;color:#61746f}
+.term-head .d{width:7px;height:7px;border-radius:50%;background:#2b3b37}
+.term-head .t{margin-left:6px}
+.term-head .sp{flex:1}
+.term-body{padding:9px 11px 11px;font-family:var(--mono);font-size:11.5px;line-height:1.7;
+  max-height:168px;overflow:auto;color:#a9bab5}
+.term-body::-webkit-scrollbar{width:8px}
+.term-body::-webkit-scrollbar-thumb{background:#22302d;border-radius:4px}
+.ln{white-space:pre-wrap;word-break:break-all}
+.ln .cmdtxt{color:#dbe7e3}
+.prompt{color:#4ec9a8}
+.prompt .env{color:#d9b168}
+.ln.out{color:#7d918c}
+.ln.ok{color:#5fd08a}
+.ln.warn{color:#e3a75c}
+.ln.err{color:#ef8b84}
+
+/* ---------- footnote ---------- */
+.note{margin-top:15px;padding-top:13px;border-top:1px dashed var(--line);
+  font-size:12.5px;color:var(--muted);line-height:1.75}
+.note b{color:var(--ink-2);font-weight:600}
+.note code{font-family:var(--mono);font-size:11.5px;background:#f1f4f3;color:var(--ink-2);
+  padding:1.5px 5px;border-radius:4px;border:1px solid #e6ebe9;white-space:nowrap}
+
+@media (max-width:600px){
+  .board{grid-template-columns:1fr}
+  .lane.sys,.flow{grid-column:1/-1}
+  .flow{display:none}
+  .lane.venv{margin-top:10px}
+  .page{padding:16px 12px 48px}
+  .viz{padding:16px 14px}
+}
+html.is-embed body{background:transparent}
+html.is-embed .page{max-width:none;padding:0}
+html.is-embed .crumb{display:none}
+html.is-embed .card{border:0;box-shadow:none;border-radius:10px}
+html.is-embed .viz{padding:14px 16px}
+</style>
+<script>
+if(new URLSearchParams(location.search).get('embed')==='1'){
+  document.documentElement.classList.add('is-embed');
+}
+</script>
+</head>
+<body>
+<div class="page">
+
+  <div class="crumb">
+    <span>学习计划</span><span class="sep">/</span>
+    <span>从零构建一个大模型</span><span class="sep">/</span>
+    <b>3. 搭建 Python/PyTorch 开发环境</b>
+  </div>
+
+  <section class="card viz" id="viz">
+    <div class="viz-head">
+      <div class="kicker"><span class="dot"></span>交互演示 · 3.1 虚拟环境</div>
+      <h2>为什么不能直接往系统 Python 里装包</h2>
+      <p class="sub">把托盘里的包拖进「隔间」或「公共仓库」，看哪个项目会跟着变。</p>
+    </div>
+
+    <div class="toolbar">
+      <div class="seg" role="tablist" aria-label="激活的环境">
+        <button role="tab" data-env="A" aria-selected="true">项目 A</button>
+        <button role="tab" data-env="B" aria-selected="false">项目 B</button>
+      </div>
+      <button class="tbtn" id="btnPath" aria-pressed="false">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4.5h5l1.4 1.8H14v6.2H2z"/></svg>
+        显示当前激活环境路径
+      </button>
+      <button class="tbtn dark" id="btnImport">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M4 2.6l9 5.4-9 5.4z"/></svg>
+        两个项目各跑一次 import
+      </button>
+      <span class="spacer"></span>
+      <button class="tbtn ghost" id="btnGood">演示：正确姿势</button>
+      <button class="tbtn ghost" id="btnBad">演示：翻车</button>
+      <button class="tbtn ghost" id="btnReset">↺ 重来</button>
+    </div>
+
+    <div class="board" id="board">
+
+      <!-- 系统 Python -->
+      <div class="lane sys" data-target="sys">
+        <div class="lane-head">
+          <div>
+            <div class="lane-title">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1.8 6.2 8 2.6l6.2 3.6v7.2H1.8z"/><path d="M1.8 6.2h12.4"/></svg>
+              系统 Python（公共仓库）
+            </div>
+            <div class="lane-meta">/usr/local/bin/python3.11 · 全局只有这一套 site-packages</div>
+          </div>
+          <span class="badge sys">所有项目共用</span>
+        </div>
+        <div class="chips" id="chipsSys"></div>
+        <div class="path"><span class="lbl">which python →</span> /usr/local/bin/python3</div>
+      </div>
+
+      <div class="flow" aria-hidden="true"><span class="conn"></span><span class="conn"></span></div>
+
+      <!-- 项目 A -->
+      <div class="lane venv" data-target="A">
+        <div class="lane-head">
+          <div>
+            <div class="lane-title">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="6.8" width="11" height="7" rx="1.4"/><path d="M5.3 6.8V5a2.7 2.7 0 0 1 5.4 0v1.8"/></svg>
+              项目 A 的隔间
+            </div>
+            <div class="lane-meta">~/projects/proj-a</div>
+          </div>
+          <span class="badge on" id="badgeA">未激活</span>
+        </div>
+        <p class="need" id="needA"></p>
+        <div class="chips" id="chipsA"></div>
+        <div class="path"><span class="lbl">which python →</span> ~/projects/proj-a/.venv/bin/python</div>
+      </div>
+
+      <!-- 项目 B -->
+      <div class="lane venv" data-target="B">
+        <div class="lane-head">
+          <div>
+            <div class="lane-title">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="6.8" width="11" height="7" rx="1.4"/><path d="M5.3 6.8V5a2.7 2.7 0 0 1 5.4 0v1.8"/></svg>
+              项目 B 的隔间
+            </div>
+            <div class="lane-meta">~/projects/proj-b</div>
+          </div>
+          <span class="badge on" id="badgeB">未激活</span>
+        </div>
+        <p class="need" id="needB"></p>
+        <div class="chips" id="chipsB"></div>
+        <div class="path"><span class="lbl">which python →</span> ~/projects/proj-b/.venv/bin/python</div>
+      </div>
+    </div>
+
+    <!-- 包托盘 -->
+    <div class="palette">
+      <div class="pal-head">
+        <span>包托盘</span>
+        <span class="hint" id="palHint">拖拽或点击一个包，再点隔间</span>
+      </div>
+      <div class="prow" id="palette"></div>
+    </div>
+
+    <!-- 判决 -->
+    <div class="verdict" data-state="idle" id="verdict">
+      <div class="v-ic"><span id="vIc">·</span></div>
+      <div style="flex:1">
+        <div class="v-title" id="vTitle">还没开始</div>
+        <div class="v-body" id="vBody">两个项目各自需要不同版本的 numpy / torch。先把包装进去，看看它们会不会互相打架。</div>
+        <div class="v-rows" id="vRows"></div>
+      </div>
+    </div>
+
+    <!-- 终端 -->
+    <div class="term">
+      <div class="term-head">
+        <span class="d"></span><span class="d"></span><span class="d"></span>
+        <span class="t" id="termTitle">zsh — proj-a/.venv</span>
+      </div>
+      <div class="term-body" id="termBody"></div>
+    </div>
+
+    <p class="note">
+      <b>看得见的差别：</b>系统 Python 只有一套 <code>site-packages</code>，装了什么版本由最后一次安装决定，所有项目一起受影响；
+      <code>venv</code> 在项目目录里另起一套，<code>pip install</code> 只写进这一套。所以第 2 步要先 <code>python -m venv .venv</code>，
+      再 <code>source .venv/bin/activate</code> —— 激活就是把 <code>python</code> 这个名字指向隔间里的那个解释器。
+    </p>
+  </section>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var $ = function(s,r){ return (r||document).querySelector(s); };
+  var $$ = function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+  var esc = function(s){ return String(s).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); };
+  var sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+
+  var PROJ = {
+    A:{ label:'项目 A', dir:'proj-a', need:{ numpy:'2.0.1', torch:'2.5.0', pandas:'2.2.2' } },
+    B:{ label:'项目 B', dir:'proj-b', need:{ numpy:'1.24.4', torch:'2.0.1', pandas:'2.2.2' } }
+  };
+  var PKGS = [
+    { name:'numpy',  ver:'2.0.1',  desc:'新 API · A 需要的' },
+    { name:'numpy',  ver:'1.24.4', desc:'旧接口 · B 需要的' },
+    { name:'torch',  ver:'2.5.0',  desc:'CUDA 12 · A 需要的' },
+    { name:'torch',  ver:'2.0.1',  desc:'CUDA 11 · B 需要的' },
+    { name:'pandas', ver:'2.2.2',  desc:'两边版本恰好一样' }
+  ];
+  var BASE = [ {name:'pip',ver:'24.0'}, {name:'setuptools',ver:'69.0'} ];
+
+  var S = { active:'A', sys:[], A:[], B:[], showPath:false, pending:null, log:[], busy:false };
+
+  /* ---------- terminal helpers ---------- */
+  function tcmd(prompt, text){ S.log.push({ t:'cmd', p:prompt, s:text }); }
+  function tout(text, cls){ S.log.push({ t:'out', s:text, c:cls||'out' }); }
+
+  function promptOf(target){
+    if(target === 'sys') return ' ';
+    return '$ ';
+  }
+  function promptMarkup(target){
+    return target === 'sys'
+      ? '<span class="prompt">$ </span>'
+      : '<span class="prompt">(<span class="env">' + PROJ[target].dir + '</span>) $ </span>';
+  }
+
+  function renderTerm(){
+    var body = $('#termBody');
+    body.innerHTML = S.log.slice(-80).map(function(l){
+      if(l.t === 'cmd') return '<div class="ln">' + l.p + '<span class="cmdtxt">' + esc(l.s) + '</span></div>';
+      return '<div class="ln ' + l.c + '">' + esc(l.s) + '</div>';
+    }).join('');
+    body.scrollTop = body.scrollHeight;
+    var ctx = S.termCtx || S.active;
+    $('#termTitle').textContent = 'zsh — ' + (ctx === 'sys' ? 'system python3.11' : PROJ[ctx].dir + '/.venv');
+  }
+
+  /* ---------- state query ---------- */
+  function find(list, name){
+    for(var i=0;i<list.length;i++) if(list[i].name === name) return list[i];
+    return null;
+  }
+  function statusOf(P){
+    var need = PROJ[P].need, rows = [], bad = false, missing = false;
+    Object.keys(need).forEach(function(name){
+      var want = need[name];
+      var own = find(S[P], name);
+      var sysP = find(S.sys, name);
+      var got = own || sysP;
+      var st = 'ok';
+      if(!got){ st = 'missing'; missing = true; }
+      else if(got.ver !== want){ st = 'bad'; bad = true; }
+      rows.push({ name:name, want:want, got:got?got.ver:null, from: own ? 'own' : (got ? 'sys' : null), st:st });
+    });
+    return { rows:rows, state: bad ? 'bad' : (missing ? 'missing' : 'ok') };
+  }
+  function anyInstalled(){ return S.sys.length + S.A.length + S.B.length > 0; }
+
+  /* ---------- render ---------- */
+  function chip(name, ver, extra){
+    var st = extra.state || '';
+    var cls = 'chip' + (extra.inherit ? ' inherit' : '');
+    var badge = extra.badge ? '<span class="bd">' + esc(extra.badge) + '</span>' : '';
+    return '<span class="' + cls + '" data-st="' + st + '"><span class="nm">' + esc(name) + '</span>' +
+           esc(ver) + badge + '</span>';
+  }
+
+  function renderSys(){
+    var host = $('#chipsSys');
+    var html = BASE.map(function(p){ return chip(p.name, p.ver, { state:'' }); }).join('');
+    html += S.sys.map(function(p){
+      var marks = [];
+      ['A','B'].forEach(function(P){
+        var need = PROJ[P].need[p.name];
+        if(!need) return;
+        if(find(S[P], p.name)) return;      // 本项目自己装了，不看系统的
+        marks.push({ P:P, ok: need === p.ver });
+      });
+      var badge = marks.length
+        ? marks.map(function(m){ return m.P + (m.ok ? ' ✓' : ' ✗'); }).join(' ')
+        : '';
+      var state = marks.length ? (marks.every(function(m){ return m.ok; }) ? 'ok' : 'bad') : '';
+      return chip(p.name, p.ver, { state:state, badge:badge });
+    }).join('');
+    host.innerHTML = html;
+
+    var conflicting = S.sys.some(function(p){
+      return ['A','B'].some(function(P){
+        var need = PROJ[P].need[p.name];
+        return need && need !== p.ver && !find(S[P], p.name);
+      });
+    });
+    var badge = $('.lane.sys .badge');
+    badge.className = 'badge ' + (conflicting ? 'warn' : 'sys');
+    badge.textContent = conflicting ? '正在污染项目' : '所有项目共用';
+  }
+
+  function renderVenv(P){
+    var host = $('#chips' + P);
+    var items = [];
+    S[P].forEach(function(p){
+      var need = PROJ[P].need[p.name];
+      var st = need ? (need === p.ver ? 'ok' : 'bad') : '';
+      var badge = need ? (st === 'ok' ? '✓ 符合' : '✗ 要 ' + need) : '多余';
+      items.push(chip(p.name, p.ver, { state:st, badge:badge }));
+    });
+    // 从系统 Python 继承过来、但自己没装的包
+    Object.keys(PROJ[P].need).forEach(function(name){
+      if(find(S[P], name)) return;
+      var sysP = find(S.sys, name);
+      if(!sysP) return;
+      var ok = sysP.ver === PROJ[P].need[name];
+      items.push(chip(name, sysP.ver, { inherit:true, state: ok ? '' : 'bad', badge:'继承·' + (ok ? '✓' : '✗') }));
+    });
+    host.innerHTML = items.length
+      ? items.join('')
+      : '<div class="empty">空空如也 · 把包拖进来</div>';
+
+    var need = PROJ[P].need;
+    $('#need' + P).innerHTML = '需要 ' + Object.keys(need).map(function(n){
+      return '<b>' + esc(n) + '==' + esc(need[n]) + '</b>';
+    }).join(' · ');
+
+    var lane = $('.lane[data-target="' + P + '"]');
+    lane.classList.toggle('active', S.active === P);
+    var b = $('#badge' + P);
+    var st = statusOf(P).state;
+    if(S.active === P){ b.className = 'badge on'; b.textContent = '当前激活'; }
+    else if(st === 'ok' && anyInstalled()){ b.className = 'badge ok'; b.textContent = '隔离正确'; }
+    else if(st === 'bad'){ b.className = 'badge warn'; b.textContent = '版本不对'; }
+    else { b.className = 'badge'; b.textContent = '未激活'; }
+  }
+
+  function renderVerdict(){
+    var a = statusOf('A'), b = statusOf('B');
+    var el = $('#verdict'), ic = $('#vIc'), title = $('#vTitle'), body = $('#vBody'), rows = $('#vRows');
+    var state, t, d, glyph;
+
+    if(!anyInstalled()){
+      state = 'idle'; glyph = '·'; t = '还没开始';
+      d = '两个项目各自需要不同版本的 numpy / torch。先把包装进去，看看它们会不会互相打架。';
+    } else if(a.state === 'ok' && b.state === 'ok'){
+      state = 'ok'; glyph = '✓'; t = '两个隔间互不干扰，各跑各的';
+      d = '项目 A 里 import numpy 拿到 ' + PROJ.A.need.numpy + '，项目 B 里拿到 ' + PROJ.B.need.numpy +
+          ' —— 同一台机器，两套完全独立的 site-packages。';
+      if(find(S.sys,'pandas') && !find(S.A,'pandas') && !find(S.B,'pandas')){
+        d += ' 注意：系统里的 pandas ' + find(S.sys,'pandas').ver + ' 被两个项目共用，这是版本恰好一致才安全的情况。';
+      }
+    } else if(a.state === 'bad' || b.state === 'bad'){
+      state = 'bad'; glyph = '!'; t = '有项目拿到了错的版本';
+      var parts = [];
+      [['A',a],['B',b]].forEach(function(pair){
+        if(pair[1].state !== 'bad') return;
+        pair[1].rows.forEach(function(r){
+          if(r.st !== 'bad') return;
+          parts.push(PROJ[pair[0]].label + ' 需要 ' + r.name + '==' + r.want + '，实际 import 到 ' +
+            r.name + '==' + r.got + (r.from === 'sys' ? '（来自系统 Python）' : ''));
+        });
+      });
+      d = parts.join('；') + '。系统 Python 只留得下一份，后装的会把先装的顶掉。';
+    } else {
+      state = 'miss'; glyph = '…'; t = '还没装齐';
+      d = '托盘里的包还没放完 —— 每个隔间需要 ' + Object.keys(PROJ.A.need).join(' / ') + ' 各一份。';
+    }
+
+    el.dataset.state = state;
+    ic.textContent = glyph;
+    title.textContent = t;
+    body.textContent = d;
+
+    rows.innerHTML = ['A','B'].map(function(P){
+      var st = statusOf(P);
+      var mark = st.state === 'ok' ? '✓' : (st.state === 'bad' ? '✗' : '·');
+      var detail = st.rows.map(function(r){
+        return r.got ? (r.name + ' ' + r.got) : (r.name + ' —');
+      }).join('  ');
+      return '<span class="prow-item">' + mark + ' ' + PROJ[P].label + '：' + esc(detail) + '</span>';
+    }).join('');
+  }
+
+  function render(){
+    renderSys();
+    renderVenv('A');
+    renderVenv('B');
+    renderVerdict();
+    renderTerm();
+    $$('.seg button').forEach(function(b){
+      b.setAttribute('aria-selected', String(b.dataset.env === S.active));
+    });
+  }
+
+  /* ---------- actions ---------- */
+  function flash(target, kind){
+    var el = $('.lane[data-target="' + target + '"]');
+    if(!el) return;
+    var cls = kind === 'warn' ? 'flash-warn' : 'flash-ok';
+    el.classList.remove('flash-ok','flash-warn');
+    void el.offsetWidth;
+    el.classList.add(cls);
+    setTimeout(function(){ el.classList.remove(cls); }, 600);
+  }
+
+  function install(target, pkg){
+    var list = S[target];
+    var idx = -1;
+    for(var i=0;i<list.length;i++) if(list[i].name === pkg.name){ idx = i; break; }
+    var replaced = idx > -1 ? list.splice(idx,1)[0] : null;
+    list.push({ name:pkg.name, ver:pkg.ver });
+
+    if(target !== 'sys') S.active = target;
+    S.termCtx = target;
+
+    var cmd = target === 'sys'
+      ? 'python3 -m pip install ' + pkg.name + '==' + pkg.ver
+      : 'pip install ' + pkg.name + '==' + pkg.ver;
+    tcmd(promptMarkup(target), cmd);
+
+    if(replaced && replaced.ver !== pkg.ver){
+      tout('  Uninstalling ' + pkg.name + '-' + replaced.ver + ' …', 'out');
+      if(target === 'sys'){
+        tout('  ⚠ 系统 Python 只有一套 site-packages：这份被顶掉了，所有项目都会拿到新的', 'warn');
+      } else {
+        tout('  ✓ 只影响 ' + PROJ[target].label + ' 自己这套环境', 'ok');
+      }
+    }
+    tout('  Successfully installed ' + pkg.name + '-' + pkg.ver,
+      (replaced && replaced.ver !== pkg.ver && target === 'sys') ? 'warn' : 'out');
+    if(target === 'sys' && !replaced){
+      tout('  ⚠ 装进公共仓库：所有项目都能 import 到这一份', 'warn');
+    }
+
+    S.pending = null;
+    flash(target, (replaced && replaced.ver !== pkg.ver) ? 'warn' : 'ok');
+    render();
+  }
+
+  function selectEnv(P){
+    S.active = P;
+    S.termCtx = P;
+    tcmd(promptMarkup(P), 'source ~/projects/' + PROJ[P].dir + '/.venv/bin/activate');
+    tout('  (' + PROJ[P].dir + ') 已激活', 'ok');
+    render();
+  }
+
+  function togglePath(){
+    S.showPath = !S.showPath;
+    S.termCtx = S.active;
+    $('#viz').classList.toggle('show-path', S.showPath);
+    $('#btnPath').setAttribute('aria-pressed', String(S.showPath));
+    if(S.showPath){
+      var P = S.active;
+      tcmd(promptMarkup(P), 'which python');
+      tout(S.active === 'sys' ? '/usr/local/bin/python3' : '/Users/you/projects/' + PROJ[P].dir + '/.venv/bin/python');
+      tcmd(promptMarkup(P), 'echo $VIRTUAL_ENV');
+      tout(S.active === 'sys' ? '(空 —— 说明你现在根本没在虚拟环境里)' : '/Users/you/projects/' + PROJ[P].dir + '/.venv');
+    } else {
+      tcmd(promptMarkup(S.active), 'deactivate');
+      tout('  回到系统 Python（公共仓库）', 'out');
+    }
+    render();
+  }
+
+  function runImport(){
+    var failed = false;
+    ['A','B'].forEach(function(P){
+      var st = statusOf(P);
+      tcmd(promptMarkup(P), 'python -c "import numpy, torch; print(numpy.__version__, torch.__version__)"');
+      var miss = st.rows.filter(function(r){ return r.name !== 'pandas' && !r.got; }).map(function(r){ return r.name; });
+      if(miss.length){
+        st.rows.forEach(function(r){
+          if(r.name === 'pandas') return;
+          if(!r.got){ tout('  ModuleNotFoundError: No module named \'' + r.name + '\'', 'err'); failed = true; }
+        });
+      } else {
+        var line = ['numpy','torch'].map(function(n){
+          var r = st.rows.filter(function(x){ return x.name === n; })[0];
+          return r.got;
+        }).join(' ');
+        var okAll = st.rows.filter(function(r){ return r.name !== 'pandas'; }).every(function(r){ return r.st === 'ok'; });
+        tout('  ' + line, okAll ? 'ok' : 'warn');
+        if(!okAll){
+          tout('  ⚠ ' + PROJ[P].label + ' 需要的不是这个版本', 'warn');
+        }
+      }
+    });
+    if(!failed) tout('  两个项目，两套版本，互不影响。', 'ok');
+    render();
+  }
+
+  function hardReset(){
+    S.sys = []; S.A = []; S.B = []; S.log = [];
+    S.pending = null;
+    $$('.pkg').forEach(function(el){ el.setAttribute('aria-selected','false'); });
+  }
+  function reset(announce){
+    hardReset();
+    S.active = 'A';
+    S.termCtx = 'A';
+    tcmd('<span class="prompt">$ </span>', 'cd ~/projects/proj-a && python -m venv .venv');
+    tout('  # 环境建好之后才激活，激活状态看 prompt 前缀', 'out');
+    tout('  提示：把托盘里的包拖进「隔间」或「公共仓库」', 'out');
+    if(announce !== false) render();
+  }
+
+  async function scripted(kind){
+    if(S.busy) return;
+    S.busy = true;
+    hardReset();
+    render();
+    var steps;
+    if(kind === 'good'){
+      tcmd('<span class="prompt">$ </span>', '# 各自激活自己的 venv，再装自己需要的版本');
+      steps = [];
+      ['A','B'].forEach(function(P){
+        Object.keys(PROJ[P].need).forEach(function(n){ steps.push([P, { name:n, ver:PROJ[P].need[n] }]); });
+      });
+    } else {
+      tcmd(' ', '# 省事：都装进系统 Python');
+      steps = [
+        ['sys', {name:'numpy', ver:'2.0.1'}],
+        ['sys', {name:'numpy', ver:'1.24.4'}],
+        ['sys', {name:'torch', ver:'2.5.0'}],
+        ['sys', {name:'torch', ver:'2.0.1'}],
+        ['sys', {name:'pandas', ver:'2.2.2'}]
+      ];
+    }
+    await sleep(240);
+    for(var i=0;i<steps.length;i++){
+      install(steps[i][0], steps[i][1]);
+      await sleep(430);
+    }
+    S.busy = false;
+  }
+
+  /* ---------- palette ---------- */
+  function renderPalette(){
+    var host = $('#palette');
+    host.innerHTML = PKGS.map(function(p, i){
+      return '<button class="pkg" draggable="true" data-i="' + i + '" aria-selected="false">' +
+             '<span class="pn">' + esc(p.name) + '==' + esc(p.ver) + '</span>' +
+             '<span class="pd">' + esc(p.desc) + '</span></button>';
+    }).join('');
+
+    host.addEventListener('dragstart', function(e){
+      var t = e.target.closest('.pkg'); if(!t) return;
+      var p = PKGS[+t.dataset.i];
+      S.pending = p;
+      try{ e.dataTransfer.setData('text/plain', p.name + '==' + p.ver); e.dataTransfer.effectAllowed = 'copy'; }catch(err){}
+      $$('.pkg').forEach(function(el){ el.setAttribute('aria-selected', String(el === t)); });
+      $('#palHint').textContent = '已拿起 ' + p.name + '==' + p.ver + '，放到下面某个隔间';
+    });
+  }
+
+  function wire(){
+    // palette click select
+    $('#palette').addEventListener('click', function(e){
+      var t = e.target.closest('.pkg'); if(!t) return;
+      var p = PKGS[+t.dataset.i];
+      var same = S.pending && S.pending.name === p.name && S.pending.ver === p.ver;
+      S.pending = same ? null : p;
+      $$('.pkg').forEach(function(el){ el.setAttribute('aria-selected', String(!same && el === t)); });
+      $('#palHint').textContent = same
+        ? '拖拽或点击一个包，再点隔间'
+        : '已拿起 ' + p.name + '==' + p.ver + '，点一个隔间放进去';
+    });
+
+    // drag over lanes
+    $$('.lane').forEach(function(lane){
+      lane.addEventListener('dragover', function(e){ e.preventDefault(); lane.classList.add('drop'); });
+      lane.addEventListener('dragleave', function(){ lane.classList.remove('drop'); });
+      lane.addEventListener('drop', function(e){
+        e.preventDefault(); lane.classList.remove('drop');
+        var p = S.pending;
+        if(p){ install(lane.dataset.target, p); }
+      });
+      lane.addEventListener('click', function(){
+        if(S.pending){ install(lane.dataset.target, S.pending); }
+      });
+    });
+
+    $('#btnPath').addEventListener('click', togglePath);
+    $('#btnImport').addEventListener('click', runImport);
+    $('#btnReset').addEventListener('click', function(){ reset(true); });
+    $('#btnGood').addEventListener('click', function(){ scripted('good'); });
+    $('#btnBad').addEventListener('click', function(){ scripted('bad'); });
+
+    $$('.seg button').forEach(function(b){
+      b.addEventListener('click', function(){ selectEnv(b.dataset.env); });
+    });
+
+    document.addEventListener('dragend', function(){
+      $$('.lane').forEach(function(l){ l.classList.remove('drop'); });
+    });
+  }
+
+  /* ---------- boot ---------- */
+  renderPalette();
+  wire();
+  reset(true);
+})();
+</script>
+</body>
+</html>

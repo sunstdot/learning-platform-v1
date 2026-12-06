@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Button, Typography, Tag, Input, Spin } from "antd";
+import { Button, Typography, Tag, Input, Spin, Checkbox } from "antd";
 import {
   PlayCircleOutlined,
   RocketOutlined,
@@ -15,9 +15,13 @@ import {
   CaretRightOutlined,
   NodeIndexOutlined,
   TrophyOutlined,
+  ThunderboltOutlined,
+  ClockCircleOutlined,
 } from "@ant-design/icons";
 import { chatWithModel } from "../api/client";
 import MarkdownContent from "./MarkdownContent";
+import RelatedReading from "./RelatedReading";
+import VisualTodoSection, { VisualTodoItemCard } from "./VisualTodoCard";
 
 const { Title, Text } = Typography;
 
@@ -54,12 +58,14 @@ function BackgroundSection({ background }) {
   );
 }
 
-// ─── Knowledge Map Section ───
-function KnowledgeMapSection({ knowledgeMap }) {
+// ─── Knowledge Map Section (compact flow + inline book_ref) ───
+function KnowledgeMapSection({ knowledgeMap, priorSteps = [], highlightedId = null }) {
   const [expandedId, setExpandedId] = useState(null);
   const [depthMode, setDepthMode] = useState({}); // { k1: "quick" | "full" | "deep" }
 
   if (!knowledgeMap || knowledgeMap.length === 0) return null;
+
+  const activeExpandedId = expandedId ?? highlightedId;
 
   const masteryColors = {
     "了解": "default",
@@ -68,25 +74,49 @@ function KnowledgeMapSection({ knowledgeMap }) {
     "能优化": "warning",
   };
 
+  const recentPrior = priorSteps.slice(-2);
+
   return (
-    <div className="micro-section">
+    <div className="micro-section" id="knowledge-map-section">
       <div className="micro-section__header">
         <NodeIndexOutlined className="micro-section__icon" style={{ color: "var(--td-purple)" }} />
-        <span>知识图谱</span>
+        <span>本步知识导航（按依赖顺序）</span>
         <Text style={{ fontSize: 11, color: "var(--td-text-muted)", marginLeft: "auto" }}>
-          按依赖顺序排列，点击展开
+          点击节点查看「大白话 + 对应原书」
         </Text>
       </div>
+
+      {/* 前置 -> 本步核心 流向提示 */}
+      {recentPrior.length > 0 && (
+        <div className="km-flow-banner">
+          <span className="km-flow-banner__label">已学前置：</span>
+          {recentPrior.map((p) => (
+            <Tag key={p.step_id} style={{ fontSize: 11, margin: 0 }}>
+              {p.step_id?.replace("step_", "Step ")} {p.title}
+            </Tag>
+          ))}
+          <ArrowRightOutlined style={{ fontSize: 11, color: "var(--td-text-muted)" }} />
+          <span className="km-flow-banner__label" style={{ color: "var(--td-purple)" }}>本步解锁 {knowledgeMap.length} 个核心点</span>
+        </div>
+      )}
+
       <div className="knowledge-map-list">
         {knowledgeMap.map((k) => {
-          const isExpanded = expandedId === k.id;
+          const isExpanded = activeExpandedId === k.id;
           const depth = depthMode[k.id] || "quick";
           return (
             <div key={k.id} className={`km-card ${isExpanded ? "km-card--expanded" : ""}`}>
               <div className="km-card__header" onClick={() => setExpandedId(isExpanded ? null : k.id)}>
                 <span className="km-card__id">{k.id}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <Text strong style={{ fontSize: 13 }}>{k.name}</Text>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                    <Text strong style={{ fontSize: 13 }}>{k.name}</Text>
+                    {k.book_ref && (
+                      <Tag color="teal" icon={<BookOutlined />} style={{ fontSize: 10.5, margin: 0 }}>
+                        {k.book_ref}
+                      </Tag>
+                    )}
+                  </div>
                   <div style={{ display: "flex", gap: 4, marginTop: 3, flexWrap: "wrap", alignItems: "center" }}>
                     <Tag color={masteryColors[k.mastery] || "default"} style={{ fontSize: 10, margin: 0 }}>
                       {k.mastery}
@@ -96,19 +126,26 @@ function KnowledgeMapSection({ knowledgeMap }) {
                     )}
                     {k.depends_on && k.depends_on.length > 0 && (
                       <span style={{ fontSize: 10.5, color: "var(--td-text-muted)" }}>
-                        依赖: {k.depends_on.join(", ")}
+                        前置: {k.depends_on.join(", ")}
                       </span>
                     )}
                   </div>
+                  {!isExpanded && k.quick_explain && (
+                    <div style={{ fontSize: 12, color: "var(--td-text-muted)", marginTop: 4, lineHeight: 1.5 }}>
+                      {k.quick_explain}
+                    </div>
+                  )}
                 </div>
                 <CaretRightOutlined style={{ color: "var(--td-text-muted)", fontSize: 11, transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.2s" }} />
               </div>
 
               {isExpanded && (
                 <div className="km-card__body">
-                  {k.book_ref && (
-                    <div style={{ fontSize: 11.5, color: "var(--td-text-muted)", marginBottom: 8 }}>
-                      <BookOutlined style={{ marginRight: 4 }} /> {k.book_ref}
+                  {k.why_now && (
+                    <div className="km-why-now">
+                      <BookOutlined style={{ marginRight: 5, color: "var(--td-primary)" }} />
+                      <Text strong style={{ fontSize: 12 }}>为什么要看这一节：</Text>
+                      <span style={{ fontSize: 12.5 }}>{k.why_now}</span>
                     </div>
                   )}
                   {/* Depth toggle */}
@@ -144,45 +181,73 @@ function KnowledgeMapSection({ knowledgeMap }) {
 }
 
 // ─── Action Steps (Auto Pilot) — Stepper UI ───
-function AutoPilot({ actionSteps, knowledgeMap, stepTitle, stepObjective, autopilotCache, autopilotIdx, onAutopilotUpdate }) {
+function AutoPilot({
+  actionSteps,
+  knowledgeMap,
+  stepTitle,
+  stepObjective,
+  chapterRefs = [],
+  priorSteps = [],
+  visualTodos = [],
+  customVisualTodos = [],
+  visualStatus = {},
+  onToggleVisualStatus,
+  checkedSubSteps = {},
+  onToggleSubStep,
+  autopilotCache,
+  autopilotIdx,
+  onAutopilotUpdate,
+}) {
   const [currentIdx, setCurrentIdx] = useState(autopilotIdx || 0);
   const [aiContent, setAiContent] = useState(autopilotCache || {});
   const [loadingIdx, setLoadingIdx] = useState(null);
+  const [openConceptId, setOpenConceptId] = useState(null);
 
-  const handleExplain = async (idx, action) => {
-    if (aiContent[idx]) return;
+  const handleExplain = async (idx, action, forceRegen = false) => {
+    if (aiContent[idx] && !forceRegen) return;
     setLoadingIdx(idx);
     try {
-      // 构建前序步骤上下文（第一步不添加）
       let previousStepsContext = "";
       if (idx > 0) {
         const prevList = actionSteps
           .slice(0, idx)
           .map((s, i) => `步骤${i + 1}：${s.action}${s.detail ? ` — ${s.detail}` : ""}`)
           .join("\n");
-        previousStepsContext = `学生已经按顺序完成了以下步骤，这些概念不需要从头解释：\n${prevList}\n\n讲解规则（重要）：\n- 涉及上面已学的概念时，用一句话简短提醒（例如："Q/K/V 你已经熟悉了，这里的区别是..."），然后直接进入新内容\n- 某个概念是这步首次出现的新知识，就完整展开，不因为追求简洁而省略\n- 重点始终放在"这步新增了什么，为什么要这样做"\n\n`;
+        previousStepsContext = `学生在本大步中已经按顺序完成了以下子步骤：\n${prevList}\n\n去重硬性规则：\n- 禁止重复上面子步骤或前序大步已讲过的概念与代码，涉及时只用括号一句话带过（例如："GPTModel 前面已建好，这里直接 import 调用"）\n- 严禁再贴一遍完整的 LayerNorm / MultiHeadAttention / TransformerBlock / GPTModel / DataLoader 定义\n- 重点只写这一小步真正新增的 10-30 行代码和 1 个新直觉\n\n`;
       }
 
+      const curStep = actionSteps[idx] || {};
+      const relatedIds = curStep.related_knowledge || [];
+      const kmById = {};
+      (knowledgeMap || []).forEach((k) => { kmById[k.id] = k; });
+      const matchedKm = relatedIds.map((id) => kmById[id]).filter(Boolean);
+      const kmHint = matchedKm.length > 0
+        ? `本小步关联知识点与原书位置：\n${matchedKm.map((k) => `- ${k.name}（原书参考：${k.book_ref || "无"}）：${k.quick_explain || ""}`).join("\n")}\n\n`
+        : "";
+      const bookTip = curStep.book_tip ? `\n原书位置提示：${curStep.book_tip}` : "";
+
       const res = await chatWithModel(
-        `${previousStepsContext}请详细解释这个操作步骤，并且一定要适合零基础学习者阅读。
+        `${previousStepsContext}${kmHint}请按**增量微课**结构解释这个操作子步骤（总篇幅精简高密度，控制在 800-1500 字内，拒绝注水和重复样板）：
 
-请按下面结构回答：
-1. 先用一个生活化类比解释核心思想，不要一上来写公式。
-2. 用最少的专业词，把这一步到底要做什么讲清楚。
-3. 再把类比和专业术语一一对应起来。
-4. 给出一个很小的数字例子，逐步算出结果。
-5. 最后给出可运行代码，并用中文注释解释每一行。
+### 1. 这小步新增了什么（1-2句话）
+直接说清本步在「文字接龙工厂流水线」里新加了哪个零件，如果删掉它会出什么问题。
 
-写作要求：
-- 遇到专业词，先用括号解释它是什么意思。
-- 公式可以出现，但必须放在通俗解释之后。
-- 不要假设我已经懂矩阵、softmax、mask、Q/K/V。
-- 输出要像老师在白板上一边画图一边讲，而不是论文说明。
+### 2. 通俗直觉 + 极小数字例子
+只讲本步首次出现的新概念（专业词后用括号附一句人话），并用 2-3 个数字手算一遍输入→输出变化。
+
+### 3. 本步增量代码（仅展示新增/修改的 10-30 行，带中文注释）
+假设前序模块均已存在并可直接导入，不要粘贴前序步骤的整套类定义。
+
+### 4. 原书翻页指引
+一句话告诉学习者：对应原书哪一节/哪个 Listing，现在先看哪几段最有用。
 
 操作步骤：
-${action}`,
+${action}${bookTip}`,
         stepTitle,
-        stepObjective
+        stepObjective,
+        [],
+        priorSteps,
+        chapterRefs
       );
       const newContent = { ...aiContent, [idx]: res.answer };
       setAiContent(newContent);
@@ -197,18 +262,26 @@ ${action}`,
 
   const goTo = (idx) => {
     setCurrentIdx(idx);
+    setOpenConceptId(null);
     onAutopilotUpdate(aiContent, idx);
   };
 
   if (!actionSteps || actionSteps.length === 0) return null;
 
   const total = actionSteps.length;
-  const step = actionSteps[currentIdx];
-  const isLast = currentIdx === total - 1;
+  const safeIdx = Math.min(currentIdx, total - 1);
+  const step = actionSteps[safeIdx];
+  const isLast = safeIdx === total - 1;
 
-  // Build a quick lookup for knowledge names
-  const kmLookup = {};
-  (knowledgeMap || []).forEach((k) => { kmLookup[k.id] = k.name; });
+  // Build a quick lookup for knowledge objects
+  const kmById = {};
+  (knowledgeMap || []).forEach((k) => { kmById[k.id] = k; });
+  const activeConcept = openConceptId ? kmById[openConceptId] : null;
+
+  // Visual TODOs attached right after this sub-step
+  const inlineVisuals = [...(visualTodos || []), ...(customVisualTodos || [])].filter(
+    (v) => Number(v.trigger_after_action) === safeIdx + 1
+  );
 
   return (
     <div className="ap-stepper">
@@ -217,42 +290,93 @@ ${action}`,
         <div className="ap-progress-bar">
           <div
             className="ap-progress-bar__fill"
-            style={{ width: `${((currentIdx) / total) * 100}%` }}
+            style={{ width: `${((safeIdx + 1) / total) * 100}%` }}
           />
         </div>
-        <span className="ap-stepper__counter">{currentIdx + 1} / {total}</span>
+        <span className="ap-stepper__counter">{safeIdx + 1} / {total}</span>
       </div>
 
       {/* ── Step dots timeline ── */}
       <div className="ap-dots">
-        {actionSteps.map((_, i) => (
-          <div
-            key={i}
-            className={`ap-dot ${i < currentIdx ? "ap-dot--done" : i === currentIdx ? "ap-dot--active" : "ap-dot--future"}`}
-            onClick={() => goTo(i)}
-            title={actionSteps[i].action}
-          >
-            {i < currentIdx ? <CheckCircleOutlined style={{ fontSize: 10 }} /> : i + 1}
-          </div>
-        ))}
+        {actionSteps.map((s, i) => {
+          const isChecked = Boolean(checkedSubSteps[i]);
+          return (
+            <div
+              key={i}
+              className={`ap-dot ${isChecked ? "ap-dot--done" : i === safeIdx ? "ap-dot--active" : i < safeIdx ? "ap-dot--done" : "ap-dot--future"}`}
+              onClick={() => goTo(i)}
+              title={s.action}
+            >
+              {isChecked || i < safeIdx ? <CheckCircleOutlined style={{ fontSize: 10 }} /> : i + 1}
+            </div>
+          );
+        })}
       </div>
 
       {/* ── Current step card ── */}
       <div className="ap-step-card">
-        {/* Step title */}
+        {/* Step title + sub-step checkbox */}
         <div className="ap-step-card__title">
-          <div className="ap-step-num">{currentIdx + 1}</div>
+          <div className="ap-step-num">{safeIdx + 1}</div>
           <Text strong style={{ fontSize: 15, flex: 1, lineHeight: 1.4 }}>{step.action}</Text>
+          {onToggleSubStep && (
+            <Checkbox
+              checked={Boolean(checkedSubSteps[safeIdx])}
+              onChange={() => onToggleSubStep(safeIdx)}
+            >
+              <span style={{ fontSize: 12, color: "var(--td-text-muted)" }}>已完成</span>
+            </Checkbox>
+          )}
         </div>
 
-        {/* Knowledge tags */}
+        {/* Book tip inline */}
+        {step.book_tip && (
+          <div className="ap-book-tip">
+            <BookOutlined style={{ color: "var(--td-primary)", marginRight: 6 }} />
+            <span>{step.book_tip}</span>
+          </div>
+        )}
+
+        {/* Clickable Knowledge capsules */}
         {step.related_knowledge && step.related_knowledge.length > 0 && (
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 10 }}>
-            {step.related_knowledge.map((kid) => (
-              <Tag key={kid} style={{ fontSize: 10, margin: 0 }} color="purple">
-                {kmLookup[kid] || kid}
-              </Tag>
-            ))}
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10, alignItems: "center" }}>
+            <span style={{ fontSize: 11, color: "var(--td-text-muted)" }}>点击概念胶囊速查：</span>
+            {step.related_knowledge.map((kid) => {
+              const km = kmById[kid];
+              const isOpen = openConceptId === kid;
+              return (
+                <Tag
+                  key={kid}
+                  style={{ fontSize: 11, margin: 0, cursor: "pointer" }}
+                  color={isOpen ? "purple" : "geekblue"}
+                  onClick={() => setOpenConceptId(isOpen ? null : kid)}
+                >
+                  {km ? `${km.name}${km.book_ref ? ` · ${km.book_ref}` : ""}` : kid}
+                </Tag>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Expanded inline concept capsule */}
+        {activeConcept && (
+          <div className="ap-concept-capsule">
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+              <Text strong style={{ fontSize: 13, color: "var(--td-purple)" }}>
+                {activeConcept.id}: {activeConcept.name}
+              </Text>
+              {activeConcept.book_ref && (
+                <Tag color="teal" icon={<BookOutlined />} style={{ margin: 0, fontSize: 11 }}>
+                  {activeConcept.book_ref}
+                </Tag>
+              )}
+            </div>
+            {activeConcept.why_now && (
+              <div style={{ fontSize: 12, color: "var(--td-primary-hover)", marginBottom: 4 }}>
+                {activeConcept.why_now}
+              </div>
+            )}
+            <MarkdownContent content={activeConcept.quick_explain || activeConcept.full_explain} />
           </div>
         )}
 
@@ -263,30 +387,55 @@ ${action}`,
           </div>
         )}
 
+        {/* Inline Visual TODO anchored to this sub-step */}
+        {inlineVisuals.length > 0 && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 12 }}>
+            {inlineVisuals.map((v) => (
+              <VisualTodoItemCard
+                key={v.id || v.title}
+                item={v}
+                isDone={Boolean(visualStatus[v.id] ?? (v.status === "done"))}
+                onToggleDone={onToggleVisualStatus}
+              />
+            ))}
+          </div>
+        )}
+
         {/* ── AI 详细讲解 section ── */}
         <div className="ap-step-card__ai">
-          {!aiContent[currentIdx] && loadingIdx !== currentIdx && (
+          {!aiContent[safeIdx] && loadingIdx !== safeIdx && (
             <Button
               icon={<RobotOutlined />}
-              onClick={() => handleExplain(currentIdx, step.action + (step.detail ? ": " + step.detail : ""))}
+              onClick={() => handleExplain(safeIdx, step.action + (step.detail ? ": " + step.detail : ""))}
               className="ap-explain-btn"
             >
-              AI 详细讲解
+              AI 增量讲解（直觉 + 极小例子 + 核心代码）
             </Button>
           )}
-          {loadingIdx === currentIdx && (
+          {loadingIdx === safeIdx && (
             <div className="ap-loading">
               <Spin size="small" />
-              <Text style={{ color: "var(--td-text-muted)", fontSize: 13 }}>正在讲解...</Text>
+              <Text style={{ color: "var(--td-text-muted)", fontSize: 13 }}>正在生成精简增量讲解...</Text>
             </div>
           )}
-          {aiContent[currentIdx] && (
+          {aiContent[safeIdx] && loadingIdx !== safeIdx && (
             <div className="ap-ai-box">
-              <div className="ap-ai-box__label">
-                <RobotOutlined style={{ color: "var(--td-primary)" }} /> AI 讲解
+              <div className="ap-ai-box__label" style={{ justifyContent: "space-between" }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                  <RobotOutlined style={{ color: "var(--td-primary)" }} /> AI 讲解
+                </span>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<ReloadOutlined />}
+                  onClick={() => handleExplain(safeIdx, step.action + (step.detail ? ": " + step.detail : ""), true)}
+                  style={{ fontSize: 11, color: "var(--td-text-muted)" }}
+                >
+                  用精简版重新生成此小步
+                </Button>
               </div>
               <div className="ap-ai-box__content">
-                <MarkdownContent content={aiContent[currentIdx]} />
+                <MarkdownContent content={aiContent[safeIdx]} />
               </div>
             </div>
           )}
@@ -296,8 +445,8 @@ ${action}`,
       {/* ── Navigation footer ── */}
       <div className="ap-stepper__footer">
         <Button
-          onClick={() => goTo(Math.max(0, currentIdx - 1))}
-          disabled={currentIdx === 0}
+          onClick={() => goTo(Math.max(0, safeIdx - 1))}
+          disabled={safeIdx === 0}
           icon={<CaretRightOutlined style={{ transform: "rotate(180deg)" }} />}
         >
           上一步
@@ -471,8 +620,99 @@ function DebugGuideSection({ debugGuide }) {
   );
 }
 
+// ─── Micro Experiments ("改一行看变化") ───
+function MicroExperimentSection({ experiments = [] }) {
+  if (!experiments || experiments.length === 0) return null;
+  return (
+    <div className="micro-section">
+      <div className="micro-section__header">
+        <ThunderboltOutlined className="micro-section__icon" style={{ color: "#f59e0b" }} />
+        <span>10分钟「改一行看变化」破坏性小实验</span>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        {experiments.map((exp, i) => (
+          <div key={i} className="micro-exp-card">
+            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{exp.title}</div>
+            <div style={{ fontSize: 12.5, color: "var(--td-text-secondary)", lineHeight: 1.6 }}>
+              <div><Text strong>改动：</Text>{exp.change_what}</div>
+              <div><Text strong>现象：</Text>{exp.expected_effect}</div>
+              <div><Text strong style={{ color: "var(--td-primary-hover)" }}>揭示原理：</Text>{exp.why_it_matters}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── Study Checkpoint Bar (1h/day resume hook + completion toggle) ───
+function CheckpointBar({
+  totalSubSteps = 0,
+  checkedSubSteps = {},
+  checkpointNote = "",
+  onSaveNote,
+  isCompleted = false,
+  onToggleComplete,
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(checkpointNote || "");
+  const doneCount = Object.values(checkedSubSteps || {}).filter(Boolean).length;
+
+  return (
+    <div className="checkpoint-bar">
+      <div className="checkpoint-bar__top">
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", flex: 1 }}>
+          <ClockCircleOutlined style={{ color: "var(--td-primary)" }} />
+          <Text strong style={{ fontSize: 12.5 }}>今日 1 小时断点备忘</Text>
+          {totalSubSteps > 0 && (
+            <Tag color={doneCount === totalSubSteps ? "success" : "processing"} style={{ margin: 0, fontSize: 11 }}>
+              小步打卡 {doneCount} / {totalSubSteps}
+            </Tag>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <Button size="small" onClick={() => { setDraft(checkpointNote || ""); setEditing((v) => !v); }}>
+            {editing ? "取消" : checkpointNote ? "修改断点" : "记断点备忘"}
+          </Button>
+          {onToggleComplete && (
+            <Button
+              size="small"
+              type={isCompleted ? "default" : "primary"}
+              icon={<CheckCircleOutlined />}
+              onClick={onToggleComplete}
+            >
+              {isCompleted ? "已完成 ✓" : "打卡完成本步"}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {!editing && checkpointNote && (
+        <div className="checkpoint-bar__note">
+          上次学习留痕：{checkpointNote}
+        </div>
+      )}
+
+      {editing && (
+        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <Input
+            size="small"
+            placeholder="记一句下次从哪继续（如：已看懂 zero_grad，下次跑通 Listing 5.3）"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onPressEnter={() => { onSaveNote?.(draft); setEditing(false); }}
+          />
+          <Button size="small" type="primary" onClick={() => { onSaveNote?.(draft); setEditing(false); }}>
+            保存
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Exercise (unchanged) ───
-function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCacheUpdate }) {
+function StepExercise({ stepTitle, stepObjective, priorSteps = [], chapterRefs = [], exerciseCache, onExerciseCacheUpdate }) {
   const [answer, setAnswer] = useState(exerciseCache?.answer || "");
   const [feedback, setFeedback] = useState(exerciseCache?.feedback || null);
   const [loading, setLoading] = useState(false);
@@ -483,7 +723,11 @@ function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCache
     try {
       const res = await chatWithModel(
         `请评估我对这个知识点的理解是否正确，并给出反馈。\n\n步骤主题：${stepTitle}\n我的回答：${answer}`,
-        stepTitle, stepObjective
+        stepTitle,
+        stepObjective,
+        [],
+        priorSteps,
+        chapterRefs
       );
       setFeedback(res.answer);
       onExerciseCacheUpdate({ answer, feedback: res.answer });
@@ -498,10 +742,10 @@ function StepExercise({ stepTitle, stepObjective, exerciseCache, onExerciseCache
     <div className="exercise-block">
       <Text strong style={{ display: "block", marginBottom: 8, fontFamily: "var(--font-heading)" }}>
         <CheckCircleOutlined style={{ color: "var(--td-success)", marginRight: 6 }} />
-        验证理解
+        验证理解（费曼自检）
       </Text>
       <Text style={{ display: "block", marginBottom: 12, fontSize: 13, color: "var(--td-text-secondary)" }}>
-        用自己的话简要描述这一步的核心内容，AI 会帮你检查理解是否正确
+        用 2-3 句话用大白话复述这一步解决了什么问题，AI 会帮你检查理解是否准确
       </Text>
       <div style={{ display: "flex", gap: 8 }}>
         <Input.TextArea rows={2} placeholder={`用一句话描述：${stepTitle}`}
@@ -533,19 +777,46 @@ export default function StepActionPanel({
   aiCache,
   onAiCacheUpdate,
   onRegenerate,
+  priorSteps = [],
+  isCompleted = false,
+  onToggleComplete,
 }) {
   const [mode, setMode] = useState(aiCache?.mode || "idle");
   const [chatMessages, setChatMessages] = useState(aiCache?.chat || []);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
 
-  // New micro-course fields
+  // Micro-course fields
   const background = stepDetail?.background;
   const knowledgeMap = stepDetail?.knowledge_map;
   const actionSteps = stepDetail?.action_steps;
   const practice = stepDetail?.practice;
   const selfTest = stepDetail?.self_test;
   const debugGuide = stepDetail?.debug_guide;
+  const relatedReading = stepDetail?.related_reading;
+  const bookExcerpts = stepDetail?.book_excerpts || [];
+  const visualTodos = stepDetail?.visual_todos || [];
+  const microExperiments = stepDetail?.micro_experiments || [];
+
+  const checkedSubSteps = aiCache?.checkedSubSteps || {};
+  const visualStatus = aiCache?.visualStatus || {};
+  const customVisualTodos = aiCache?.customVisualTodos || [];
+  const checkpointNote = aiCache?.checkpointNote || "";
+
+  const toggleSubStep = (idx) => {
+    const next = { ...checkedSubSteps, [idx]: !checkedSubSteps[idx] };
+    onAiCacheUpdate("checkedSubSteps", next);
+  };
+
+  const toggleVisualStatus = (vid) => {
+    const cur = visualStatus[vid];
+    onAiCacheUpdate("visualStatus", { ...visualStatus, [vid]: !cur });
+  };
+
+  const addCustomVisualTodo = (todo) => {
+    onAiCacheUpdate("customVisualTodos", [...customVisualTodos, todo]);
+  };
+
   const switchMode = (newMode) => {
     setMode(newMode);
     onAiCacheUpdate("mode", newMode);
@@ -559,7 +830,14 @@ export default function StepActionPanel({
     setChatInput("");
     setChatLoading(true);
     try {
-      const res = await chatWithModel(q, currentStep.title, currentStep.objective || "", chatMessages);
+      const res = await chatWithModel(
+        q,
+        currentStep.title,
+        currentStep.objective || "",
+        chatMessages,
+        priorSteps,
+        currentStep.chapter_refs || []
+      );
       const finalMsgs = [...newMsgs, { role: "assistant", content: res.answer }];
       setChatMessages(finalMsgs);
       onAiCacheUpdate("chat", finalMsgs);
@@ -578,8 +856,12 @@ export default function StepActionPanel({
     if (mode === "idle") {
       return (
         <div className="fade-in">
-          {/* Background — always show in idle as a preview */}
           <BackgroundSection background={background} />
+          <RelatedReading
+            relatedReading={relatedReading}
+            chapterRefs={currentStep.chapter_refs || []}
+            bookExcerpts={bookExcerpts}
+          />
 
           <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 24 }}>
             <Button type="primary" size="large" icon={<PlayCircleOutlined />}
@@ -604,23 +886,50 @@ export default function StepActionPanel({
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <RocketOutlined style={{ color: "var(--td-purple)", fontSize: 18 }} />
-              <Title level={5} className="autopilot-header" style={{ margin: 0 }}>Auto Pilot 模式</Title>
+              <Title level={5} className="autopilot-header" style={{ margin: 0 }}>Auto Pilot 增量微课</Title>
             </div>
             <Button size="small" onClick={() => switchMode("learning")}>切换到自主学习</Button>
           </div>
 
+          <CheckpointBar
+            totalSubSteps={(actionSteps || []).length}
+            checkedSubSteps={checkedSubSteps}
+            checkpointNote={checkpointNote}
+            onSaveNote={(note) => onAiCacheUpdate("checkpointNote", note)}
+            isCompleted={isCompleted}
+            onToggleComplete={onToggleComplete}
+          />
+
           <BackgroundSection background={background} />
+
+          {/* 原书阅读坐标置顶，做之前就知道看书哪一节 */}
+          <RelatedReading
+            relatedReading={relatedReading}
+            chapterRefs={currentStep.chapter_refs || []}
+            bookExcerpts={bookExcerpts}
+          />
+
+          {/* 知识导航前置为"先修 -> 本步核心"流 */}
+          <KnowledgeMapSection knowledgeMap={knowledgeMap} priorSteps={priorSteps} />
 
           <div className="micro-section">
             <div className="micro-section__header">
               <RocketOutlined className="micro-section__icon" style={{ color: "var(--td-purple)" }} />
-              <span>逐步操作</span>
+              <span>逐步操作（只聚焦本步新增）</span>
             </div>
             <AutoPilot
               actionSteps={actionSteps}
               knowledgeMap={knowledgeMap}
               stepTitle={currentStep.title}
               stepObjective={currentStep.objective || ""}
+              chapterRefs={currentStep.chapter_refs || []}
+              priorSteps={priorSteps}
+              visualTodos={visualTodos}
+              customVisualTodos={customVisualTodos}
+              visualStatus={visualStatus}
+              onToggleVisualStatus={toggleVisualStatus}
+              checkedSubSteps={checkedSubSteps}
+              onToggleSubStep={toggleSubStep}
               autopilotCache={aiCache?.autopilot || {}}
               autopilotIdx={aiCache?.autopilotIdx || 0}
               onAutopilotUpdate={(content, idx) => {
@@ -630,8 +939,16 @@ export default function StepActionPanel({
             />
           </div>
 
-          <KnowledgeMapSection knowledgeMap={knowledgeMap} />
+          <VisualTodoSection
+            visualTodos={visualTodos}
+            customTodos={customVisualTodos}
+            visualStatus={visualStatus}
+            onToggleStatus={toggleVisualStatus}
+            onAddCustomTodo={addCustomVisualTodo}
+            currentActionOrder={(aiCache?.autopilotIdx || 0) + 1}
+          />
 
+          <MicroExperimentSection experiments={microExperiments} />
           <PracticeSection practice={practice} />
           <SelfTestSection selfTest={selfTest} />
           <DebugGuideSection debugGuide={debugGuide} />
@@ -639,6 +956,8 @@ export default function StepActionPanel({
           <StepExercise
             stepTitle={currentStep.title}
             stepObjective={currentStep.objective || ""}
+            priorSteps={priorSteps}
+            chapterRefs={currentStep.chapter_refs || []}
             exerciseCache={aiCache?.exercise || null}
             onExerciseCacheUpdate={(data) => onAiCacheUpdate("exercise", data)}
           />
@@ -662,39 +981,82 @@ export default function StepActionPanel({
           </div>
         </div>
 
-        <BackgroundSection background={background} />
-
-        <KnowledgeMapSection
-          knowledgeMap={knowledgeMap}
-          stepTitle={currentStep.title}
-          stepObjective={currentStep.objective || ""}
-          knowledgeCache={aiCache?.knowledge || {}}
-          onKnowledgeCacheUpdate={(k, v) => onAiCacheUpdate("knowledge", { ...(aiCache?.knowledge || {}), [k]: v })}
+        <CheckpointBar
+          totalSubSteps={(actionSteps || []).length}
+          checkedSubSteps={checkedSubSteps}
+          checkpointNote={checkpointNote}
+          onSaveNote={(note) => onAiCacheUpdate("checkpointNote", note)}
+          isCompleted={isCompleted}
+          onToggleComplete={onToggleComplete}
         />
 
-        {/* Action steps (read-only list in learning mode) */}
+        <BackgroundSection background={background} />
+
+        <RelatedReading
+          relatedReading={relatedReading}
+          chapterRefs={currentStep.chapter_refs || []}
+          bookExcerpts={bookExcerpts}
+        />
+
+        <KnowledgeMapSection knowledgeMap={knowledgeMap} priorSteps={priorSteps} />
+
+        {/* Action steps (with checkboxes in learning mode) */}
         {actionSteps && actionSteps.length > 0 && (
           <div className="micro-section">
             <div className="micro-section__header">
               <PlayCircleOutlined className="micro-section__icon" style={{ color: "var(--td-primary)" }} />
               <span>操作步骤</span>
             </div>
-            {actionSteps.map((step, i) => (
-              <div key={i} className="content-card" style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 6 }}>
-                <div className="num-circle num-circle--path" style={{ marginTop: 2 }}>{i + 1}</div>
-                <div style={{ flex: 1 }}>
-                  <Text strong>{step.action}</Text>
-                  {step.detail && (
-                    <div style={{ color: "var(--td-text-secondary)", fontSize: 13, marginTop: 2, lineHeight: 1.6 }}>
-                      <MarkdownContent content={step.detail} />
+            {actionSteps.map((step, i) => {
+              const inlineEmbeds = [...(visualTodos || []), ...(customVisualTodos || [])].filter(
+                (v) => Number(v.trigger_after_action) === i + 1 && v.embed_url
+              );
+              return (
+                <div key={i} className="content-card" style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 6 }}>
+                  <div className="num-circle num-circle--path" style={{ marginTop: 2 }}>{i + 1}</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <Text strong>{step.action}</Text>
+                      <Checkbox checked={Boolean(checkedSubSteps[i])} onChange={() => toggleSubStep(i)} />
                     </div>
-                  )}
+                    {step.book_tip && (
+                      <div style={{ fontSize: 12, color: "var(--td-primary-hover)", marginTop: 2 }}>
+                        <BookOutlined style={{ marginRight: 4 }} />{step.book_tip}
+                      </div>
+                    )}
+                    {step.detail && (
+                      <div style={{ color: "var(--td-text-secondary)", fontSize: 13, marginTop: 2, lineHeight: 1.6 }}>
+                        <MarkdownContent content={step.detail} />
+                      </div>
+                    )}
+                    {inlineEmbeds.length > 0 && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                        {inlineEmbeds.map((v) => (
+                          <VisualTodoItemCard
+                            key={v.id || v.title}
+                            item={v}
+                            isDone={Boolean(visualStatus[v.id] ?? (v.status === "done" || v.status === "ready"))}
+                            onToggleDone={toggleVisualStatus}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
+        <VisualTodoSection
+          visualTodos={visualTodos}
+          customTodos={customVisualTodos}
+          visualStatus={visualStatus}
+          onToggleStatus={toggleVisualStatus}
+          onAddCustomTodo={addCustomVisualTodo}
+        />
+
+        <MicroExperimentSection experiments={microExperiments} />
         <PracticeSection practice={practice} />
         <SelfTestSection selfTest={selfTest} />
         <DebugGuideSection debugGuide={debugGuide} />
@@ -702,6 +1064,8 @@ export default function StepActionPanel({
         <StepExercise
           stepTitle={currentStep.title}
           stepObjective={currentStep.objective || ""}
+          priorSteps={priorSteps}
+          chapterRefs={currentStep.chapter_refs || []}
           exerciseCache={aiCache?.exercise || null}
           onExerciseCacheUpdate={(data) => onAiCacheUpdate("exercise", data)}
         />

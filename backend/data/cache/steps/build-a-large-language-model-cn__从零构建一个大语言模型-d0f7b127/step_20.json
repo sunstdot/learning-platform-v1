@@ -1,377 +1,405 @@
 {
   "stepDetail": {
     "background": {
-      "problem": "在训练神经网络时，程序经常因为张量形状不匹配而中断，或者损失函数长期不下降却找不到原因。",
-      "difficulty_without": "没有系统的调试方法，只能盲目修改代码，反复试错，浪费大量时间；甚至可能因为维度错误导致模型静默失效，学不到任何有效特征却仍在运行。",
-      "analogy": "这就像组装一条流水线，如果传送带和工位尺寸不匹配，零件（张量）就会卡住；如果没有监测仪表（梯度范数、损失曲线），你就不知道机器是否在正常工作，还是已经空转。"
+      "problem": "训练流程跑通后，仍然会频繁遇到两类问题：一类是张量维度不匹配直接报错；另一类是 loss 不下降、震荡或变成 NaN，却不知道是学习率、梯度还是数据的问题。",
+      "difficulty_without": "没有系统排查方法时，只能面对 RuntimeError 猜测或反复试参数，很难定位到具体模块，尤其是大模型训练会浪费大量时间。",
+      "analogy": "文字接龙工厂流水线已经全线开工，现在你要做质检维修员：传送带上的零件尺寸不对（shape 错误）会卡住机器；产出质量不提升（loss 不下降）或机器过热损坏（梯度爆炸/NaN）需要给每道工序加检测表和限力器。"
     },
     "knowledge_map": [
       {
         "id": "k1",
-        "name": "张量形状在模型中的传递规则",
+        "name": "张量形状（shape）与维度断言",
         "depends_on": [],
-        "book_ref": "第4章 shortcut 连接示例，第5章前向传播",
-        "time_minutes": 15,
-        "mastery": "理解",
-        "quick_explain": "每一层输入和输出的形状必须匹配；常见的错误是忘记在 batch 和序列维度上对齐，或错把 logits 当成概率。",
-        "full_explain": "在 PyTorch 中，张量通常为 (batch, seq_len, hidden_dim) 或 (batch, num_classes) 等形式。线性层期望输入最后一维等于 weight 的 in_features。LSTM/Transformer 则对 seq_len 维度敏感。通过 print(x.shape) 可以追踪每一层形状。尤其注意 reshape/view/flatten/transpose 后维度变化，以及损失函数对 input 和 target 形状的特定要求。",
-        "deep_direction": "深入理解 PyTorch 广播规则和 stride 机制，了解如何在不复制内存的情况下安全变换形状。"
+        "book_ref": "附录C 习题（3.x/4.x 维度检查相关）",
+        "why_now": "前序已经拼出完整模型，现在要像质检员一样在每个车间入口检查零件尺寸。",
+        "time_minutes": 10,
+        "mastery": "能实现",
+        "quick_explain": "shape 就是张量每个维度的长度；断言像零件入口的卡尺，尺寸不对立刻喊停。",
+        "full_explain": "直觉：把张量想成一叠表格：三维是 (张数, 行数, 列数)。模型各层之间的数据流动必须满足预设的列数/行数关系。\n极小例子：输入 tokens shape=(2,4)，词嵌入后 (2,4,768)。进入 QKV 线性层时，需要把最后一维从 768 映射到 head_dim 等。若某层期望 (batch, seq_len, emb_dim) 却收到 (batch, emb_dim, seq_len)，就会报错。\n核心代码：\n```python\ndef assert_shape(x, expected, name='tensor'):\n    if tuple(x.shape) != tuple(expected):\n        raise ValueError(f'{name} shape={tuple(x.shape)}, expected={tuple(expected)}')\n```python\n放在模块返回前，能快速把错误限制到具体模块。",
+        "deep_direction": "可以学习 einops 或 PyTorch 的 shape check 工具，以及查看 JIT trace 中的张量形状传播。"
       },
       {
         "id": "k2",
-        "name": "交叉熵损失函数的形状要求",
+        "name": "用报错信息+形状断言定位维度不匹配",
         "depends_on": [
           "k1"
         ],
-        "book_ref": "可用内容[1]：Logits shape vs Targets shape",
-        "time_minutes": 10,
+        "book_ref": "5.2 训练 LLM（训练循环中的数据流）/ 附录C",
+        "why_now": "实际报错往往只给矩阵乘法维度，需要反向追踪到出错的模块。",
+        "time_minutes": 12,
         "mastery": "能实现",
-        "quick_explain": "logits 应为 (N, C) 其中 N 是样本数，C 是类别数；targets 应为 (N,) 的整数索引。batch 和 seq 维度需要展平。",
-        "full_explain": "PyTorch 的 CrossEntropyLoss 内部会先做 softmax，所以输入必须是 raw logits，不是概率。要求 input shape = (minibatch, C) 或 (minibatch, C, d1, d2,...)；target shape = (minibatch,) 或 (minibatch, d1, d2,...) 且每个值在 [0, C-1] 之间。常见错误：logits 为 (batch, seq_len, vocab_size) 而 targets 为 (batch, seq_len)，需要 flatten(0,1) 展平前两维。",
-        "deep_direction": "学习 ignore_index 参数忽略填充位，以及带权重的交叉熵处理类别不平衡。"
+        "quick_explain": "报错信息像监控摄像头，告诉你哪个工序卡住；形状断言帮你缩小到具体零件。",
+        "full_explain": "直觉：把报错分成三段：出错操作、两个张量的实际形状、调用栈。不要先改代码，先打印附近所有张量的 shape。\n极小例子：mat1 shape=(2,100,768), mat2 shape=(768,512) 报错，说明 mat1 应是 (2,100) 的 token ids 却已被嵌入成 (2,100,768)，找错输入。\n核心方法：\n```python\nprint(f'logits: {logits.shape}, targets: {targets.shape}')\nassert_shape(logits, (batch, seq_len, vocab_size), 'logits')\nassert_shape(targets, (batch, seq_len), 'targets')\nloss = F.cross_entropy(logits.reshape(-1, vocab_size), targets.reshape(-1))\n```",
+        "deep_direction": "学习使用 Python 的 traceback 和断点调试 pdb/ipdb。"
       },
       {
         "id": "k3",
-        "name": "使用 .shape 断言进行防御性编程",
-        "depends_on": [
-          "k1",
-          "k2"
-        ],
-        "book_ref": "附录D.3 梯度裁剪与训练技巧",
-        "time_minutes": 10,
+        "name": "梯度范数监控与梯度裁剪",
+        "depends_on": [],
+        "book_ref": "附录D.3 梯度裁剪",
+        "why_now": "loss 不下降时先看梯度是否异常，像检查工位力度是否过大或过小。",
+        "time_minutes": 15,
         "mastery": "能实现",
-        "quick_explain": "在关键模块前后添加 assert tensor.shape == expected_shape，能立即定位维度不匹配的源头。",
-        "full_explain": "在每个函数入口处写：assert logits.shape == (batch_size*seq_len, vocab_size), f'Expected ({batch_size*seq_len}, {vocab_size}), got {logits.shape}'。这样可以避免错误一直传播到损失计算才暴露。断言失败时，配合 Python 的 traceback 就能立刻指出哪个模块传出了错误形状。",
-        "deep_direction": "研究 torch.jit.script 或 torch.fx 的静态形状检查工具，实现编译期形状验证。"
+        "quick_explain": "梯度是一列“该往哪个方向改多少”的力量；范数是总力量大小；裁剪像限力器防止力量过大拧坏设备。",
+        "full_explain": "直觉：训练时每个参数都有一个梯度，把这些梯度拼成一个长向量，L2 范数就是它的总长度。长度超过 max_norm 就整体按比例缩小，方向不变。\n极小例子：梯度矩阵 [[1,2],[2,4]] 的 L2 范数 = sqrt(1+4+4+16)=5，max_norm=1，缩放因子=1/5，裁剪后 [[0.2,0.4],[0.4,0.8]]。\n核心代码：\n```python\ntotal_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\nprint(f'grad norm before clip: {total_norm.item():.3f}')\n```python\n注意：`clip_grad_norm_` 返回裁剪前的总范数，但原地修改梯度；裁剪后再计算梯度范数一定 <= 1.0。",
+        "deep_direction": "研究不同 max_norm 选择、自适应梯度裁剪，以及 L1/L∞ 等范数。"
       },
       {
         "id": "k4",
-        "name": "梯度范数监控",
+        "name": "训练不稳定诊断：NaN/Inf、loss 不下降、梯度消失/爆炸",
         "depends_on": [
-          "k1"
+          "k3"
         ],
-        "book_ref": "附录D.给训练循环添加高级技巧",
+        "book_ref": "附录D.4 修改后的训练函数",
+        "why_now": "需要把梯度监控和学习率现象写进排查清单，才能对症下药。",
         "time_minutes": 15,
-        "mastery": "能实现",
-        "quick_explain": "计算所有参数梯度的全局 L2 范数，可以观察梯度是否消失（<1e-6）或爆炸（>1e3），从而判断训练是否正常。",
-        "full_explain": "使用 total_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=float('inf')) 可以在不裁剪的情况下获得梯度范数。或者手动计算：total_norm = sum(p.grad.data.norm(2).item()**2 for p in model.parameters() if p.grad is not None)**0.5。用 TensorBoard 或打印记录该值，若极低则说明梯度消失，若突然飙升则可能学习率过大或存在数值不稳定。",
-        "deep_direction": "分层监控每一层的梯度范数，定位问题出现在模型的前部还是后部；结合激活值直方图诊断。"
+        "mastery": "能优化",
+        "quick_explain": "训练像开车：学习率是油门，梯度是发动机转速；NaN 是爆缸，不下降是油门太小，震荡是油门太大。",
+        "full_explain": "直觉：观察 loss 曲线形状：缓慢平坦=学习率太小；快速下降后震荡不降=学习率太大或 batch 太小；突然 NaN=数值爆炸。\n极小例子：同一个小 batch，lr=1e-5 时 loss 从 10.8 -> 10.7 -> 10.6 很慢；lr=1.0 时 loss 第一次就变 nan；lr=3e-4 正常下降。\n排查顺序：\n1. 打印 loss.item()、logits 的 min/max/mean；\n2. 检测 torch.isnan(loss)；\n3. 每 N 步打印 grad_norm；\n4. 降低 lr 或加 clip；\n5. 检查 train/eval 模式。",
+        "deep_direction": "学习自动混合精度(AMP)、学习率 warmup、梯度累积等稳定训练技巧。"
       },
       {
         "id": "k5",
-        "name": "梯度裁剪 (clip_grad_norm_)",
+        "name": "学习率敏感性快速测试",
         "depends_on": [
           "k4"
         ],
-        "book_ref": "附录D.3 梯度裁剪",
-        "time_minutes": 15,
-        "mastery": "能优化",
-        "quick_explain": "在 optimizer.step() 之前调用 clip_grad_norm_(model.parameters(), max_norm) 可以将全局梯度范数限制在阈值内，防止梯度爆炸。",
-        "full_explain": "代码示例：\ntorch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\n该函数会遍历所有参数的 .grad，计算全局 L2 范数，若超过 max_norm 则按比例缩放所有梯度。这能有效防止因单个异常 batch 导致的参数剧烈更新。通常在 loss.backward() 之后，optimizer.step() 之前执行。\n验证方法：打印缩放前后的 total_norm，确保裁剪后不超过 1.0。",
-        "deep_direction": "研究按参数组设置不同 max_norm，以及 clip_grad_value_（按值裁剪）的适用场景。"
-      },
-      {
-        "id": "k6",
-        "name": "NaN/Inf 检测与处理",
-        "depends_on": [
-          "k1",
-          "k4"
-        ],
-        "book_ref": "第5章训练循环",
+        "book_ref": "附录D.1/D.2 学习率预热与余弦衰减（可选）",
+        "why_now": "在正式训练前用小批量多学习率试跑可以提前发现 lr 问题。",
         "time_minutes": 10,
-        "mastery": "能实现",
-        "quick_explain": "在损失值或梯度中出现 NaN/Inf 时，可以用 torch.isnan() 或 torch.isinf() 检测并打印相关信息，然后调整学习率或检查数据。",
-        "full_explain": "常见 NaN 来源：学习率过大导致参数溢出；除以零；数据中存在 NaN。检测方法：\nif torch.isnan(loss) or torch.isinf(loss):\n    print('NaN/Inf detected!')\n    break\n对于梯度：\nfor name, p in model.named_parameters():\n    if p.grad is not None and (not torch.all(torch.isfinite(p.grad))):\n        print(f'Gradient of {name} contains NaN/Inf')\n修复：降低学习率，添加梯度裁剪，清理数据。",
-        "deep_direction": "使用 torch.autograd.set_detect_anomaly(True) 定位首次出现 NaN 的操作。"
-      },
-      {
-        "id": "k7",
-        "name": "学习率敏感性诊断",
-        "depends_on": [
-          "k4",
-          "k5"
-        ],
-        "book_ref": "第5章 train_model_simple 函数",
-        "time_minutes": 10,
-        "mastery": "理解",
-        "quick_explain": "学习率过高会导致损失震荡不收敛或变为 NaN；过低则收敛极慢甚至陷入局部最优。可以通过学习率范围测试找到合适区间。",
-        "full_explain": "做法：从一个很小的学习率（如1e-5）开始，每个 mini-batch 逐步增大学习率，观察损失曲线。记录损失开始下降和开始发散的学习率值，选择损失下降最快的区间作为初始学习率。也可以在训练中监控 loss 是否在几个 epoch 内不再下降，然后手动或自动降低学习率。",
-        "deep_direction": "使用学习率调度器 (CosineAnnealingLR, ReduceLROnPlateau) 和 warmup 策略，以及超参数自动搜索工具 Optuna。"
-      },
-      {
-        "id": "k8",
-        "name": "系统调试流程：shape 错误与 loss 不收敛",
-        "depends_on": [
-          "k3",
-          "k6",
-          "k7"
-        ],
-        "book_ref": "附录D + 附录C 习题解答",
-        "time_minutes": 20,
-        "mastery": "能优化",
-        "quick_explain": "综合运用 shape 断言、梯度监控、NaN 检测和学习率调整，建立标准化的调试清单，快速定位并修复问题。",
-        "full_explain": "调试清单：1. 数据：检查输入和目标形状是否符合模型期望。2. 模型：在每个子模块输入/输出添加 .shape 断言。3. 损失：确认损失函数输入已正确展平。4. 梯度：反向传播后监控梯度范数，必要时裁剪。5. 数值：检测损失和梯度是否出现 NaN/Inf。6. 学习率：若 loss 不降或震荡，调整学习率并观察。按此顺序逐项排查，能解决 90% 的训练问题。",
-        "deep_direction": "学习使用 PyTorch Profiler 分析模型性能瓶颈，结合调试技巧进行代码优化。"
+        "mastery": "了解",
+        "quick_explain": "先拿 1-2 个 batch 用不同油门试跑，像修车师傅试踩油门看反应。",
+        "full_explain": "直觉：不要一上来跑许多 epoch。固定同一批数据，设置 lr = [1e-5, 1e-4, 3e-4, 1e-3, 1e-2]，每个只跑 50 步，记录 loss 最小值。\n极小例子：表格显示 lr=1e-2 在 10 步内 loss 变 NaN；lr=1e-5 几乎不动；lr=3e-4 下降最稳定。\n核心代码：\n```python\nfor lr in [1e-5, 1e-4, 3e-4, 1e-3, 1e-2]:\n    model = make_model()\n    opt = torch.optim.AdamW(model.parameters(), lr=lr)\n    losses = run_few_batches(model, opt, train_loader, steps=50)\n    print(lr, losses[-1], 'nan' if torch.isnan(losses[-1]) else 'ok')\n```",
+        "deep_direction": "结合学习率 warmup 与余弦衰减做更稳定的长期训练。"
       }
     ],
     "action_steps": [
       {
         "order": 1,
-        "action": "准备一个最小可复现的训练脚本",
-        "detail": "复用一个已有的 GPT 预训练或微调脚本（如 from chapter05 import train_model_simple），或编写一个仅含两个线性层的小网络，故意使用真实的形状错误数据集，以便后续步骤演示调试。",
+        "action": "创建 debug_checklist.md 和调试工具文件",
+        "detail": "新建 `debug_utils.py`，包含 `assert_shape`、`print_shape`、`has_nan` 三个小工具；同时创建 `debug_checklist.md` 骨架，分“shape 错误 / loss 异常 / 梯度异常 / 学习率敏感性 / 附录C 习题记录”五栏。不要重写模型或数据加载器，本步只新增调试基础设施。",
         "related_knowledge": [
           "k1"
-        ]
+        ],
+        "book_tip": "对应附录C 中维度检查相关习题"
       },
       {
         "order": 2,
-        "action": "打印模型各层输入输出形状",
-        "detail": "在模型的 forward 方法中，在每一层之后添加 `print(f'{layer_name} output shape: {x.shape}')`。运行一次 forward 并观察形状链条。\n```python\ndef forward(self, x):\n    print('Input:', x.shape)\n    x = self.embedding(x)\n    print('After embedding:', x.shape)\n    ...\n```",
+        "action": "给数据管道和模型入口添加形状断言",
+        "detail": "从 `data_loader.py` 导入 `create_dataloader_v1` 得到 `x, y` 后断言 `x.shape == (batch, seq_len)`、`y.shape == (batch, seq_len)`；把 `x, y` 送入 `GPTModel` 后断言 `logits.shape == (batch, seq_len, vocab_size)`。运行一次小样本，保证这些断言在正常数据下全部通过。",
         "related_knowledge": [
           "k1",
           "k2"
-        ]
+        ],
+        "book_tip": "对应 5.2 节训练循环数据流"
       },
       {
         "order": 3,
-        "action": "检查损失函数输入形状",
-        "detail": "在调用损失函数前，打印 logits 和 targets 的形状，并按照 CrossEntropyLoss 的要求对其展平。参照可用内容[1]：\n```python\nlogits_flat = logits.flatten(0, 1)\ntargets_flat = targets.flatten()\nprint(f'Logits: {logits_flat.shape}, Targets: {targets_flat.shape}')\nloss = loss_fn(logits_flat, targets_flat)\n```",
+        "action": "故意引入 shape 错误并用断言定位",
+        "detail": "在数据加载后临时把 `x = x.unsqueeze(-1)` 或把 `x` 转置成错误形状，运行后应触发你刚加的 `assert_shape`。把报错内容、实际 shape、期望 shape 和定位到具体模块的过程记录到 checklist 的 shape 错误区。完成后撤掉错误代码。",
         "related_knowledge": [
           "k2"
-        ]
+        ],
+        "book_tip": "附录C 中关于维度不匹配的习题"
       },
       {
         "order": 4,
-        "action": "添加 .shape 断言到关键位置",
-        "detail": "在 embedding 后、transformer 块后、最终的 lm_head 后，以及损失计算前，插入 assert 语句。例如：\n```python\nassert logits_flat.dim() == 2, 'Logits must be 2D after flatten'\nassert logits_flat.size(0) == targets_flat.size(0), 'Batch size mismatch'\nassert logits_flat.size(1) == vocab_size, f'Expected {vocab_size}, got {logits_flat.size(1)}'\n```\n如果断言失败，Python 会抛出 AssertionError 并显示行号，直接定位错误模块。",
+        "action": "在训练循环中插入梯度范数监控",
+        "detail": "在 `pretrain.py` 的训练循环中，每 N 步加入 `total_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)`，并打印 `loss` 与 `total_norm`。若暂时不想裁剪，也可以先只计算当前梯度的 L2 范数以观察范围，但本步建议直接加入裁剪。",
         "related_knowledge": [
           "k3"
-        ]
+        ],
+        "book_tip": "对应附录D.3 梯度裁剪"
       },
       {
         "order": 5,
-        "action": "故意引入一个 shape 错误并观察报错",
-        "detail": "临时修改代码，例如在 flatten 之前错误地对 logits 做了 transpose，然后运行训练。观察 AssertionError 的堆栈跟踪，验证是否能快速定位到出错的函数。随后恢复正确代码。",
+        "action": "写 test_clip.py 验证梯度范数不超过 1.0",
+        "detail": "写一个小脚本，构造简单线性模型或复用 `GPTModel` 的一个小参数子集。设置 `loss = (params ** 2).sum()` 制造大梯度，然后调用 `torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)`。再用 `torch.sqrt(sum(p.grad ** 2 for p in model.parameters() if p.grad is not None))` 计算裁剪后范数，确认 <= 1.0。",
         "related_knowledge": [
           "k3"
-        ]
+        ],
+        "book_tip": "对应附录D.3 梯度裁剪的数学示例"
       },
       {
         "order": 6,
-        "action": "实现梯度范数监控",
-        "detail": "在 loss.backward() 之后，计算全局梯度范数：\n```python\ntotal_norm = 0.0\nfor p in model.parameters():\n    if p.grad is not None:\n        param_norm = p.grad.data.norm(2)\n        total_norm += param_norm.item() ** 2\ntotal_norm = total_norm ** 0.5\nprint(f'Gradient norm: {total_norm}')\n```\n也可以直接用 `torch.nn.utils.clip_grad_norm_(model.parameters(), float('inf'))` 在不裁剪的情况下返回 norm。",
+        "action": "做学习率敏感性小实验并记录现象",
+        "detail": "使用 step_17 中已有的训练函数，固定 1-2 个 batch，分别设置 lr = [1e-5, 3e-4, 1e-2]。每个 lr 只跑 50 步，记录 loss 是否有明显下降、是否 NaN、grad_norm 大致范围。将结果整理成表格写进 checklist 的 loss 异常区。",
         "related_knowledge": [
-          "k4"
-        ]
+          "k4",
+          "k5"
+        ],
+        "book_tip": "对应附录D.4 修改后的训练函数中学习率设置"
       },
       {
         "order": 7,
-        "action": "对梯度范数进行记录与可视化",
-        "detail": "在训练循环中，每个 eval_freq 步记录 total_norm 到列表，并用 matplotlib 绘制曲线，或使用 TensorBoard 的 add_scalar。观察梯度范数是否稳定，爆炸时会出现尖峰，消失时接近零。",
+        "action": "完成附录C 至少 3 道习题并整合",
+        "detail": "从附录C 选 3 道与 shape、收敛、梯度调试相关的习题（建议 3.x 或 4.x），逐题作答，把答案、故意失败现象、修复代码概括进 `debug_checklist.md`。按“症状 → 原因 → 排查顺序 → 一键修复”整理。",
         "related_knowledge": [
+          "k1",
+          "k2",
+          "k3",
           "k4"
-        ]
+        ],
+        "book_tip": "附录C 习题解答"
       },
       {
         "order": 8,
-        "action": "实现梯度裁剪并验证效果",
-        "detail": "在 optimizer.step() 之前添加：\n```python\ntorch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\n```\n然后再次运行，观察裁剪后梯度范数是否 <= 1.0。打印裁剪前后的 norm 进行对比：\n```python\nnorm_before = total_norm\nnorm_after = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)\nprint(f'Before: {norm_before:.4f}, After: {norm_after:.4f}')\n```",
+        "action": "运行完整 smoke test 并生成最终交付物",
+        "detail": "依次运行 `python debug_utils.py`（工具自检）、`python test_clip.py`（裁剪验证）、以及一段包含 shape 断言和 clip 的短训练。检查 `debug_checklist.md` 中是否包含：常见 shape 错误表、loss 异常排查树、梯度裁剪示例、LR 敏感性结果、附录C 习题答案。保存交付。",
         "related_knowledge": [
-          "k5"
-        ]
-      },
-      {
-        "order": 9,
-        "action": "添加 NaN/Inf 检测",
-        "detail": "在每个 step 检查 loss 是否为 NaN：\n```python\nif torch.isnan(loss) or torch.isinf(loss):\n    print('Loss is NaN/Inf, stopping.')\n    break\n```\n同时检查梯度：\n```python\nfor name, p in model.named_parameters():\n    if p.grad is not None and not torch.all(torch.isfinite(p.grad)):\n        print(f'Gradient of {name} contains NaN/Inf')\n```",
-        "related_knowledge": [
-          "k6"
-        ]
-      },
-      {
-        "order": 10,
-        "action": "调整学习率观察 loss 变化",
-        "detail": "先用默认学习率（如 5e-5）训练几个 step，若 loss 不下降，尝试降低至 1e-5；若 loss 下降缓慢，尝试提高至 1e-4。记录每次调整后 loss 的下降速度，找到合适区间。",
-        "related_knowledge": [
-          "k7"
-        ]
-      },
-      {
-        "order": 11,
-        "action": "实施学习率范围测试（LR Range Test）",
-        "detail": "从一个极小学习率开始（如 1e-6），每个 batch 线性增大学习率，记录 loss。实现代码：\n```python\nstart_lr, end_lr = 1e-6, 1e-1\nfor step in range(num_steps):\n    lr = start_lr + (end_lr - start_lr) * step / num_steps\n    for param_group in optimizer.param_groups:\n        param_group['lr'] = lr\n    ...\n```\n绘制 loss vs lr 曲线，选择 loss 下降最快的 lr 区间。",
-        "related_knowledge": [
-          "k7"
-        ]
-      },
-      {
-        "order": 12,
-        "action": "组合所有检查形成自动 debug 函数",
-        "detail": "编写一个 `debug_step(model, loss, optimizer)` 函数，内部包含：shape 断言、NaN 检测、梯度范数监控和裁剪。在每个训练 step 调用该函数，若发现问题则打印详细诊断并停止训练。",
-        "related_knowledge": [
+          "k1",
+          "k2",
           "k3",
           "k4",
-          "k5",
-          "k6"
-        ]
+          "k5"
+        ],
+        "book_tip": "综合附录D 与 5.2 训练循环"
+      }
+    ],
+    "visual_todos": [
+      {
+        "id": "vis_1",
+        "title": "梯度裁剪限力器演示",
+        "type": "animation",
+        "trigger_after_action": 5,
+        "what_to_show": "显示一个梯度向量在参数空间中的箭头，长度超过阈值，旁边出现虚线圆圈 max_norm=1，裁剪后箭头方向不变但长度恰好缩到 1.0。可展示数值：[[1,2],[2,4]] → [[0.2,0.4],[0.4,0.8]]。",
+        "interactive_controls": [
+          "拖拽 max_norm 阈值",
+          "播放/暂停裁剪动画",
+          "显示 L2 范数数值"
+        ],
+        "why_it_helps": "让非科班直观看到“限力器”只改变力量大小、不改变方向，且范数不超过阈值。",
+        "status": "todo"
       },
       {
-        "order": 13,
-        "action": "撰写 debug_checklist.md 交付物",
-        "detail": "整理常见错误类型（shape 错误、loss 不收敛、NaN/Inf、梯度消失/爆炸）及对应的排查方法和修复示例，形成一个 Markdown 文件。包含代码片段和引用章节。",
-        "related_knowledge": [
-          "k8"
-        ]
+        "id": "vis_2",
+        "title": "学习率对 loss 下降影响的交互仪表盘",
+        "type": "interactive",
+        "trigger_after_action": 6,
+        "what_to_show": "同一批数据，三条 loss 曲线：lr 太小几乎水平；lr 合适单调下降；lr 太大剧烈震荡并可能变 NaN。横坐标 step，纵坐标 loss(log scale)。",
+        "interactive_controls": [
+          "选择 lr 预设值",
+          "拖动 lr 游标",
+          "悬停查看 grad_norm"
+        ],
+        "why_it_helps": "把抽象的 lr 敏感性变成可直观比较的曲线，理解为什么过大会爆炸、过小不学习。",
+        "status": "todo"
+      },
+      {
+        "id": "vis_3",
+        "title": "shape 错误在流水线中的传播定位",
+        "type": "diagram",
+        "trigger_after_action": 3,
+        "what_to_show": "画出从 data_loader → embedding → transformer block → logits → loss 的流水线，每一步旁边标注期望 shape。故意在某一步放入红色错误 shape，然后下一个矩阵乘法节点变红并显示报错信息；用户点击每个节点查看实际 shape。",
+        "interactive_controls": [
+          "选择错误注入位置",
+          "点击节点查看实际/期望 shape",
+          "开关断言检测"
+        ],
+        "why_it_helps": "将 shape 不匹配的抽象报错映射到具体流水线工位，理解为什么后续工位会卡住。",
+        "status": "todo"
+      }
+    ],
+    "micro_experiments": [
+      {
+        "title": "把梯度裁剪阈值调到极大，看训练是否变糟",
+        "change_what": "在 `clip_grad_norm_(model.parameters(), max_norm=1e6)` 中把 max_norm 改成 1e6 或直接注释掉裁剪。",
+        "expected_effect": "训练几步后 loss 曲线剧烈震荡、梯度范数可能从几跳到几十，甚至出现 NaN；对比 max_norm=1.0 时梯度范数始终 <=1.0。",
+        "why_it_matters": "说明梯度裁剪是稳定训练的关键，过大的梯度会导致参数更新过大。"
+      },
+      {
+        "title": "故意把学习率调大到 1e-2 或 1.0",
+        "change_what": "将优化器 `AdamW(model.parameters(), lr=3e-4)` 中的 lr 改为 1e-2 或 1.0。",
+        "expected_effect": "一两个 batch 内 loss 可能快速变小，然后突然变为 NaN 或大幅震荡，grad_norm 飙升。",
+        "why_it_matters": "说明学习率像油门，过大参数更新会让模型跳过最优点甚至数值溢出。"
+      },
+      {
+        "title": "在 shape 断言中写错期望维度",
+        "change_what": "把 `assert_shape(logits, (batch, seq_len, vocab_size))` 中期望写成 `(batch, vocab_size, seq_len)` 或 `(batch, seq_len)`。",
+        "expected_effect": "立刻触发你刚加的 ValueError，报错信息指出实际 shape 与期望 shape 不一致，即使真实数据本来正确。",
+        "why_it_matters": "说明断言是一把卡尺，期望值必须与实际数据流一致，同时也展示它能快速抓住“假 bug”。"
       }
     ],
     "practice": [
       {
         "level": "复现",
-        "task": "运行书中的 GPT 预训练脚本，并故意制造一个 shape 错误（例如在损失计算时不展平 logits），观察 PyTorch 的错误信息，然后修复该错误。",
-        "hint": "将 CrossEntropyLoss 的输入保持为三维，观察报错中显示的期望形状与输入形状的差异。"
+        "task": "运行 `test_clip.py`，复现梯度裁剪前后范数不超过 1.0。",
+        "hint": "复用一个小模型，`loss = (model.parameters()[0] ** 2).sum()` 即可制造梯度。"
       },
       {
         "level": "探索",
-        "task": "在训练循环中添加梯度范数监控，并使用 matplotlib 绘制前 100 步的梯度范数变化。分析是否出现尖峰或持续极低值，并调整 max_norm 使其稳定在 0.1-5.0 之间。",
-        "hint": "使用 `torch.nn.utils.clip_grad_norm_(model.parameters(), 参数，float('inf'))` 先获取 norm 值，再根据需要设置裁剪阈值。"
+        "task": "为前序主要模块（data_loader、gpt_model、evaluation、generate）各选一个出口张量，写出期望 shape 表。",
+        "hint": "从 step_7/8/15/16 找输入输出，记录在 checklist。"
       },
       {
         "level": "巩固",
-        "task": "完成附录C中的三道习题（建议选 3.x 或 4.x），记录你的答案和调试过程中遇到的新问题及解决方法。",
-        "hint": "重点关注与训练循环、损失计算和梯度相关的题目，结合本课程学到的断言和监控方法。"
+        "task": "构造 3 类 shape 错误：数据加载器输出错误、模型输入错误、loss 计算前忘记 reshape。逐一用断言定位。",
+        "hint": "每次只改一行，观察报错和 `assert_shape` 输出。"
       },
       {
         "level": "检验",
-        "task": "编写一个测试函数，该函数在一个 batch 的数据上前向传播、计算损失、反向传播、并自动执行 shape 断言、NaN 检测和梯度裁剪。若任何一步失败，函数应抛出包含具体模块名称的异常。",
-        "hint": "使用 try-except 包裹每个子步骤，并 raise RuntimeError('Error in embedding layer...') 等具体信息。"
+        "task": "用 lr 为 `[1e-5, 1e-4, 3e-4, 1e-3, 1e-2]` 各跑 50 步，绘制 loss 曲线并写出稳定学习率范围。",
+        "hint": "固定同一小批量数据，用 `train_model_simple` 或手写 50 步循环。"
       },
       {
         "level": "创新",
-        "task": "设计一个「训练健康检查」回调类（类似 Keras Callback），在训练每个 epoch 或 N 步后自动执行本课程的所有检查，并将结果记录到日志文件中。",
-        "hint": "实现一个类，包含 on_batch_end 方法，在其中检查 loss、梯度范数、NaN，并根据阈值发出警告或停止训练。"
+        "task": "给训练循环添加自动熔断：当 loss 为 NaN 或 grad_norm 超过某阈值时，自动停止并打印嫌疑学习率与模块名。",
+        "hint": "在每步后检查 `torch.isnan(loss)` 和 `grad_norm > threshold`，`raise RuntimeError` 或 break。"
       }
     ],
     "self_test": {
       "concept": [
         {
-          "question": "在 PyTorch 的 nn.CrossEntropyLoss 中，input 和 target 的形状要求分别是什么？",
-          "answer": "input: (N, C) 或 (N, C, d1, d2, ...)，其中 C 是类别数；target: (N) 或 (N, d1, d2, ...)，每个值为 [0, C-1] 内的整数索引。"
+          "question": "为什么梯度裁剪不是把每个梯度元素单独截断到 [-max_norm, max_norm]？",
+          "answer": "因为这样会改变梯度方向。正确做法是先算整个梯度向量的 L2 范数，如果超过阈值就整体乘以 `max_norm/总范数`，方向不变、只缩放长度。"
         },
         {
-          "question": "梯度裁剪的目的是什么？它是如何工作的？",
-          "answer": "防止梯度爆炸导致参数更新过大。计算所有参数梯度的 L2 范数，如果超过 max_norm，则按比例缩放所有梯度，使总范数等于 max_norm。"
+          "question": "遇到 `RuntimeError: mat1 and mat2 shapes cannot be multiplied`，你的第一步排查动作是什么？",
+          "answer": "先看报错里两个矩阵的 shape，然后顺着调用栈找到输入该层的张量，打印它的 shape，和期望进行对比；不要急于改代码。"
         },
         {
-          "question": "如果在训练过程中 loss 突然变为 NaN，可能的原因有哪些？如何逐步排查？",
-          "answer": "可能原因：学习率过大、输入数据包含 NaN、除以零或数值溢出。排查：降低学习率重试；使用 torch.autograd.set_detect_anomaly(True) 定位；检查数据是否有异常值；添加梯度裁剪。"
+          "question": "训练时 loss 变成 NaN 通常有哪些可能原因？",
+          "answer": "学习率过大、梯度爆炸、标签越界导致 logits 极端、数据中有 NaN/Inf、模型计算中除以零等。可先降低 lr、加梯度裁剪、检查输入是否有异常值。"
         }
       ],
       "code": [
         {
-          "question": "写出一个函数 check_gradients(model)，它遍历模型参数，打印出各层的梯度 L2 范数，并返回是否有任何层梯度为 0 或包含 NaN。",
-          "answer": "def check_gradients(model):\n    all_finite = True\n    for name, p in model.named_parameters():\n        if p.grad is not None:\n            norm = p.grad.norm(2).item()\n            print(f'{name}: grad_norm = {norm:.6f}')\n            if norm == 0 or not torch.isfinite(p.grad).all():\n                all_finite = False\n    return all_finite"
+          "question": "写一个函数 `check_batch(x, y, batch_size, seq_len, vocab_size=None)`，对输入目标对进行维度断言。",
+          "answer": "```python\ndef check_batch(x, y, batch_size, seq_len, vocab_size=None):\n    assert tuple(x.shape) == (batch_size, seq_len), f'x shape={x.shape}'\n    assert tuple(y.shape) == (batch_size, seq_len), f'y shape={y.shape}'\n    return True\n```"
         },
         {
-          "question": "为模型的前向传播编写 shape 断言，确保在进入 lm_head 前张量的形状为 (batch_size, seq_len, hidden_dim)，输出为 (batch_size, seq_len, vocab_size)。",
-          "answer": "def forward(self, x):\n    x = self.transformer_blocks(x)\n    assert x.shape == (batch_size, seq_len, hidden_dim), f'Expected ({batch_size},{seq_len},{hidden_dim}), got {x.shape}'\n    logits = self.lm_head(x)\n    assert logits.shape == (batch_size, seq_len, vocab_size), f'Expected ({batch_size},{seq_len},{vocab_size}), got {logits.shape}'\n    return logits"
+          "question": "使用 `clip_grad_norm_` 裁梯度并验证范数不超过 1.0。",
+          "answer": "```python\ntotal_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\nparams = [p.grad for p in model.parameters() if p.grad is not None]\nnorm_after = torch.sqrt(sum(torch.sum(g ** 2) for g in params))\nprint(norm_after.item())  # <= 1.0\n```"
         }
       ],
       "open": [
         {
-          "question": "请设计一个完整的训练调试检查清单（debug checklist），包括数据、模型、损失、梯度、优化器等方面的项目，并说明每个项目的检查方法和常见问题。",
-          "thinking_direction": "可以从数据加载（形状、值域）、模型前向（断言每一层输出）、损失计算（展平、dtype）、反向传播（梯度范数、NaN）、优化器（学习率、momentum）等方面组织，每项都应包含 check 方法和如果异常应采取的 action。"
+          "question": "为什么过大学习率有时会让 loss 先下降一下再突然变成 NaN，而不是一开始就报错？",
+          "thinking_direction": "从参数更新步长、损失曲面曲率、梯度方向变化、数值溢出角度思考；可以画出参数在曲面上的跳跃路径。"
         }
       ]
     },
     "debug_guide": {
       "common_bugs": [
         {
-          "symptom": "RuntimeError: Expected input batch_size (...) to match target batch_size (...)",
-          "cause": "logits 和 targets 未正确展平，或数据加载器返回的形状与模型期望不一致。",
-          "fix": "使用 flatten(0,1) 展平 logits 和 targets，添加 shape 断言确保尺寸匹配。"
+          "symptom": "`RuntimeError: mat1 and mat2 shapes cannot be multiplied (2x100 and 768x768)` 之类。",
+          "cause": "传入线性层的张量维度顺序或形状不对，常因忘记 reshape 或误传嵌入张量。",
+          "fix": "在进入模块前打印 `.shape`，和层权重 `weight.shape` 对比；必要时 reshape 成 `(-1, emb_dim)`。"
         },
         {
-          "symptom": "Loss 一直不下降，维持在某个值附近波动。",
-          "cause": "学习率过低，或模型初始权重可能过差，或反向传播未生效（no_grad 环境）。",
-          "fix": "逐步提高学习率，检查 optimizer.zero_grad() 和 loss.backward() 是否被正确调用，确认模型不在 torch.no_grad() 下。"
+          "symptom": "loss 打印为 `nan` 且 logits 很快变得极大/极小。",
+          "cause": "学习率过大、梯度爆炸、数据含异常值，或计算中除零/取 log(0)。",
+          "fix": "降低 lr；使用 `torch.nn.utils.clip_grad_norm_`；检查输入和标签范围；用 `torch.isnan(loss)` 尽早发现。"
         },
         {
-          "symptom": "Loss 突然变为 NaN 或 Inf。",
-          "cause": "学习率过大导致参数更新爆炸，或 Softmax 输入中有极大值产生溢出。",
-          "fix": "降低学习率 10 倍，启用梯度裁剪，对输入数据做归一化，检查数据中是否有缺失值。"
+          "symptom": "loss 下降极慢或几乎不动。",
+          "cause": "学习率过小、模型处于 eval 模式（Dropout 被关闭可能影响训练）、优化器未调用 `zero_grad`、数据未打乱等。",
+          "fix": "增大 lr（可用小批量做敏感性测试）；确保训练循环用 `model.train()`；每步 `optimizer.zero_grad(set_to_none=True)`；检查数据是否重复固定。"
         },
         {
-          "symptom": "梯度范数极低（<1e-6），模型不学习。",
-          "cause": "梯度消失，可能由于深层网络连乘、激活函数饱和，或损失函数导致导数过小。",
-          "fix": "使用残差连接、改用 ReLU 类激活函数、调整权重初始化方法，或检查损失函数选择是否合理。"
-        },
-        {
-          "symptom": "虽然添加了梯度裁剪，但损失仍然发散。",
-          "cause": "裁剪阈值过高，或问题不在梯度而在数据/模型结构本身。",
-          "fix": "将 max_norm 设置为更小值（如 0.5）；使用梯度值裁剪 clip_grad_value_；检查数据集标签是否正确。"
+          "symptom": "梯度范数为 0 或 `None`。",
+          "cause": "忘了调用 `loss.backward()`；`loss` 与参数之间计算图断开；参数 `requires_grad` 为 False；或 `optimizer.step()` 在 `backward()` 之前。",
+          "fix": "按 `zero_grad -> forward -> loss -> backward -> clip -> optimizer.step` 顺序；检查 `requires_grad`。"
         }
       ],
       "performance_checklist": [
-        "每个训练 step 后打印或记录一次 loss 和梯度范数，确保在合理范围内波动。",
-        "每次修改模型或数据处理后，重新运行 shape 断言，确认无形状不匹配。",
-        "定期检查验证集损失，若验证损失上升而训练损失下降，则出现了过拟合，应增加正则化。",
-        "使用 torch.autograd.set_detect_anomaly(True) 定位第一次出现 NaN 的操作。",
-        "将学习率、batch size、max_norm 等关键超参数记录在实验日志中，便于复现和对比。"
+        "每个主要模块出口加 `assert_shape`，错误可定位到具体模块",
+        "每个训练步骤或每 N 步打印 `loss`、`grad_norm`、`lr`",
+        "使用 `torch.isnan(loss)` 或检查 logits 的 min/max 防数值异常",
+        "训练循环统一加入 `clip_grad_norm_(model.parameters(), max_norm=1.0)`",
+        "调参前先用 1-2 个 batch 做不同学习率的快速敏感性测试"
       ]
     },
     "related_reading": {
       "must_read": [
         {
-          "chapter": "附录D.3",
+          "chapter": "附录D.3 梯度裁剪",
           "title": "梯度裁剪",
-          "why": "本课程的核心技术之一，提供梯度裁剪的实现方法和原理说明。"
+          "why": "直接提供本步要实现的 `clip_grad_norm_` 原理和数学示例，验证范数不超过 1.0。"
         },
         {
-          "chapter": "第5章 train_model_simple 函数",
-          "title": "LLM预训练主循环",
-          "why": "理解训练循环的完整结构，便于插入调试检查和监控代码。"
+          "chapter": "附录D.4 修改后的训练函数",
+          "title": "整合学习率预热、余弦衰减和梯度裁剪",
+          "why": "给出在训练循环中插入裁剪和监控的最佳位置，避免只加代码但位置不对。"
         },
         {
           "chapter": "附录C 习题解答",
-          "title": "训练相关习题",
-          "why": "通过完成习题巩固调试技巧，并验证对训练过程中常见错误的理解。"
+          "title": "附录C 相关习题解答（建议 3.x/4.x）",
+          "why": "验收标准要求完成至少 3 道习题，答案可帮助理解 shape 与收敛问题。"
         }
       ],
       "optional": [
         {
-          "chapter": "可用内容[1]",
-          "title": "Logits 与 Targets 形状示例",
-          "why": "直观展示交叉熵损失要求的形状转换，帮助理解展平的必要性。"
+          "chapter": "5.2 训练 LLM",
+          "title": "基础训练循环",
+          "why": "回顾基础循环的 data 流向和 shape 变化，方便加入断言和梯度裁剪。"
         },
         {
-          "chapter": "第2章 嵌入层与位置编码",
-          "title": "嵌入和位置编码的形状",
-          "why": "理解输入张量经过嵌入和位置编码后的维度变化，避免 shape 错误。"
+          "chapter": "3.5.2 使用 dropout 遮掩额外的注意力权重",
+          "title": "Dropout 的 train/eval 差异",
+          "why": "帮助理解 loss 不下降可能与 `model.train()`/`model.eval()` 切换有关。"
         },
         {
-          "chapter": "第7章 指令微调",
-          "title": "复用训练函数进行微调",
-          "why": "在实际微调场景中应用调试技巧，调试指令数据集的形状问题。"
+          "chapter": "附录D.1 学习率预热",
+          "title": "学习率预热",
+          "why": "了解 lr 从低到高的稳定策略，补充学习率敏感性排查。"
         }
       ],
       "extend": [
         {
-          "chapter": "PyTorch 官方文档 torch.nn.utils.clip_grad_norm_",
-          "title": "梯度裁剪 API 文档",
-          "why": "了解其他裁剪方法和参数细节，如 error_if_nonfinite。"
+          "chapter": "第6章 微调",
+          "title": "不同类型的微调与分类微调",
+          "why": "后续在微调任务中也会遇到类似调试问题，可复用本步 checklist。"
         },
         {
-          "chapter": "《Deep Learning》Goodfellow 第8章",
-          "title": "深度模型中的优化",
-          "why": "深入理解梯度消失和爆炸的数学原理，以及各种优化策略的理论基础。"
+          "chapter": "1.3 构建和使用 LLM 的步骤",
+          "title": "预训练与微调总览",
+          "why": "从宏观流程理解当前调试在整体阶段中的位置。"
         },
         {
-          "chapter": "optuna 超参数优化库文档",
-          "title": "自动化学习率搜索",
-          "why": "学习使用工具自动寻找最佳学习率和其他超参数，提升调试效率。"
+          "chapter": "练习2.1",
+          "title": "tokenizer 单 token 编码",
+          "why": "如果 shape 错误发生在 tokenizer 之后，可回到最上游检查 token IDs。"
         }
       ]
     },
+    "book_excerpts": [
+      {
+        "id": "chunk_237",
+        "heading": "D.3 梯度裁剪",
+        "chapter_path": [
+          "Next, we load the text_data into the data loaders:"
+        ],
+        "content_type": "concept",
+        "excerpt": "在本节中，我们将介绍梯度裁剪，这是另一种用于增强 LLM 训练期间稳定性的重要技术。该方法涉及设置一个阈值，当梯度超过该阈值时，会被缩小到预定的最大幅度。这个过程确保了反向传播期间模型参数的更新保持在一个可控的范围内。\n\n例如，在 PyTorch 的 `clip_grad_norm_` 函数中应用 `max_norm=1.0` 设置可以确保梯度的范数不超过 1.0。这里，“范数”一词表示梯度向量在模型参数空间中的长度或大小的度量，具体指的是 L2 范数，也称为欧几里得范数。\n\n用数学术语来说，对于一个由分量组成的向量 v = [v<sub>1</sub>, v<sub>2</sub>, ..., v<sub>n</sub>]，L2 范数描述为：\n\n$$|v|\\_{2}=\\sqrt{v_{1}^{2}+v_{2}^{2}+\\ldots+v_{n}^{2}}$$\n\n这种计算方法也适用于矩阵。例如，考虑以下梯度矩阵：\n\n$$G=\\left[\\begin{array}{ll}\n1 & 2 \\\\\n2 & 4\n\\end{array}\\right]$$\n\n如果我们的目的是将这些梯度裁剪到最大范数 1，可以首先计算这些梯度的 L2 范数，即为：\n\n$$|G|_{2}=\\sqrt{1^{2}+2^{2}+2^{2}+4^{2}}=\\sqrt{25}=5$$\n\n鉴于 |G|<sub>2</sub> = 5 超过了我们的最大范数 1，我们需缩小梯度以确保它们的范数恰好等于 1。这是通过一个缩放因子实现的，该因子计算为 max_norm/|G|<sub>2</sub> = 1/5。因此，调整后的梯度矩..."
+      },
+      {
+        "id": "chunk_233",
+        "heading": "附录D. 给训练循环添加高级技巧",
+        "chapter_path": [],
+        "content_type": "concept",
+        "excerpt": "- [D.1 学习率预热](#d1-学习率预热)\n- [D.2 余弦衰减](#d2-余弦衰减)\n- [D.3 梯度裁剪](#d3-梯度裁剪)\n- [D.4 修改后的训练函数](#d4-修改后的训练函数)\n\n-----\n在本附录中，我们将增强第 5-7 章中介绍过的预训练和微调过程的训练函数。特别是前三部分内容，将涵盖学习率预热、余弦衰减和梯度裁剪等高级技巧。\n\n最后一部分将这些技巧整合到在第 5 章开发的训练函数中，并预训练一个大语言模型 (LLM)。\n\n为使本附录中的代码自成一体，我们重新初始化了在第5章中训练的模型。 \n\n```python\nimport torch\nfrom previous_chapters import GPTModel\n\nGPT_CONFIG_124M = {\n    \"vocab_size\": 50257, # Vocabulary size\n    \"ctx_len\": 256, # Shortened context length (orig: 1024)\n    \"emb_dim\": 768, # Embedding dimension\n    \"n_heads\": 12, # Number of attention heads\n    \"n_layers\": 12, # Number of layers\n    \"drop_rate\": 0.1, # Dropout rate\n    \"qkv_bias\": False # Query-key-value bias\n}\ndevice = torch.device(\"cuda\" if torc..."
+      },
+      {
+        "id": "chunk_078",
+        "heading": "5.2 训练 LLM",
+        "chapter_path": [
+          "Listing 5.2 Function to compute the training and validation loss"
+        ],
+        "content_type": "concept",
+        "excerpt": "在本节中，我们将实现 LLM（基于GPTModel）的预训练代码。我们重点采用一种简单的训练循环方式来保证代码简洁易读（如图 5.11 所示）。不过，有兴趣的读者可以在附录 D 中了解更多高级技术，包括学习率预热、余弦退火和梯度裁剪等，以进一步完善训练循环。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter5/figure5.11.png\" width=\"75%\" />\n</div>\n\n图 5.11 中的流程图展示了一个典型的 PyTorch 神经网络训练流程，我们用它来训练大语言模型（LLM）。流程概述了 8 个步骤，从迭代各个 epoch 开始，处理批次数据、重置和计算梯度、更新权重，最后进行监控步骤如打印损失和生成文本样本。如果你对使用 PyTorch 如何训练深度神经网络不太熟悉，可以参考附录 A 中的 A.5 至 A.8 节。\n\n我们可以通过以下`train_model_simple`函数来实现这一训练流程：\n\n```python"
+      },
+      {
+        "id": "chunk_041",
+        "heading": "3.5.2 使用 dropout 遮掩额外的注意力权重",
+        "chapter_path": [
+          "Listing 3.2 A self-attention class using PyTorch's Linear layers",
+          "3.5 使用因果注意力机制来屏蔽后续词"
+        ],
+        "content_type": "concept",
+        "excerpt": "Dropout 在深度学习中是一种技术，即在训练过程中随机忽略一些隐藏层单元，实际上将它们“丢弃”。这种方法有助于防止过拟合，确保模型不会过于依赖任何特定的隐藏层单元组合。需要特别强调的是，Dropout 仅在训练过程中使用，训练结束后则会禁用。\n\n在 Transformer 架构中（包括 GPT 等模型），注意力机制中的 Dropout 通常应用于两个特定区域：计算注意力得分之后，或将注意力权重应用于 value 向量之后。\n\n在这里，我们会在计算完注意力权重之后应用 dropout 掩码（如图 3.22 所示），因为在实际应用中这是更为常见的做法。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter3/figure3.22.png\" width=\"75%\" />\n</div>\n\n在以下代码示例中，我们使用了50%的 dropout 率，这意味着屏蔽掉一半的注意力权重。（在后续章节中训练 GPT 模型时，我们将使用更低的 dropout 率，比如 0.1 或 0.2）\n\n在以下代码中，我们首先将 PyTorch 的 dropout 实现应用于一个由 1 组成的 6×6 张量以作说明：\n\n```python\ntorch.manual_seed(123)\ndropout = torch.nn.Dropout(0.5)                                   #A\nexample = torch.ones(6, 6)                                 ..."
+      }
+    ],
     "learning_radar": {
       "experts": [
         {
@@ -494,19 +522,14 @@
   },
   "aiCache": {
     "autopilot": {
-      "0": "好，我们现在来到学习调试的第一步：**准备一个最小可复现的训练脚本**。  \n你可以把这个过程想象成：我们要故意做一份“会出错的菜谱”，然后用它来练习找错误的能力。\n\n---\n\n## 1. 生活化类比：为什么需要一份“故意出错的菜谱”？\n\n假设你想学烹饪中的**故障排除**，比如发现“菜为什么炒不熟”“为什么锅里东西溢出来”。  \n如果每次都是拿一本完美菜谱练习，你可能永远碰不到这些错误，也不知道错误长什么样。  \n\n更好的做法是：**先准备一道极其简单的菜**——比如只放两种食材炒一下。然后故意在菜谱里写错一个量，比如把“胡萝卜切3片”写成“胡萝卜切4片”，而盘子里只能放3片。然后你照着这个错菜谱去做，**马上就会卡住**：盘子放不下4片，你会看到盘子太小这个现象，明白是“形状不匹配”。  \n\n同样，我们要准备一个**最小训练脚本**——一个超级简单的神经网络，只有两层。然后故意把数据的形状（可以理解成数据的“尺寸”）写错，让它和网络要求的形状对不上。  \n这样一运行，代码就会立刻报错，把这个“形状错误”清清楚楚地展示出来，我们就可以在安全的环境里练习读错误信息、找到问题。而且代码足够小，你一眼就能看清全部结构，不会迷失在大项目里。\n\n---\n\n## 2. 这一步到底要做什么（用大白话）\n\n我们要做三件事：\n\n1. **搭一个极小的神经网络**：只需要两层“线性层”。  \n   - （线性层可以理解为：把一串输入数字，乘以一组权重（可调参数），再加一点偏置，得到一列输出数字。像做一个“加权求和”的变换。）  \n2. **造一小批假数据**：比如模拟3个样本，每个样本本来应该有3个特征（就像每份食材有3个属性：长度、宽度、厚度），但**我们故意把特征数写成4个**，让它和网络要求的3个特征对不上。  \n3. **把这个网络和假数据放进一个训练循环**：只跑一步，看它往哪里报错。  \n\n目的是**让错误在第一时间爆发**。这样以后你遇到“训练脚本报错 shape mismatch”时，你就知道是数据尺寸和网络第一层的输入口尺寸没对齐。同时，这个脚本也能用来演示 loss 不收敛（loss 很久不下降）——不过今天重点在 shape 错误，它是入门调试中最常见也最容易解决的。\n\n---\n\n## 3. 类比与专业术语的对应关系\n\n| 生活中的做菜类比 | 对应的深度学习概念 | 简单解释 |\n|------------------|-------------------|----------|\n| 菜谱（步骤说明） | 训练脚本 | 一串指令，告诉电脑怎么拿数据、怎么算、怎么更新参数 |\n| 食材的形状（几片胡萝卜、几块肉） | 数据的形状（shape） | 数据张量的维度大小，比如 (3, 4) 表示3个样本，每个样本有4个特征 |\n| 锅/盘子的容量（只能放3片） | 网络层的输入维度（in_features） | 网络第一层期望的输入特征数量，必须在设计网络时就定好 |\n| 菜谱里写错片数（写了4片） | 故意把数据集的特征数设成4，而网络输入要求3 | 制造形状不匹配错误 |\n| 炒菜时发现放不下 | 程序运行时报错，例如：“mat1 and mat2 shapes cannot be multiplied” | 这是典型的 shape 错误提示 |\n| 最小复现 | 只有两层网络、一次前向传播的脚本 | 保证问题能快速重现，方便排除干扰 |\n\n---\n\n## 4. 一个极小的数字例子，手动模拟 shape 错误\n\n我们设计一个网络：  \n**第一层**：输入 3 个特征，输出 2 个特征（可以理解为把3个数字变成一个2个数字的中间表示）。  \n**第二层**：输入 2 个特征，输出 1 个特征（最后输出一个分数）。\n\n假设网络的第一层权重矩阵（即参数）我们随意写一个形状为 (2, 3) 的矩阵（2个输出神经元，3个输入特征），和一个形状为 (2,) 的偏置。\n\n如果我们拿到一个样本，它有3个特征，比如 [5.0, 6.0, 7.0]，形状是 (3,)。  \n第一层计算：输出 = 权重矩阵 @ 输入向量 + 偏置  \n即 (2,3) 矩阵 乘以 (3,) 向量 → 得到 (2,) 向量，没问题，形状吻合。\n\n但如果我们**故意**准备了一个有4个特征的样本，比如 [5,6,7,8]，形状 (4,)，  \n我们想让网络去计算：权重矩阵 (2,3) 乘以 输入 (4,)？这就像你要把一个只有3个孔的插头插进有4根针的插座——根本对不上。  \n计算机会说：**矩阵乘法要求前一个矩阵的列数（3）等于后一个矩阵的行数（4），这里 3 != 4，无法相乘**。\n\n这就是我们会触发的错误。训练一步就立刻停住，错误信息会明确指出形状不兼容。\n\n> 为了让零基础同学理解矩阵乘法（只需要一点感觉）：  \n> - 当我们计算“权重 × 输入”，可以想象成：权重矩阵每一行有多个数字，这几个数字必须和输入向量的数字一一配对相乘再相加。如果权重行有3个数字，输入也必须正好是3个数字，才能配对。如果输入多出一个数字，配对就乱了。\n\n所以这个故意设计的脚本，就是**让输入特征数（4） ≠ 网络第一层的 in_features（3）**。\n\n---\n\n## 5. 可运行的最小代码（带中文注释）\n\n下面是一个用 PyTorch 写的小脚本，**故意包含形状错误**。请一行一行读注释，看看我们是怎么制造错误的。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.optim as optim\n\n# ------------------------- 1. 搭建一个极小的网络 -------------------------\n# 网络只有两层线性层（全连接层），就像两步骤的简单流水线。\nclass TinyNet(nn.Module):\n    def __init__(self):\n        super().__init__()\n        # 第一层：把 3 个特征变成 2 个特征\n        self.fc1 = nn.Linear(in_features=3, out_features=2)  \n        # 第二层：把 2 个特征变成 1 个输出\n        self.fc2 = nn.Linear(in_features=2, out_features=1)  \n        # 这里没有激活函数，让例子更简单。\n\n    def forward(self, x):\n        # x 的形状应该是 (batch_size, 3)\n        x = self.fc1(x)   # 经过第一层，形状变成 (batch_size, 2)\n        x = self.fc2(x)   # 经过第二层，形状变成 (batch_size, 1)\n        return x\n\n# 实例化网络\nmodel = TinyNet()\n\n# ------------------------- 2. 故意造出形状错误的数据 -------------------------\n# 假设我们有 3 个样本，正常应该每个样本 3 个特征（对应网络第一层的 in_features=3）。\n# 但我们故意把特征数写成 4，制造 shape 错误。\n# torch.randn 生成随机数，参数含义：batch_size=3, features=4（注意这里是 4）\nX = torch.randn(3, 4)   # 形状 (3, 4)  ← 错误来源！\ny = torch.randn(3, 1)   # 目标值，形状 (3, 1) 正确，但要和网络输出对应\n\n# ------------------------- 3. 定义损失函数和优化器 -------------------------\n# 损失函数：衡量网络输出与目标值的差距。这里用均方误差（MSE）。\ncriterion = nn.MSELoss()\noptimizer = optim.SGD(model.parameters(), lr=0.01)  # 随机梯度下降，学习率 0.01\n\n# ------------------------- 4. 只跑一步训练，演示错误 -------------------------\nprint(\"开始前向传播...\")\n# 下面这一行会触发形状错误，因为 fc1 的权重形状是 (2, 3)，\n# 而 X 的形状是 (3, 4)，在矩阵乘法时 3 ≠ 4，无法相乘。\noutput = model(X)            # 错误将在这里发生\nloss = criterion(output, y)  # 如果前向传播没出错，会继续计算损失，但这个例子到不了这里\nprint(\"Loss:\", loss.item())\n```\n\n**如果你运行这个脚本，会立即看到类似这样的错误信息：**\n```\nRuntimeError: mat1 and mat2 shapes cannot be multiplied (3x4 and 3x2)\n```\n错误提示说“形状无法相乘：3×4 的矩阵 和 3×2 的矩阵”。  \n这里的 `mat1` 是输入数据 `X`（形状 [3,4]），`mat2` 是 `fc1` 的权重矩阵（形状 [2,3] 的转置，内部是 [3,2]），矩阵乘法要求前一个矩阵的列数（4）等于后一个矩阵的行数（3），显然不相等。\n\n**如何修复？（演示用，暂时不需要你修改，我们后面调试时会做）**  \n把数据生成那行改成 `X = torch.randn(3, 3)`，形状就匹配了。\n\n---\n\n这样，我们就有了一个能够**稳定复现 shape 错误**的最小训练脚本。  \n在接下来的调试步骤里，我们会拿着这个脚本学习如何阅读错误信息、如何检查各层维度，以及如何修复不匹配。  \n现在，你可以先亲手运行它，感受一下“错误被触发”的感觉——这就像看到了“菜放不进盘子”的那个瞬间，是我们建立调试直觉的第一步。",
-      "1": "好的，我们正式开始这一步。想象一个场景，会非常帮助你理解今天要做什么。\n\n## 1. 生活化类比：检查水管拼接\n\n假设你是一个水管工。你面前有一根又粗又长的主水管，需要把它分成很多段，每一段用接头连接，最后把水引到用户家里。现在你听说水管有些地方漏水，但不知道是哪一段接头没对齐。\n\n你会怎么做？你肯定不想把整根水管拆了重装。你会**沿着水流的方向，在每个接头后面放一个透明观察窗**，然后打开水阀，让水流过一次。你依次记录每个观察窗里水的形状（是圆的、方的、扁的），如果发现从第3段到第4段的时候，水的“圆直径”突然从5厘米变成了8厘米，而第4段的接头只接受5厘米的圆，那你就立刻知道：“啊哈！问题就出在第3段和第4段之间，尺寸不匹配！”\n\n在神经网络里，**数据就是水流**，**每一层网络就是一个接头**。数据的“形状”就是水流直径——它是多维的，但我们只需要关心每一根“水管”的尺寸。**打印各层输入输出形状，就像在水管每个接头后装一个观察窗，打印出当前水流的尺寸**。这样一旦尺寸在某一步对不上，你马上就知道哪一层出了错，不用瞎猜。\n\n## 2. 核心思想：跟踪数据形状的链条\n\n神经网络计算时，数据以**张量（你可以暂时理解为“多维的表格”）** 的形式，从输入层一层层往后传递。每一层接收一个张量，做一些运算，再输出一个新张量。这个输出张量的**形状（shape，即各维度的大小，比如几行几列几个通道）** 必须符合下一层的预期。如果有一层的输出形状错了，下一层就会报错（例如“期望输入是 (3,5) 但我的是 (5,3)”），或者悄悄地算出没有意义的结果，导致 loss （损失函数的值）不下降。\n\n为了排查“形状到底在哪一步开始歪的”，我们就在模型的 `forward` 方法里，**每做一次运算，就立刻把运算结果的形状打印出来**。从头到尾执行一次数据传递（跑一次 forward），我们就像看水管链条一样，可以看到形状是如何一步一步变化的。如果中间某个形状突然变得不合理，问题就定位在那一层。\n\n**这就是这一步要做的：给模型的运算添加形状打印，运行一次前向传播，用人眼检查形状演变的“流水账”，从而快速发现维度不匹配的病灶。**\n\n## 3. 类比与专业术语对应表\n\n| 生活类比               | 神经网络中的对应概念                     |\n| ---------------------- | ---------------------------------------- |\n| 水管整体               | 神经网络模型（Model）                    |\n| 每一节水管             | 模型中的一层（Layer），如嵌入层、线性层 |\n| 水流                   | 数据张量（Tensor）                       |\n| 水流直径/形状          | 张量的 shape（比如 [2, 3, 4]）           |\n| 一节水管的输入口和输出口 | 层的输入形状与输出形状                   |\n| 观察窗                 | `print(...)` 语句                        |\n| 观察窗显示水流形状     | 打印语句输出的 `x.shape`                 |\n| 发现直径突变           | 发现一个层的输出形状与下一层输入要求不符 |\n\n**新接触的专业词说明：**\n- **张量（Tensor）**：你可以把它想象成一个多维数组。1维张量是一排数字，2维是表格，3维是多个表格叠在一起（比如一张彩色图片的高、宽、颜色通道）。\n- **形状（shape）**：描述张量每个维度有多长。比如形状 `[2, 3, 4]` 表示：有2个“批次”，每个批次里有3行，每行有4个数字。\n- **前向传播（forward pass）**：就是让数据从第一层流到最后一层，得出预测结果的过程。\n\n## 4. 一个迷你数字例子，看形状如何变化\n\n假设我们有一个极简的神经网络，只做三件事：\n1. 输入是一批整数，每个整数代表一个单词的编号。\n2. 用一个**嵌入层（embedding）** 把每个整数转成一个长度为 4 的向量。\n3. 用一个**线性层（全连接层）** 把这 4 个数字的向量变成 10 个数字（比如用来做10分类）。\n\n现在，我们故意构造一个输入：批次大小（batch size）=2，句子长度=3。所以输入形状是 `[2, 3]`。\n\n**正常情况下的形状链条：**\n- 输入形状：`(2, 3)`  → 表示2个句子，每个句子3个单词\n- 经过嵌入层后：每个单词转成4维向量，所以形状变成 `(2, 3, 4)`  \n- 经过线性层（假设它期望输入特征维度=4，输出维度=10）：最后一维从4变成10，形状变成 `(2, 3, 10)`\n\n**如果线性层的权重矩阵不小心写错了**，比如它期望输入特征是 `5` 而不是 `4`，那么在这一步就会报错，因为 `(2,3,4)` 和矩阵 `(4,10)` 相乘是合法的，但如果矩阵是 `(5,10)`，乘法不成立。我们通过打印每一层的输出形状：\n```\nInput shape: torch.Size([2, 3])\nAfter embedding shape: torch.Size([2, 3, 4])\nAfter linear shape: ???  (这里会报错或输出奇怪形状)\n```\n我们一眼就看到，到线性层时出问题了，因为嵌入层输出是 `4` 但线性层输入要 `5`。这样调试就特别快。\n\n## 5. 可运行代码：在 forward 里加 print 观察形状\n\n我们准备一个最简单的模型，包含嵌入层和线性层，然后用一个假数据跑一次 forward，打印出形状链条。**你需要在自己的电脑上运行这段代码**，观察控制台输出，体会“观察窗”的作用。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 定义一个小模型，故意演示形状打印\nclass SimpleModel(nn.Module):\n    def __init__(self, vocab_size=1000, embed_dim=4, output_dim=10):\n        super().__init__()\n        # 嵌入层：把整数索引转成向量\n        self.embedding = nn.Embedding(vocab_size, embed_dim)\n        # 线性层：把嵌入向量映射到输出维度\n        self.linear = nn.Linear(embed_dim, output_dim)\n\n    def forward(self, x):\n        # --- 以下就是我们加的“观察窗” ---\n        print('Input shape:', x.shape)  # 观察输入长什么样\n\n        x = self.embedding(x)   # 经过嵌入层\n        print('After embedding shape:', x.shape)  # 观察嵌入后形状\n\n        x = self.linear(x)      # 经过线性层\n        print('After linear shape:', x.shape)     # 观察线性层后形状\n\n        return x\n\n# 实例化模型\nmodel = SimpleModel()\n\n# 制造假数据：batch_size=2，序列长度=3\n# 每个数字是单词的整数ID，随机在0~999之间\ndummy_input = torch.randint(0, 1000, (2, 3))\n\n# 执行一次前向传播，观察打印形状\noutput = model(dummy_input)\n```\n\n**运行结果（控制台输出会类似）：**\n```\nInput shape: torch.Size([2, 3])\nAfter embedding shape: torch.Size([2, 3, 4])\nAfter linear shape: torch.Size([2, 3, 10])\n```\n\n这样，我们就把形状的演变过程完整打印出来了。如果我们在调试真实的GPT预训练或微调脚本，也可以在每一层（比如自注意力层、前馈层、残差连接后）加上这样的打印语句。一旦发现某个形状不是预期的，就能快速知道是哪一层没对齐。\n\n**总结**：这一步的核心价值，就是在模型运行时自动生成一条“形状流水账”，帮你用肉眼确认数据在各层之间传递时，尺寸是否配套。这就像给复杂的水管系统装上了透明检查窗，是排查维度不匹配问题的第一手段。",
-      "2": "我们继续往前走。上一步你已经会在模型内部打印各层的形状，就像拿着卷尺量每一段管道的粗细。今天这一步要量的，是“最后一步”：损失函数入口处的形状。\n\n---\n\n## 1. 类比：餐厅结账时的菜单核对\n\n想象你在餐厅做收银员。厨房做好了一堆菜，每道菜都有一个编号（比如宫保鸡丁是 3，鱼香肉丝是 7）。顾客点的也是一堆菜编号。你要计算“厨房做出来的菜”和“顾客实际想吃的菜”之间的误差，以便厨师改进。\n\n但你们不是一张单子一张单子地核对——收银系统要求把所有订单**合并成一张长长的对账单**：把所有顾客的所有点的菜编号串成一列，把所有做出来的菜的可能评分（每道菜的可能性）排成一个大表格。然后系统才能一行一行地计算差异。\n\n如果厨房交过来的单子是“两张订单，每张 3 道菜，每道菜有 4 个可能评分的分数”，而顾客的单子是“两张订单，每张 3 个菜编号”，直接交给系统就要报错——它只认“一张大表格”和“一长串编号”。\n\n所以我们的工作就是：**把厨房单子展平（摊开）成系统要的大表格，把顾客单子拉直成一长条**。然后再丢进系统。\n\n---\n\n## 2. 这一步到底要做什么\n\n在深度学习里，损失函数（比如交叉熵损失 `CrossEntropyLoss`）对输入的形状有严格要求。我们需要在调用 `loss_fn(logits, targets)` 之前，用 `print` 看一下两者的实际形状，如果不匹配就“展平”到正确维度。\n\n- **logits** 是模型的原始输出，通常是三维张量（张量 = 多维数组），形状为 `(batch_size, sequence_length, vocab_size)`，你可以理解成“一批订单 × 每条订单的菜品数 × 每道菜的备选评分数”。\n- **targets** 是正确答案的索引，通常是二维，形状 `(batch_size, sequence_length)`，即“一批订单 × 每条订单的菜品编号”。\n- PyTorch 的 `CrossEntropyLoss` 默认期望：\n  - **logits**：`(N, C)`，其中 N 是样本总数，C 是类别数（词表大小）。\n  - **targets**：`(N,)`，一个一维的类别索引。\n- 所以我们需要把 `(B, S, V)` 变成 `(B*S, V)`，把 `(B, S)` 变成 `(B*S,)`。这个操作就叫**展平（flatten）**，本质是把前两维“拍扁”成一维。\n\n同时打印出形状，能让你立刻发现：如果 logits 还是三维的、targets 是二维的，那么损失函数报错时你就知道问题出在这里。\n\n---\n\n## 3. 类比与专业术语对应\n\n| 类比 | 专业术语 | 说明 |\n|------|----------|------|\n| 厨房做的菜的可能评分表 | **logits** | 模型对每个位置每个词的原始预测分数（未经过 softmax 的概率化） |\n| 顾客点的菜编号 | **targets** | 正确答案的整数索引 |\n| 合并成一张长对账单 | **flatten / 展平** | 将多维数组重新排列成一维或二维，保持元素顺序不变，只是去掉维度结构 |\n| 收银系统要求的大表格 | `CrossEntropyLoss` 的预期输入 | logits 必须是 `(N, C)`，targets 必须是 `(N,)` |\n| 两张订单，每张 3 道菜 | `batch_size=2, sequence_length=3` | 一批样本数 × 序列长度 |\n| 4 个可能评分的分数 | `vocab_size=4` | 词表大小，也是分类类别数 |\n\n交叉熵损失到底在算什么？简单说，它比较“模型给出的每个词的预测分数”和“真实答案的词编号”，算出差异。这个过程要求每一行是一个样本的一个预测，对应一个真实标签。所以我们需要把一个批次里的所有序列位置“拆散”成独立的样本，于是才需要展平。\n\n---\n\n## 4. 一个很小的数字例子\n\n假设我们有一个微小模型：\n- `batch_size = 2`（一次喂进去两句）\n- `sequence_length = 3`（每句 3 个词）\n- `vocab_size = 4`（词表只有 4 个词，编号 0,1,2,3）\n\n**logits** 的形状是 `(2, 3, 4)`。我们随便填一些数字，当作未归一化的分数：\n\n```\n句子 1：\n  位置1: [0.1, 0.5, 0.2, 0.1]\n  位置2: [0.9, 0.05,0.03,0.02]\n  位置3: [0.3, 0.3, 0.3, 0.1]\n\n句子 2：\n  位置1: [0.0, 0.1, 0.7, 0.2]\n  位置2: [0.4, 0.4, 0.1, 0.1]\n  位置3: [0.2, 0.2, 0.2, 0.4]\n```\n\n**targets** 的形状是 `(2, 3)`，存放正确答案的词索引：\n\n```\n句子1: [1, 0, 2]\n句子2: [2, 1, 3]\n```\n\n现在如果我们直接 `loss_fn(logits, targets)`，PyTorch 的 `CrossEntropyLoss` 在默认情况下期望 logits 是 `(N, C)`，targets 是 `(N,)`。它会把 `(2,3,4)` 当成 `N=2, C=3?` 这样维度就乱掉了。实际代码可能会报错，或者默默地算出一个奇怪的值（取决于版本）。\n\n所以我们要把他们展平：\n\n- `logits.flatten(0,1)` 把第 0 维和第 1 维合并，得到 `(2*3, 4) = (6, 4)`，表示 6 个样本，每个样本有 4 个类别的分数。\n- `targets.flatten()` 把所有维度拉成一维，得到 `(6,)`，表示 6 个真实标签。\n\n展平后的样子：\n\n```\nlogits_flat (6,4):\n  [0.1, 0.5, 0.2, 0.1]   # 句子1位置1\n  [0.9, 0.05,0.03,0.02]   # 句子1位置2\n  [0.3, 0.3, 0.3, 0.1]    # 句子1位置3\n  [0.0, 0.1, 0.7, 0.2]    # 句子2位置1\n  [0.4, 0.4, 0.1, 0.1]    # 句子2位置2\n  [0.2, 0.2, 0.2, 0.4]    # 句子2位置3\n\ntargets_flat (6,):\n  [1, 0, 2, 2, 1, 3]\n```\n\n现在样本和标签一一对应了：第一个样本对应标签 1（看 logits 第 1 行第 1 个分数 0.5 是最高？注意交叉熵会内部做 softmax），系统就可以正确计算损失。\n\n计算过程：对每一行做 softmax 得到概率，然后取出真实标签所在位置的概率，求对数，取平均并加负号。这里不详细展开，但关键是形状对了，计算才能进行。\n\n---\n\n## 5. 可运行代码\n\n```python\nimport torch\nimport torch.nn as nn\n\n# -----------------------------\n# 模拟一批数据，故意制造形状矛盾\n# -----------------------------\nbatch_size = 2\nseq_len = 3\nvocab_size = 4\n\n# logits: 模型原始输出，形状常见为 (B, S, V)\nlogits = torch.randn(batch_size, seq_len, vocab_size)\n# targets: 正确答案，形状常见为 (B, S)，值是整数\ntargets = torch.randint(0, vocab_size, (batch_size, seq_len))\n\nprint(\"=== 展平前的形状 ===\")\nprint(f\"logits shape: {logits.shape}\")   # torch.Size([2, 3, 4])\nprint(f\"targets shape: {targets.shape}\") # torch.Size([2, 3])\n\n# -----------------------------\n# 按照 CrossEntropyLoss 要求展平\n# -----------------------------\nlogits_flat = logits.flatten(start_dim=0, end_dim=1) # 把前两维合并为 N\n# 或者写 logits.view(-1, vocab_size)，效果相同\ntargets_flat = targets.flatten()                     # 拉成一维\n# 或者写 targets.view(-1)\n\nprint(\"\\n=== 展平后的形状 ===\")\nprint(f\"logits_flat shape: {logits_flat.shape}\")   # torch.Size([6, 4])\nprint(f\"targets_flat shape: {targets_flat.shape}\") # torch.Size([6])\n\n# -----------------------------\n# 现在可以安全地计算损失\n# -----------------------------\nloss_fn = nn.CrossEntropyLoss()\nloss = loss_fn(logits_flat, targets_flat)\nprint(f\"\\n=== 损失值 ===\")\nprint(f\"loss: {loss.item():.4f}\")\n```\n\n**代码解释：**\n\n- `torch.randn(batch_size, seq_len, vocab_size)` 随机生成 logits，模拟模型输出，里面的数字是未归一化的预测分数。\n- `torch.randint(0, vocab_size, (batch_size, seq_len))` 随机生成模拟的真实标签。\n- `logits.flatten(start_dim=0, end_dim=1)`：将第 0 维（batch）和第 1 维（seq）压扁成一维，第 2 维（vocab）保持不变。结果形状 `(6, 4)`。\n- `targets.flatten()`：把所有维度压成一维，结果 `(6,)`。\n- 最后把展平后的数据传给 `nn.CrossEntropyLoss()` 实例计算损失。\n\n**为什么 print 形状这么重要？**  \n如果你在训练时遇到损失函数报错（比如尺寸不匹配，或者 loss 根本不下降），第一步就应该在这里插入 print，看 logits 和 targets 的实际形状。很多时候是因为模型前向传播最后没有变形好，或者数据集出来的形状多了一维。展平操作是一种快速修复，但更重要的是通过打印确认链条是否正确。\n\n---\n\n**小结这一步的新增内容：**\n- 学习了损失函数输入形状的检查方法。\n- 理解了 `CrossEntropyLoss` 期望的二维 logits 和一维 targets。\n- 掌握了 `.flatten()` 将高维张量展平到所需维度的技巧。\n- 通过在损失函数调用前打印形状，可以快速定位“形状不匹配”这类 bug。\n\n下次当你的 loss 突然报 shape mismatch，你就能像老练的收银员一样，把菜单摊平再核对。",
-      "3": "好，现在想象一个场景：\n\n## 1. 生活化类比：流水线上的“质检关卡”\n\n你是一个玩具工厂的质检员。工厂有一条流水线，负责组装小熊玩偶。工序是：\n\n- 第一站：给小熊塞入棉花（相当于 embedding）\n- 第二站：缝上四肢和头部（相当于 transformer 块）\n- 第三站：给小熊穿上外套（相当于 lm_head）\n- 最后：把成品打包，发给客户（损失计算）\n\n如果你只在最后打包时才发现“咦，怎么少了一条腿？”，那你就要把整条流水线停下来，从第一站开始挨个找问题，非常浪费时间。\n\n更好的办法是：**在每道工序结束的位置，都放一个自动检测器（assert）**。比如：\n\n- 塞完棉花后，检测小熊的重量是否等于规定重量。\n- 缝完四肢后，检查四肢数量是不是 4。\n- 穿完外套后，检查外套尺寸是否和小熊身材匹配。\n\n只要某个检测器一响，你就立刻知道“是这道工序出了问题”，后面就不用检查了，直接去修那个工位。这就是 assert（断言）的作用：**在代码运行时，自动帮你检查某个条件是否成立，如果不成立就立刻报错并告诉你错在哪一行。**\n\n## 2. 这一步到底要做什么？\n\n上一步你已经学会在模型里打印每层的形状（print shape），但那就像你自己站在流水线旁边用眼睛看流水线上的产品——可以发现问题，但很慢，而且容易漏。\n\n现在这步，我们要把这些“人工检查”升级成**自动报警器**。具体做法是：\n\n- 在 embedding 层之后、\n- transformer 块之后、\n- 最终的 lm_head（语言模型头，把内部表示映射成词表大小的预测分数）之后、\n- 以及损失计算之前\n\n插入 **assert 语句**。assert 会验证一个条件，如果条件为假，Python 就会抛出一个 `AssertionError`，并明确告诉你出错的那一行代码。\n\n通过添加这些断言，你可以**自动捕获形状错误**，比如：\n\n- 某一层的输出维度不对\n- 批次大小（batch size）在流动过程中突然变了\n- 展平后的 logits（预测分数）与 targets（真实标签）不匹配\n\n这样，哪怕你只是改了一个超参数或者换了一个数据集，一运行，错误就会被立刻定位到具体模块，不用再对着满屏的 print 大海捞针。\n\n## 3. 类比与专业术语一一对应\n\n我们把流水线的概念和模型代码对应起来：\n\n| 生活场景                     | 代码中的对应                                     |\n| ---------------------------- | ------------------------------------------------ |\n| 玩具工厂的流水线             | 模型的 `forward` 函数（数据从输入走到输出）      |\n| 塞棉花工序                   | `self.embedding(x)`                              |\n| 缝四肢工序                   | transformer 块（一个或多个 transformer block）   |\n| 穿外套工序                   | `self.lm_head(x)`，把特征映射成词表大小的 logits |\n| 打包发货                     | 将 logits 和 targets 传给损失函数                 |\n| 在每个工位后的自动检测器     | 在每道重要操作后面加上 `assert` 语句             |\n| 检测器报警（红灯、蜂鸣器响） | Python 抛出 `AssertionError`，并显示行号和消息   |\n\n**关键术语解释：**\n\n- **assert（断言）**：一条判断语句，写成 `assert 条件, \"错误信息\"`。如果“条件”不成立，程序会立刻中断，并打印你写的错误信息。这就像一扇自动安检门，不满足条件的就响警报。\n- **shape（形状）**：张量（可以理解为一个多维数组）的每个维度的大小。例如一个张量的形状是 `(32, 50, 768)`，表示它有 32 个样本，每个样本 50 个词，每个词用 768 个数字表示。\n- **dim()（维度数）**：张量有多少维，标量是 0 维，向量是 1 维，矩阵是 2 维，更高维的张量依次类推。\n- **vocab_size（词表大小）**：模型能预测的所有可能词的个数。lm_head 输出的最后一个维度必须等于 vocab_size，因为每个位置要给每个词都打一个分数。\n\n## 4. 一个很小的数字例子，逐步计算\n\n假设我们有一个迷你语言模型，词表大小 `vocab_size = 100`。一次输入 2 个句子（batch_size = 2），每个句子 5 个词（seq_len=5）。经过 embedding 后，得到形状 `(2, 5, hidden_dim)`，假设 hidden_dim = 32。\n\n正常的形状流动应该是：\n\n- embedding 输出：`(2, 5, 32)`\n- transformer 块输出：`(2, 5, 32)`（因为自注意力通常不改变形状）\n- lm_head 输出：`(2, 5, 100)`，把每个词的 32 维向量映射成 100 维的分数\n- 损失计算前，需要把 logits 展平成 `(batch_size * seq_len, vocab_size)` = `(10, 100)`，targets 展平为 `(10,)`\n\n现在我们故意制造一个错误：假设 embedding 层后面还有一个 linear 层，但它把最后一维错写成了 64，导致形状变成 `(2, 5, 64)`。如果不加断言，这个错误会一直传到 lm_head，可能因为 lm_head 的输入维度被匹配为 64（或者严格报错），但你很难马上知道是在哪里开始错的。如果我们在 embedding 后面加上断言：\n\n```python\nx = self.embedding(x)\nassert x.shape == (batch_size, seq_len, hidden_dim), f\"Embedding output shape wrong: {x.shape}\"\n```\n\n一经运行，如果实际形状是 `(2, 5, 64)`，断言立刻失败，直接告诉你“embedding 输出形状错了”，你马上就知道问题出在 embedding 后的模块。\n\n类似地，我们在 transformer 块后检查：\n\n```python\nx = transformer_block(x)\nassert x.shape == (batch_size, seq_len, hidden_dim), f\"Transformer output shape wrong: {x.shape}\"\n```\n\n在 lm_head 后检查：\n\n```python\nlogits = self.lm_head(x)   # 预期 (batch, seq_len, vocab_size)\nassert logits.size(-1) == vocab_size, f\"lm_head output last dim is {logits.size(-1)}, expected {vocab_size}\"\n```\n\n在损失计算前检查：\n\n```python\nlogits_flat = logits.flatten(0, 1)\ntargets_flat = targets.flatten()\nassert logits_flat.dim() == 2, 'Logits must be 2D after flatten'\nassert logits_flat.size(0) == targets_flat.size(0), 'Batch size mismatch after flattening'\n```\n\n这样每一步都设了“质检关卡”，哪个环节出错一目了然。\n\n## 5. 可运行代码示例\n\n我们写一个极简的、带故意错误的小网络，然后演示如何用 assert 抓住它。这段代码可以直接运行，它会触发断言并告诉你具体哪一行出错。\n\n```python\nimport torch\nimport torch.nn as nn\n\nclass TinyModel(nn.Module):\n    def __init__(self, vocab_size=100, hidden_dim=32, max_seq_len=5):\n        super().__init__()\n        self.vocab_size = vocab_size\n        self.hidden_dim = hidden_dim\n        self.max_seq_len = max_seq_len\n\n        # 嵌入层，把词的id映射成 hidden_dim 维向量\n        self.embedding = nn.Embedding(vocab_size, hidden_dim)\n        # 一个简单的线性层（模拟 transformer 块，故意写错输出维度）\n        # 正确应该是 self.transformer = nn.Linear(hidden_dim, hidden_dim)\n        self.transformer = nn.Linear(hidden_dim, 64)  # 故意写错，输出是64而不是32\n        # 语言模型头，把特征映射成词表大小\n        self.lm_head = nn.Linear(64, vocab_size)  # 为了匹配故意错写成64，否则运行就报错\n        # 注意：如果上一步正确，这里也应该是 nn.Linear(hidden_dim, vocab_size)\n\n    def forward(self, input_ids, targets=None):\n        batch_size, seq_len = input_ids.shape\n\n        # ---- embedding ----\n        x = self.embedding(input_ids)\n        # 质检关卡1：检查embedding输出的形状\n        assert x.shape == (batch_size, seq_len, self.hidden_dim), \\\n            f\"Embedding output shape mismatch: expected {(batch_size, seq_len, self.hidden_dim)}, got {x.shape}\"\n\n        # ---- transformer (这里用一个线性层偷懒) ----\n        x = self.transformer(x)  # 形状变成了 (batch, seq, 64) 因为上面故意写了64\n        # 质检关卡2：这里本应期待 (batch, seq, hidden_dim)，但实际会是 (batch, seq, 64)\n        assert x.shape == (batch_size, seq_len, self.hidden_dim), \\\n            f\"Transformer output shape mismatch: expected {(batch_size, seq_len, self.hidden_dim)}, got {x.shape}\"\n\n        # ---- lm_head ----\n        logits = self.lm_head(x)  # 形状变成 (batch, seq, vocab_size)\n        # 质检关卡3：检查最后一维是不是词表大小\n        assert logits.size(-1) == self.vocab_size, \\\n            f\"lm_head output last dim is {logits.size(-1)}, expected {self.vocab_size}\"\n\n        # ---- 损失计算准备 ----\n        if targets is not None:\n            logits_flat = logits.view(-1, logits.size(-1))  # 展平成 (batch*seq, vocab_size)\n            targets_flat = targets.view(-1)                 # 展平成 (batch*seq,)\n            # 质检关卡4：展平后维度检查\n            assert logits_flat.dim() == 2, f\"Logits flat must be 2D, got {logits_flat.dim()}\"\n            assert logits_flat.size(0) == targets_flat.size(0), \\\n                f\"Number of predictions ({logits_flat.size(0)}) != number of targets ({targets_flat.size(0)})\"\n            # 计算交叉熵损失\n            loss = nn.functional.cross_entropy(logits_flat, targets_flat)\n            return logits, loss\n        return logits, None\n\n# 模拟数据：batch_size=2, seq_len=5\ninput_ids = torch.randint(0, 100, (2, 5))\ntargets = torch.randint(0, 100, (2, 5))\n\nmodel = TinyModel(vocab_size=100, hidden_dim=32)\n\n# 运行前向传播，会触发断言\ntry:\n    logits, loss = model(input_ids, targets)\nexcept AssertionError as e:\n    print(f\"质检报警！错误信息：{e}\")\n```\n\n如果你运行这段代码，会输出类似：\n```\n质检报警！错误信息：Transformer output shape mismatch: expected (2, 5, 32), got (2, 5, 64)\n```\n这就直接告诉你问题出在 transformer 之后，而不必盯着 print 输出慢慢猜。\n\n---\n\n现在，你明白了“添加 .shape 断言到关键位置”是在做什么：它相当于把调试过程中的手工检查升级为自动安检，让你在形状出现错误的瞬间就被精准告知，从而快速定位故障模块。这在真实的深度学习项目中能节省大量排错时间。",
-      "4": "我们来想象一个生活中的场景：你刚给家里装了一套烟雾报警器，心里嘀咕：“万一哪天真的着火了，这东西真会响吗？响了之后我能马上找到是哪个房间起火吗？” 于是你决定做个小实验——故意在厨房烧糊一块面包，看报警器会不会叫，声音从哪里来，你能不能三秒钟内跑到那个房间。这就是今天这一步要做的事。在之前的学习中，我们已经在代码里装了“报警器”（也就是`assert`断言），它能帮我们在数据形状（shape）不对时立刻报警。现在我们要故意在代码里放一把“小火”（人为制造一个形状错误），然后运行训练脚本，看看断言会不会真的抛出错误，以及我们能不能依据报错信息快速定位到搞破坏的那一行。这样，将来真正遇到形状不匹配的问题时，你就像演练过的消防员一样，一眼就能找到火源。\n\n---\n\n## 这一步到底要做什么？\n\n我们用一句话总结：**故意在之前正确的代码里插入一个形状错误（比如把 logits 转置一下），然后运行训练，观察之前插入的 `assert` 是否被触发，并通过错误信息中的行号和堆栈跟踪快速找到出错的代码位置，最后再把错误改回来。**\n\n- 上一步我们在关键的几个位置（embedding 后、transformer 后、损失计算前）插入了 `assert` 语句，它们就像“只有条件满足才能通过”的安检门。\n- 这一步我们故意把数据形状搞乱，让它通不过安检门，然后看安检门报警时给出的信息准不准确、够不够快。\n- 通过这个“演习”，你会学会两件事：  \n  1. **验证断言的有效性**——它确实能捕捉到我们预期的形状错误。  \n  2. **学会阅读 Python 的报错信息（堆栈跟踪）**——以后遇到真实 bug，你能迅速定位到是哪个函数、哪一行出了问题。\n\n在操作上非常简单：  \n1. 打开你之前那个带 `assert` 的训练脚本。  \n2. 在计算损失函数之前，找到处理 `logits` 的地方，故意加一行 `logits = logits.transpose(1, 2)`（把维度换一下）。  \n3. 运行脚本。你会看到程序崩溃，抛出一个 `AssertionError`，并且告诉你哪个断言失败了，在哪个文件的哪一行。  \n4. 你看一下错误信息，确认是哪个模块导致的，然后删除那行故意添乱的代码，恢复正确版本。\n\n---\n\n## 把类比和代码对应起来\n\n| 生活场景                                       | 代码世界                                       |\n| ---------------------------------------------- | ---------------------------------------------- |\n| 家里的烟雾报警器                               | `assert` 语句                                  |\n| 故意烧糊面包制造烟雾                           | 故意把 `logits` 转置，使其形状变错             |\n| 报警器响起，显示是“厨房”                       | `AssertionError` 抛出，并指出是哪一行 assert 失败 |\n| 你听到报警后跑到厨房检查哪里冒烟               | 你看错误堆栈，定位到被插入错误的那段代码附近   |\n| 确认是烧糊面包，把火关掉，报警器安静           | 删除错误代码，恢复正确逻辑，程序正常运行       |\n\n另外，`transpose`（转置）这个词是本步新接触的，它就像一个魔方，把多维数组的某些面旋转一下，改变维度的顺序。例如一个形状为 `[2, 3, 100]` 的张量，`transpose(1, 2)` 会把第二维和第三维交换，变成 `[2, 100, 3]`。这样一来，后面再接 `flatten` 时，合并出来的形状就不是我们想要的 `[6, 100]`，而是 `[20, 3]`——这就触发了检查词汇表大小的那个断言。\n\n---\n\n## 用一个很小的数字例子走一遍\n\n假设你的语言模型输出 `logits` 的形状是 `[batch_size, seq_len, vocab_size]`，具体为：\n```\nbatch_size = 2      # 一次处理两个样本\nseq_len    = 3      # 每个样本有 3 个词\nvocab_size = 100    # 模型能预测 100 个词\n```\n所以 `logits` 是一个 2×3×100 的大方块。\n\n正确的流程是：\n1. 把前两维合并：`flatten(0, 1)` → 变成 `[6, 100]` （6 = 2×3）\n2. 把标签 `targets`（形状 `[2, 3]`）展平成 `[6]`\n3. 断言检查：`logits_flat` 第二维必须等于 100，第一维等于 6。\n\n现在我们做破坏：\n- 在 flatten 前错误地加一句 `logits = logits.transpose(1, 2)`  \n  这一步把维度1（seq_len=3）和维度2（vocab_size=100）交换，logits 形状变成 `[2, 100, 3]`。  \n- 接着 `logits_flat = logits.flatten(0, 1)` ，现在是把前两维（2 和 100）合并，得到 `[200, 3]`。  \n- 然后 `targets_flat` 仍然是 `[6]`。  \n- 走到断言：`assert logits_flat.size(0) == targets_flat.size(0)` ？  \n  200 和 6 不相等！所以程序会立刻抛出：\n  ```\n  AssertionError: Batch size mismatch\n  ```\n  并且告诉你这个错误发生在 `train.py` 的第 45 行（假设那里是断言代码）。  \n  或者，如果你先检查的是 `assert logits_flat.size(1) == vocab_size`，就会看到：\n  ```\n  AssertionError: Expected 100, got 3\n  ```\n  无论哪种，你都能马上意识到：“咦？第二维怎么变成 3 了？哦！是刚才加了 transpose 搞的鬼！”\n\n通过这个异常，我们不必等到损失函数内部给出晦涩的报错（比如“维度不匹配”），而是提前、精准地知道错在哪里。\n\n---\n\n## 可运行的最小示例代码\n\n我们把整个“先正确，再破坏，再恢复”的过程浓缩到一个脚本里。你可以直接运行它来体验。\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 模拟一个最简单的场景：一个语言模型输出 logits，以及对应的标签\nbatch_size, seq_len, vocab_size = 2, 3, 100\n\n# 随机生成 logits，模拟模型前向传播的输出\nlogits = torch.randn(batch_size, seq_len, vocab_size)   # 形状: [2, 3, 100]\n# 随机生成整数标签，每个位置一个词索引\ntargets = torch.randint(0, vocab_size, (batch_size, seq_len))  # 形状: [2, 3]\n\nprint(\"=== 正确流程 ===\")\n# 1. 将 batch 和 seq_len 合并，变成二维 (batch*seq_len, vocab_size)\nlogits_flat = logits.flatten(0, 1)   # [6, 100]\ntargets_flat = targets.flatten()     # [6]\nprint(f\"logits_flat 形状: {logits_flat.shape}, targets_flat 形状: {targets_flat.shape}\")\n\n# 2. 断言检查（这些就是之前步骤4插入的报警器）\nassert logits_flat.dim() == 2, \"Logits must be 2D after flatten\"\nassert logits_flat.size(0) == targets_flat.size(0), \"Batch size mismatch\"\nassert logits_flat.size(1) == vocab_size, f\"Expected vocab_size={vocab_size}, got {logits_flat.size(1)}\"\n\n# 3. 计算损失\nloss_fn = nn.CrossEntropyLoss()\nloss = loss_fn(logits_flat, targets_flat)\nprint(f\"损失值: {loss.item():.4f}\")\n\nprint(\"\\n=== 故意引入 shape 错误 ===\")\n# 错误操作：在 flatten 之前把 logits 的维度1和维度2交换\nlogits_bad = logits.transpose(1, 2)   # 形状变成 [2, 100, 3]\nprint(f\"转置后 logits 形状: {logits_bad.shape}\")\n\n# 仍然按原样 flatten（错误用法）\nlogits_bad_flat = logits_bad.flatten(0, 1)   # [200, 3]\nprint(f\"错误展平后 logits_flat 形状: {logits_bad_flat.shape}\")\n\n# 现在触发断言，程序会在这里报错并停止\ntry:\n    assert logits_bad_flat.size(1) == vocab_size, f\"Expected vocab_size={vocab_size}, got {logits_bad_flat.size(1)}\"\nexcept AssertionError as e:\n    print(\"********** 捕获到 AssertionError **********\")\n    print(e)\n    # 打印简单的调用栈，让你看到是在哪一行出错的\n    import traceback\n    traceback.print_exc()\n    print(\"******************************************\")\n\n# 既然已经证明报警器有效，我们恢复正确代码（也就是注释掉 transpose 那一行）\n# 在实际开发时，你只需删除或注释掉故意加入的错误代码即可。\nprint(\"\\n=== 恢复正确代码后再次运行 ===\")\nlogits_correct = logits.flatten(0, 1)\ntargets_correct = targets.flatten()\nassert logits_correct.size(0) == targets_correct.size(0)\nassert logits_correct.size(1) == vocab_size\nloss = loss_fn(logits_correct, targets_correct)\nprint(f\"恢复后的损失: {loss.item():.4f}\")\nprint(\"搞定！\")\n```\n\n当你运行这段代码时，你会看到正确流程的损失值打印出来，然后在故意引入错误的部分，程序会抛出 `AssertionError`，并显示类似下面的信息：\n\n```\n********** 捕获到 AssertionError **********\nExpected vocab_size=100, got 3\nTraceback (most recent call last):\n  File \"debug_shape.py\", line 35, in <module>\n    assert logits_bad_flat.size(1) == vocab_size, f\"...\"\nAssertionError: Expected vocab_size=100, got 3\n******************************************\n```\n\n看到 `AssertionError` 后面的文件名（这里是 `debug_shape.py`）和行号（35），你就知道是那个断言失败了。接着往上看几行，很容易就能发现我们干坏事的 `transpose` 语句。之后你把它删掉，程序就恢复正常了。\n\n---\n\n## 总结\n\n这一小步教会我们主动测试防御机制——就像演习时拉响警报一样。通过故意制造形状错误，你验证了之前插入的 `assert` 能够精准报警，同时也锻炼了阅读堆栈跟踪、快速定位错误源头的能力。日后当你的模型输出形状莫名奇妙对不上时，大脑里就会浮现同一个流程：检查最近改动的代码，看看是不是某个 transpose 或 reshape 放错了位置，然后立马修正。这就是“独立诊断 shape 错误”的实战第一步。",
-      "5": "我们已经学会了如何抓出“形状不对”的 bug，就像拼乐高时发现两块积木的凹凸槽位对不上。现在我们要学习一个新的调试技能：**监控梯度范数**。它不再看形状，而是看“数字大小是否健康”，确保训练过程不会悄悄跑偏。\n\n## 1. 生活化类比：开车时的车速表\n\n想象你在开一辆车，油门踩下去，车轮就会转动，车子往前走。神经网络的训练也类似：每次拿到数据，模型先猜一个答案（前向传播），然后算一下猜得有多烂（损失），接着**往回调整方向盘和油门**（反向传播），让下一次猜得更准。\n\n这个“调整”的幅度，在深度学习中叫做**梯度**（gradient），你可以把它理解为**每个参数的更新建议强度**。每个参数（比如线性层的权重）都会收到一个梯度值，告诉它：“往这个方向改这么多，损失会下降。”\n\n现在问题来了：如果某一步的优化建议是“把某个旋钮转 0.001 圈”，训练就慢得像蜗牛；但如果建议是“把旋钮转 1000 圈”，模型参数会瞬间飞出去（梯度爆炸），损失值直接变成 NaN。**梯度范数**（gradient norm）就是把所有参数的“更新建议强度”合并成一个总数字，相当于**车速表**。我们每训练一步就看一眼这个数：\n- 如果数字太小（比如 < 1e-6），说明梯度消失，模型学不动了。\n- 如果数字太大（比如 > 1000），说明梯度爆炸，参数要崩了。\n\n这一步要做的就是：在每次反向传播后，算一下这个总数字并打印出来，随时监控训练的“车速”。\n\n## 2. 这一步到底要做什么？\n\n具体行动很简单：在你已经写好的训练循环中，`loss.backward()` 执行完之后（也就是反向传播计算完所有参数的梯度），我们把所有参数的梯度收集起来，算出一个**全局梯度范数**，然后打印或记录。这样每次迭代你都能看到类似这样的输出：\n```\nGradient norm: 12.345\n```\n如果这个数字一直稳定在合理范围（比如 0.1~100 之间），说明训练健康。如果突然飙升或者一直很小，你就知道有问题，需要调整学习率或检查数据。\n\n计算方式有两种：\n- **手动计算**：遍历模型的每一个参数，取出它的 `.grad`（梯度张量），计算该张量的 L2 范数（平方和再开根号），再把所有参数的范数平方累加，最后开根号，得到全局梯度范数。\n- **用 PyTorch 内置函数**：`torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=float('inf'))` 通常用来做梯度裁剪（gradient clipping），但如果把最大范数设为无穷大（inf），它实际上不会修改任何梯度，只会返回当前的全局梯度范数。这招很聪明：一行代码就能得到范数，还不影响梯度。\n\n我们两种都会演示。\n\n## 3. 类比与专业术语对应\n\n| 生活类比 | 深度学习术语 | 含义 |\n|---------|-------------|------|\n| 更新建议强度 | 梯度（gradient） | 损失函数对每个参数的偏导数，指示参数该往哪个方向改、改多大 |\n| 车速表 | 梯度范数（gradient norm） | 所有参数梯度的“总长度”，衡量整个模型更新信号的整体强度 |\n| 每个车轮的转速 | 单个参数的梯度 L2 范数 | 某个参数梯度的平方和开根号，衡量这个参数收到了多大的更新信号 |\n| 仪表盘总显示 | 全局梯度范数（global gradient norm） | 把所有参数梯度的范数平方相加再开根号，得到的标量值 |\n| 油门踩太猛 | 梯度爆炸（gradient explosion） | 梯度范数非常大，参数一步更新过多，损失可能变成无穷大或 NaN |\n| 油门完全松掉 | 梯度消失（gradient vanishing） | 梯度范数接近零，参数几乎不更新，模型学不到东西 |\n\n## 4. 一个小数字例子\n\n假设我们的模型只有两个参数：一个权重矩阵 W 和一个偏置向量 b。执行完 `loss.backward()` 后，它们的梯度张量分别是：\n\n- `W.grad` = [[0.1, 0.2], [0.3, 0.4]]  形状 (2,2)\n- `b.grad` = [0.5, 0.6]  形状 (2,)\n\n我们手动算一下全局梯度范数：\n\n1. 计算 W 梯度的 L2 范数：`param_norm_W = sqrt(0.1² + 0.2² + 0.3² + 0.4²) = sqrt(0.01+0.04+0.09+0.16) = sqrt(0.30) ≈ 0.5477`\n2. 计算 b 梯度的 L2 范数：`param_norm_b = sqrt(0.5² + 0.6²) = sqrt(0.61) ≈ 0.7810`\n3. 平方后累加：`total_norm_sq = 0.5477² + 0.7810² ≈ 0.30 + 0.61 = 0.91`\n4. 开根号：`total_norm = sqrt(0.91) ≈ 0.9539`\n\n所以全局梯度范数 ≈ 0.954。这个数值不大不小，算是健康范围。\n\n如果用 `clip_grad_norm_`，设置 `max_norm=inf`，它内部的算法也完全一样，只是最后因为没超过 inf，不会执行裁剪，直接返回这个 0.954。\n\n## 5. 可运行代码（带中文注释）\n\n假设你已有如下训练循环（结合前面的步骤）:\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 假设有一个简单的模型，前面已经构建好\nmodel = ...  # 你的模型\nloss_fn = nn.CrossEntropyLoss()\noptimizer = torch.optim.Adam(model.parameters(), lr=0.001)\n\n# 假设有输入 input_ids, labels\nfor epoch in range(num_epochs):\n    for batch in dataloader:\n        input_ids, labels = batch\n\n        # 前向传播，内部打印形状和断言那部分你已掌握\n        logits = model(input_ids)\n\n        # 损失计算前形状对齐（已学过）\n        logits_flat = logits.flatten(0,1)\n        labels_flat = labels.flatten()\n        loss = loss_fn(logits_flat, labels_flat)\n\n        optimizer.zero_grad()  # 清空上一步的梯度\n        loss.backward()        # 反向传播，计算梯度\n\n        # ========= 新增：梯度范数监控 =========\n        # 方法1：手动计算（适合学习原理）\n        total_norm = 0.0\n        for name, p in model.named_parameters():\n            if p.grad is not None:  # 有些参数可能没有梯度（比如被冻结的层）\n                param_norm = p.grad.data.norm(2)  # 计算该参数梯度的 L2 范数\n                total_norm += param_norm.item() ** 2  # 平方后累加\n        total_norm = total_norm ** 0.5  # 开根号得到全局范数\n        print(f'[手动计算] 当前步梯度范数: {total_norm:.4f}')\n\n        # 方法2：使用 PyTorch 内置函数（推荐，一行搞定）\n        # max_norm 设成无穷大，函数只返回范数而不做裁剪\n        total_norm_builtin = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=float('inf'))\n        print(f'[内置函数] 当前步梯度范数: {total_norm_builtin:.4f}')\n\n        # 之后执行参数更新\n        optimizer.step()\n```\n\n如果你希望**只使用内置函数**并去掉手动计算，可以简化为：\n\n```python\nloss.backward()\ntotal_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), float('inf'))\nprint(f'Gradient norm: {total_norm:.4f}')\noptimizer.step()\n```\n\n这样就实现了梯度范数监控。运行训练时，观察打印出的范数值：\n- 如果范数一直在 0.5～50 之间波动，训练正常。\n- 如果范数突然变得很小（例如 1e-7），可能是梯度消失，可以考虑检查激活函数、使用残差连接或调整学习率。\n- 如果范数飙升到 1000+ 甚至 inf/NaN，说明梯度爆炸，你可以立即用 `clip_grad_norm_(model.parameters(), max_norm=1.0)` 来裁剪梯度（把 max_norm 设成合理值即可），这会在下一步实际裁剪梯度，防止参数更新过度。\n\n至此，你不仅能够发现形状错误，还能通过梯度范数这个“车速表”来监控训练的动力是否平稳。这一技能在调试不收敛模型时极其关键。",
-      "6": "想象你在训练一只小狗捡球。每次它做对一个动作（叼球回来），你就给它一块零食，它就会记住“这样做有零食”。但有时候零食太小，小狗几乎感觉不到，干脆放弃学习（梯度消失）；有时候你发疯了，每次扔一大袋零食甚至把它埋住，它吓得乱跑，反而忘了该干什么（梯度爆炸）。作为训练者，你需要一个“零食力度监测器”——每次给零食时，量一下重量，如果太轻了要加点，太重了要减点。这就是**梯度范数监控**：它让你看到每次训练时，模型接收到的“学习信号”到底有多大。\n\n我们这一步要做的，就是把这个“信号强度”记录下来，并画成一张曲线图。这样你一眼就能看出训练过程中有没有出现“零食轻到没感觉”（梯度接近0）或“零食重到把人砸晕”（梯度突然冲高）的情况。如果你已经按步骤6算出了梯度范数，现在只需在训练循环里定期把它记在一个列表中，然后用画图库（matplotlib）画出来，或者用 TensorBoard 工具显示一条动态曲线。\n\n---\n\n## 1. 类比：给模型装一个“学习强度仪表盘”\n\n**核心思想**：梯度（gradient）就像参数更新的“指南针”，它告诉模型：“往这个方向改，损失会降得最快。”而**梯度范数**（gradient norm）就是指南针的“力度”——指针摆动的幅度有多大。我们希望这个幅度既不要太小（指南针卡住不转），也不要太大（指针疯狂乱甩）。\n\n- 如果梯度范数一直接近0 → 模型几乎没学到东西，loss 也下降不动（**梯度消失**）。\n- 如果梯度范数突然飙升到几百、几千 → 模型参数会被巨大更新一步踹飞，loss 可能变成 NaN（**梯度爆炸**）。\n\n因此，记录并可视化梯度范数，就像在驾驶飞机时盯着高度表，随时发现异常。\n\n---\n\n## 2. 这一步到底要做什么（零基础版）\n\n你已经在步骤6里算出了每个 step 的梯度总范数 `total_norm`（一个浮点数）。现在要做的，就是把下面几件事串起来：\n\n1. **创建一个列表** `history_norm = []`，专门存每次计算出的 `total_norm`。\n2. **在训练循环中的固定间隔**（比如每100个step）计算梯度范数，并把值塞进 `history_norm`。\n3. **训练结束后**，用 `matplotlib` 画出 `history_norm` 的折线图，横轴是 step 数，纵轴是梯度范数。\n4. 或者用 **TensorBoard**（一个可视化仪表盘）实时跟踪，不需要等训练结束就能看。\n\n这样你就得到一张“梯度强度变化图”。\n\n---\n\n## 3. 类比与专业术语对应表\n\n| 类比 | 专业术语 | 解释 |\n|------|----------|------|\n| 小狗叼球的行为 | 模型前向传播 + 计算 loss | 模型做了事情，得到“做对/做错”的评分 |\n| 给零食的力度 | 梯度（gradient） | 告诉参数应该增大还是减小，以及改变多少 |\n| 零食的重量 | 梯度范数（gradient norm） | 所有参数梯度的综合强度，一个正数 |\n| 零食太轻，小狗学不会 | 梯度消失（vanishing gradient） | 梯度值极小，参数几乎不更新，loss 不再下降 |\n| 零食太重，小狗被砸晕 | 梯度爆炸（exploding gradient） | 梯度极大，参数一步更新过猛，loss 变成 NaN |\n| 用秤称重并记录 | 在代码里记录 `total_norm` 到列表 | 每N步记录一次数值 |\n| 画成曲线图 | 用 matplotlib / TensorBoard 可视化 | 直观观察梯度范数随时间的变化趋势 |\n\n---\n\n## 4. 一个极小的数字例子（手工推演）\n\n假设我们只有一个参数（权重 w），每步只有一个梯度值。但实际模型有成千上万个参数，梯度范数就是把所有梯度平方求和再开方，得到一个标量。\n\n**手工模拟三个训练步**：\n\n- Step 10: 梯度 = [0.02, -0.01, 0.0, 0.03] → 范数 = sqrt(0.0004+0.0001+0+0.0009) = sqrt(0.0014) ≈ 0.037\n- Step 20: 梯度 = [0.5, -0.4, 0.001, -0.2] → 范数 = sqrt(0.25+0.16+0.000001+0.04) = sqrt(0.450001) ≈ 0.67\n- Step 30: 梯度 = [12.3, -5.7, 20.1, 0.8] → 范数 = sqrt(151.29+32.49+404.01+0.64) = sqrt(588.43) ≈ 24.26\n\n记录到列表 `history_norm = [0.037, 0.67, 24.26]`，横轴 `[10, 20, 30]`。画出折线图：从0.037升到0.67还算正常，但突然跳到24.26 → 爆炸了！马上排查。\n\n---\n\n## 5. 可运行的代码（附中文注释）\n\n我们基于步骤6的梯度范数计算，构建一个完整的记录和绘图流程。假设你已有模型 `model`、数据加载器 `train_loader`、损失函数 `loss_fn`、优化器 `optimizer` 等。\n\n### 方案A：使用列表 + matplotlib 绘制最终曲线\n\n```python\nimport torch\nimport matplotlib.pyplot as plt\n\n# 设置每多少步记录一次梯度范数\neval_freq = 100\ntotal_steps = 0\nhistory_norm = []       # 存梯度范数\nhistory_step = []       # 存对应的 step 数\n\nmodel.train()\nfor epoch in range(num_epochs):\n    for batch in train_loader:\n        # 假设 batch 包含 inputs, targets\n        inputs, targets = batch\n        optimizer.zero_grad()\n        logits = model(inputs)\n        # 确保形状正确（你已学过 flatten）\n        loss = loss_fn(logits.flatten(0,1), targets.flatten())\n        loss.backward()\n\n        # --- 每隔 eval_freq 步记录梯度范数 ---\n        if total_steps % eval_freq == 0:\n            # 计算整个模型的梯度 L2 范数（步骤6的内容）\n            total_norm = 0.0\n            for p in model.parameters():\n                if p.grad is not None:\n                    param_norm = p.grad.data.norm(2)  # 每个参数梯度的 L2 范数\n                    total_norm += param_norm.item() ** 2\n            total_norm = total_norm ** 0.5\n\n            history_norm.append(total_norm)\n            history_step.append(total_steps)\n            print(f'Step {total_steps}, Gradient norm: {total_norm:.4f}')\n\n        # 梯度裁剪（可选，防止爆炸）\n        # torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\n\n        optimizer.step()\n        total_steps += 1\n\n# 训练结束后画图\nplt.figure(figsize=(10,5))\nplt.plot(history_step, history_norm, marker='o')\nplt.xlabel('Training step')\nplt.ylabel('Gradient norm')\nplt.title('Gradient norm over training steps')\nplt.grid(True)\nplt.show()\n# 或者保存图片: plt.savefig('grad_norm.png')\n```\n\n**代码逐行解释**：\n- `history_norm` 和 `history_step` 分别记录梯度的强度和对应的步数，为了横轴是步数。\n- `if total_steps % eval_freq == 0:` 控制记录频率，避免每一步都记录（数据太多，画图慢）。\n- `p.grad.data.norm(2)` 计算参数 `p` 的梯度的 **L2 范数**（即平方和开根号），得到一个标量。\n- `total_norm = total_norm ** 0.5` 把各参数的平方和再累加并开方，得到全局梯度范数。\n- `plt.plot(...)` 根据记录的步数和范数画折线图。\n\n### 方案B：使用 TensorBoard 实时记录（更方便）\n\nTensorBoard 是一个可视化工具，训练时就可以动态查看曲线，不用等结束。\n\n```python\nfrom torch.utils.tensorboard import SummaryWriter\n\n# 创建 writer，日志会保存在 runs/ 文件夹下\nwriter = SummaryWriter('runs/grad_norm_experiment')\n\n# 训练循环内部同上，只需替换 if 块中的记录部分：\nif total_steps % eval_freq == 0:\n    total_norm = 0.0\n    for p in model.parameters():\n        if p.grad is not None:\n            param_norm = p.grad.data.norm(2)\n            total_norm += param_norm.item() ** 2\n    total_norm = total_norm ** 0.5\n    # 添加到 TensorBoard\n    writer.add_scalar('Train/Gradient_norm', total_norm, total_steps)\n\n# 训练结束后关闭 writer\nwriter.close()\n```\n\n运行后，在终端执行：\n```bash\ntensorboard --logdir=runs\n```\n然后打开浏览器中显示的地址（通常是 `http://localhost:6006`），就能看到“Train/Gradient_norm”这条曲线。\n\n---\n\n## 6. 如何解读画出来的图\n\n- **稳定在某个范围**（例如 0.1~5.0）：梯度强度合理，训练正常。\n- **逐渐下降到接近 0**：梯度消失，学习停滞。可能原因：学习率太小、网络太深梯度无法回传、激活函数饱和。\n- **突然出现尖峰，数值达几十或上百**：梯度爆炸。可能原因：学习率太大、数据中有异常样本、模型初始化不合理。\n- **震荡剧烈但整体还有下降**：训练处于震荡期，可考虑调整学习率或使用梯度裁剪。\n\n**梯度裁剪**的代码就在上面被注释掉的那行，作用是把过大的梯度强制压到一个最大值，就像给零食包重量加上限，防止砸晕小狗。\n\n---\n\n## 总结\n\n这步新增加的核心操作是**记录并可视化梯度范数**，让你能直观监控训练中的“信号强度”。你之前已经会计算梯度范数，现在只是把它存起来并画成曲线。结合之前学的形状检查，你就有了两个强大的诊断武器：一个看数据形状对不对，一个看学习信号强不强。这样，当 loss 不收敛时，你可以飞快定位是形状错误还是梯度问题。",
-      "7": "好，我们来看这一步——“实现梯度裁剪并验证效果”。你已经学会了如何监控梯度范数，就像装了一个“速度表”，能随时看到模型训练时梯度（更新信号的强度）是爆表了还是熄火了。这一步要做的，是给训练加上一个“限速器”，让信号强度始终控制在一个安全范围内。\n\n## 1. 生活化类比：给汽车装限速器\n\n想象你正在学开车，副驾驶座上放了一杯水，你希望车子平稳行驶，不让水洒出来。油门就是梯度——梯度越大，你踩油门的力道越大，车速变化越猛。\n\n有时道路（数据）出现一个陡坡或者连续急弯，你会下意识猛踩油门或猛踩刹车，导致车辆剧烈颠簸，水洒了一地（梯度爆炸，loss 变成 NaN，模型崩溃）。有时你又过于小心，油门踩得轻到几乎没动，车根本走不起来（梯度消失，loss 不下降）。\n\n现在你要装一个**限速器**：设定一个最高允许的“总油门力道”，如果某次你踩油门的力道总和超过这个上限，限速器就自动按比例削弱所有油门的力度，让总力道刚好等于这个上限。这样无论遇到多陡的坡，车子最多只会以一个你预设的力道加速，永远不会剧烈颠簸。\n\n这个“总油门力道”就是你前面步骤中计算的**梯度范数**（所有参数梯度的整体大小），“限速器”就是**梯度裁剪**（gradient clipping），设定的上限就是 `max_norm`。\n\n## 2. 这一步到底要做什么\n\n在之前的步骤里，你已经可以在 `loss.backward()` 之后打印梯度范数，观察它的变化。如果发现训练过程中梯度范数突然飙到几百上千，说明发生了梯度爆炸，这通常会导致模型参数一步更新太大，loss 变成 NaN（非数字），训练直接崩掉。\n\n**梯度裁剪**的做法是：在优化器的 `step()` 执行之前（也就是在根据梯度更新模型参数之前），先检查所有参数的梯度。如果这个“整体信号强度”超过了我们规定的最大值 `max_norm`，就把**每一个参数的梯度都乘以一个小于1的缩放因子**，强行把整体强度压回到 `max_norm`。如果没超过，就什么都不做。\n\n这一步要你做的事情就是：\n- 在 `optimizer.step()` 之前，调用 PyTorch 提供的 `torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)`。\n- 然后用之前计算梯度范数的方法，分别打印裁剪前和裁剪后的范数，验证裁剪确实把范数限制在了 `<= 1.0` 的范围内。\n\n## 3. 类比与专业术语的对应\n\n| 生活化概念 | 专业术语 | 含义 |\n|-----------|---------|------|\n| 油门总力道 | 全局梯度范数 (total gradient norm) | 把所有参数的梯度展平成一个长向量，计算它的 L2 范数（欧几里得长度） |\n| 限速器 | 梯度裁剪 (gradient clipping) | 如果总范数超过 `max_norm`，就把每个梯度都乘以 `max_norm / total_norm` |\n| 设定的最高力道 | `max_norm`（最大范数阈值） | 我们允许的梯度最大整体强度，超过这个值就进行缩放 |\n| 按比例削弱 | 缩放 (rescale) | 保持梯度的方向不变，只改变它的长度，让总长度等于 `max_norm` |\n\n## 4. 一个小数字例子，逐步算出结果\n\n假设我们的模型只有两个参数，在 `loss.backward()` 计算后，它们的梯度分别是：\n- 参数 A 的梯度：`[3.0, 4.0]`  （一个2维向量）\n- 参数 B 的梯度：`[0.0]`        （一个1维标量）\n\n现在我们设定 `max_norm = 1.0`，来一步步操作：\n\n**步骤1：计算全局梯度范数（总力道）**\n\n把所有参数的梯度展平成一个向量：`[3.0, 4.0, 0.0]`  \n计算 L2 范数：`sqrt(3² + 4² + 0²) = sqrt(25) = 5.0`  \n所以 `total_norm = 5.0`。\n\n**步骤2：判断是否需要裁剪**\n\n`total_norm (5.0) > max_norm (1.0)`，需要裁剪。\n\n**步骤3：计算缩放因子**\n\n`scale = max_norm / total_norm = 1.0 / 5.0 = 0.2`\n\n**步骤4：对每个参数的梯度进行缩放**\n\n- 参数 A 的新梯度：`[3.0*0.2, 4.0*0.2] = [0.6, 0.8]`\n- 参数 B 的新梯度：`[0.0*0.2] = [0.0]`\n\n**步骤5：验证裁剪后的范数**\n\n新梯度展平：`[0.6, 0.8, 0.0]`  \n新范数：`sqrt(0.6² + 0.8² + 0²) = sqrt(1.0) = 1.0`  \n确实被限制在了 `1.0`，方向没变，长度被压短了。\n\n如果原来的 `total_norm` 只有 `0.5`，小于 `max_norm`，那么 `clip_grad_norm_` 会直接返回，不做任何缩放，梯度保持不变。\n\n## 5. 可运行代码及中文注释\n\n下面是一段在训练循环中使用的完整示例。假设你已经有了 `model`, `loss_fn`, `optimizer`，并且数据加载器 `train_loader` 已经定义好（这些你前面步骤都搭建过了）。\n\n```python\nimport torch\nimport torch.nn.utils as nn_utils\n\nmax_norm = 1.0   # 我们设定的最大梯度范数\n\nfor epoch in range(num_epochs):\n    for batch in train_loader:\n        inputs, targets = batch\n\n        # 前向传播，这里 shapes 你已经检查过了\n        logits = model(inputs)\n        loss = loss_fn(logits.flatten(0, 1), targets.flatten())\n\n        # 反向传播，计算梯度\n        optimizer.zero_grad()\n        loss.backward()\n\n        # --- 梯度裁剪的步骤开始 ---\n\n        # 1. 先计算裁剪前的全局梯度范数（使用你之前步骤中学会的方法）\n        norm_before = 0.0\n        for p in model.parameters():\n            if p.grad is not None:\n                param_norm = p.grad.data.norm(2)  # 计算单个参数梯度的 L2 范数\n                norm_before += param_norm.item() ** 2\n        norm_before = norm_before ** 0.5\n\n        # 2. 执行梯度裁剪，clip_grad_norm_ 会返回裁剪前的范数（和上面算得一致）\n        #    函数内部完成了：若总范数 > max_norm，就把所有梯度等比例缩小\n        #    注意：这里是原位操作（in-place），会直接修改 model.parameters() 的 .grad\n        clip_return = nn_utils.clip_grad_norm_(model.parameters(), max_norm)\n\n        # 3. 再次计算裁剪后的全局梯度范数（用同样的方法）\n        norm_after = 0.0\n        for p in model.parameters():\n            if p.grad is not None:\n                param_norm = p.grad.data.norm(2)\n                norm_after += param_norm.item() ** 2\n        norm_after = norm_after ** 0.5\n\n        # 4. 打印对比，验证裁剪效果\n        print(f'Before clipping: {norm_before:.4f}, '\n              f'After clipping: {norm_after:.4f}, '\n              f'Clip return: {clip_return:.4f}')\n\n        # --- 梯度裁剪的步骤结束 ---\n\n        # 现在可以执行优化器的一步更新\n        optimizer.step()\n```\n\n**代码关键点说明：**\n\n- `norm_before` 是用你之前实现的梯度范数计算方法得到的，代表了裁剪前的整体信号强度。\n- `torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm)` 是 PyTorch 内置的梯度裁剪函数。它会：\n  - 计算所有参数的梯度的总范数。\n  - 如果总范数 > `max_norm`，就把每个参数的 `.grad` 乘以 `max_norm / 总范数`。\n  - 返回**裁剪前**的总范数（所以 `clip_return` 应该等于 `norm_before`）。\n- `norm_after` 是裁剪之后重新计算的范数，理想情况下应该 `<= max_norm`（可能略小于等于，因为浮点数精度）。\n- 运行这段代码，你会看到当梯度爆炸时，`norm_before` 可能是一个很大的数（比如 17.3），而 `norm_after` 被压回 1.0 左右；如果梯度本身就不大（比如 0.3），裁剪前后没有任何变化。\n\n## 这一步新增了什么，为什么要这样做\n\n- **新增知识**：梯度裁剪的概念和 PyTorch 实现 `clip_grad_norm_` 的用法。\n- **为什么需要**：你之前已经能观察到梯度范数的尖峰（梯度爆炸）或接近零（梯度消失）。梯度爆炸是训练不稳定的常见元凶，尤其是使用循环网络（RNN）或者深层 Transformer 时。梯度裁剪就像给训练加了自动稳定器，让梯度永远不会超过一个安全值，从而防止 loss 突变成 NaN。它是保证模型能够持续训练、不发散的保护措施。\n- **验证效果**：通过打印裁剪前后的范数，可以定量确认裁剪是否正常工作，这也是调试训练过程的一个好习惯。\n\n现在你可以在你的训练脚本中加入这几行代码，并重新运行，观察梯度范数的日志，感受一下“限速器”是如何让训练变得稳如老狗的。",
-      "8": "我们来一步步把“添加 NaN/Inf 检测”这件事讲透。你已经做过形状检查和梯度范数监控，现在要再加一个保险：**在训练过程中自动发现“数值出错”并立刻停下来，而不是让模型带着脏数据继续跑，产生一堆没意义的参数。**\n\n---\n\n## 1. 生活化类比：汽车仪表盘的红色警报灯\n\n想象你正在开车，车上有很多仪表盘：速度表、油量表、水温表。  \n如果水温突然飙到红线，或者机油压力变成 0，仪表盘会亮起红色警报灯。这时候你**必须立刻靠边停车**，否则发动机会报废。\n\n在我们的训练里：\n- 损失值（loss）相当于水温/油压 — 它应该是一个**正常的数字**，比如 2.5 或 1.3。\n- NaN（Not a Number）就相当于水温表**直接爆表、指针掉了**，显示的不是一个有效数字。\n- Inf（无穷大）相当于水温表显示“无穷大”，比红线还要离谱。\n\n如果 loss 变成了 NaN 或 Inf，就意味着计算过程中某个地方出现了**数值上的“车祸”**（比如除以 0，或者数字大到计算机无法表示）。  \n如果不立刻停车（`break`），之后的梯度更新会把模型参数污染成 NaN，整个训练就废了。就算继续跑，得到的模型也是坏的，还浪费 GPU 时间和电力。\n\n因此，这一步就是给训练循环加一个“**红色警报灯**”：  \n- 每一步都看一眼 loss，**if 不是正常数字 → 立刻停止**\n- 再检查一下模型参数的梯度，**if 里面有 NaN/Inf → 报出具体是哪一层的梯度出了问题**\n\n---\n\n## 2. 这步到底做什么（用最少的专业词）\n\n我们要在训练循环里添加两个检查点：\n\n1. **检查损失值（loss）**  \n   - 每一批数据算完 loss 之后，用 `torch.isnan(loss)`（判断 loss 是不是 NaN）和 `torch.isinf(loss)`（判断 loss 是不是无穷大）看一眼。  \n   - 只要有一个是 `True`，就打印一条警告，然后用 `break` 立刻跳出训练循环。\n\n2. **检查梯度**  \n   - 在执行完 `loss.backward()` 之后，每一个模型参数的 `.grad`（梯度张量）都可能出现 NaN 或 Inf。  \n   - 用循环遍历模型所有参数，用 `torch.isfinite(p.grad)` 检查梯度是否全部是有限数。如果不是，就打印出那一层的名字（例如 `transformer.0.attn.out.weight`），让我们知道**问题出在哪个模块**。\n\n这两个检查其实是对之前步骤的补充：\n- 你之前已经监控了梯度范数（总大小），如果梯度爆炸，范数会很大，我们现在更进一步：看里面有没有**彻底的脏数据**。\n- 梯度范数即使正常，也可能个别参数是 NaN，这种情况单靠范数可能发现不了。\n\n---\n\n## 3. 类比与专业术语的对应表\n\n| 生活化概念 | 训练中的概念 | 解释 |\n|------------|--------------|------|\n| 汽车仪表盘   | 训练循环中的 `print` 和日志 | 我们通过打印变量来“看”内部状态 |\n| 水温/油压正常范围 | loss 是一个有限的浮点数（例如 2.35） | 正常值在有限范围内 |\n| 水温表指针掉了 | loss 是 NaN（不是一个数字） | 计算中出现了未定义的数值，例如 0/0 |\n| 水温表显示无限大 | loss 是 Inf（无穷大） | 数字太大溢出，或除以了一个非常小的数 |\n| 红色警报灯 | `if torch.isnan(loss) or torch.isinf(loss): break` | 检测到异常立刻停止训练 |\n| 检查发动机各处传感器 | 遍历模型参数，用 `torch.isfinite(grad)` 检查每个梯度 | 定位是哪一层的计算出了问题 |\n| 靠边停车 | `break` 跳出循环 | 不再进行后续的 `optimizer.step()`，保护模型参数不被污染 |\n\n---\n\n## 4. 一个很小的数字例子（手算）\n\n假设我们简化成只有一个参数 `w` ，它的梯度是通过一些运算得到的。\n\n**正常情况：**  \n- `loss = 2.5` （有限数）\n- `w.grad = -0.3` （有限数）\n- `torch.isnan(loss)` → `False`， `torch.isinf(loss)` → `False`  \n- `torch.isfinite(w.grad)` 对所有元素都是 `True` → 检查通过。\n\n**出现 NaN 的情况：**  \n- 假设某个计算出现了 `0.0 / 0.0`，那么 `loss = NaN`  \n- `torch.isnan(loss)` → `True`  \n- 代码执行 `print('Loss is NaN/Inf, stopping.')` 并 `break`。\n\n**梯度有 Inf 的情况：**  \n- 假设计算梯度时，某个参数爆炸，比如 `some_param.grad = [inf, -inf, 2.0]`  \n- `torch.isfinite(some_param.grad)` 会返回 `[False, False, True]`  \n- `torch.all(torch.isfinite(...))` 会返回 `False`（因为不是所有元素都有限）  \n- 我们就打印这个参数名字，知道是它导致的。\n\n---\n\n## 5. 可运行的代码（带详细注释）\n\n我们直接在你的训练循环中加入这些检查。假定你的循环结构大致是：\n\n```python\nfor step, batch in enumerate(train_dataloader):\n    input_ids = batch[:, :-1]\n    targets = batch[:, 1:]\n    logits = model(input_ids)\n    \n    # 步骤3：已确保形状正确，计算loss\n    loss = loss_fn(logits.flatten(0,1), targets.flatten())\n    \n    # ========== 新增：NaN/Inf 检测 1 — 检查 loss ==========\n    if torch.isnan(loss) or torch.isinf(loss):\n        print(f'Loss is NaN/Inf at step {step}, stopping training.')\n        break   # 立刻跳出循环，不再向后执行\n    # ====================================================\n    \n    optimizer.zero_grad()\n    loss.backward()\n    \n    # ========== 新增：NaN/Inf 检测 2 — 检查梯度 ==========\n    grad_ok = True   # 假设梯度都是好的\n    for name, param in model.named_parameters():\n        if param.grad is not None:   # 有些参数可能没有梯度（比如被冻结的层）\n            if not torch.all(torch.isfinite(param.grad)):   # 只要有一个元素是 NaN 或 Inf\n                print(f'Gradient of {name} contains NaN/Inf!')\n                grad_ok = False\n    if not grad_ok:\n        print(f'Stop training at step {step} due to bad gradients.')\n        break   # 发现坏梯度，也立刻停止\n    # ====================================================\n    \n    # 步骤8：如果你还在用梯度裁剪，可以放在检测之后\n    norm_after = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\n    \n    optimizer.step()\n    \n    # 步骤7：记录梯度范数等（你原本的逻辑）\n    ...\n```\n\n**代码解释（逐行）：**\n\n- `if torch.isnan(loss) or torch.isinf(loss):`  \n  `torch.isnan(loss)` 返回一个布尔值，如果 loss 是 NaN 则为 `True`。  \n  `torch.isinf(loss)` 同理，如果 loss 是正无穷或负无穷则为 `True`。  \n  任何一个成立说明数值出问题了。\n\n- `print(...)` 和 `break`：  \n  打出警告，然后用 `break` 跳出最内层的 `for` 循环（训练循环），停止后续所有 batch 的训练。\n\n- `for name, param in model.named_parameters():`  \n  遍历模型每一层的参数，`name` 是层的名字（如 `embedding.weight`），`param` 是对应的参数张量。\n\n- `if param.grad is not None:`  \n  有些参数可能 `requires_grad=False`，它们没有 `.grad`，跳过。\n\n- `torch.all(torch.isfinite(param.grad))`  \n  `torch.isfinite(param.grad)` 生成一个和梯度形状相同的布尔张量，元素的值为 `True` 表示该位置是有限数，`False` 表示是 NaN 或 Inf。  \n  `torch.all()` 检查是否所有元素都为 `True`。如果有一个是 `False`，就说明该参数的梯度里混进了脏东西。  \n  此时我们打印该参数的名字，并设置 `grad_ok = False`。\n\n- 最后检查 `grad_ok`，如果为 `False`，再次 `break`。\n\n---\n\n**为什么要同时检查 loss 和梯度？**  \n- loss 变成 NaN/Inf 通常是**前向计算**的问题（比如 logits 里出现了非常大的值，导致交叉熵计算溢出）。  \n- 梯度 NaN/Inf 通常是**反向传播**时某处梯度计算异常（比如除零）。  \n- 两者有时同时发生，有时只有一种。所以两个检查都要做，能帮我们迅速缩小排查范围。\n\n**额外小技巧**：  \n如果训练中断，你可以立刻到检查点的打印信息里看是 loss 先 NaN 还是某一层的梯度先 NaN。如果是梯度，打印的 `name` 会告诉你具体是 attention 的 QKV 还是 MLP 的线性层。这就是最快速定位“凶手”的方法。\n\n---\n\n现在，你的训练脚本就多了一层“数值安全网”。结合之前的形状断言和梯度范数监控，你就有了一个相当健壮的调试工具箱。",
-      "9": "我们刚刚一直在排查各种“硬件”和“规格”问题：形状对不对、梯度有没有爆炸、有没有出现 NaN。现在要调一个“油门”大小——**学习率**（learning rate）。它决定了模型每次更新参数时迈多大步子。\n\n---\n\n## 1. 生活化类比：走夜路下台阶\n\n想象你站在一段通往地下的楼梯前，外面很黑，你只知道大概的深度（目标是最小化损失），但看不清台阶。\n\n你每一步可以跨的长度，就是**学习率**。\n\n- **步子太小**（学习率太低）：你走下去很安全，但可能走了几百步还在台阶上，天都快亮了还没到底部（loss 下降太慢，训练很久不收敛）。\n- **步子太大**（学习率太高）：你想跳两级，结果踩空滚下去，或者从对面墙反弹回来，再也找不到正确方向（loss 震动甚至变大，无法收敛）。\n- **恰好的步子**：一步一步稳稳下降，每步都能让你离底部明显更近，而且不会摔倒。\n\n所以，我们要做的就是**试出这个“恰好的步子”**，让 loss 既不太慢下降，又不乱跳。\n\n---\n\n## 2. 这一步到底要做什么\n\n这一步的核心操作就是：**用不同的学习率跑一小段训练，观察 loss 的下降速度，找到最合适的区间。**\n\n具体做法：\n\n- 先用一个默认值（比如 `5e-5`，即 0.00005）跑几十个 step，看 loss 变化。\n- 如果 loss **几乎不动**（像冻住一样），说明学习率可能太小，试着**提高**到 `1e-4`。\n- 如果 loss **剧烈震荡**，或者一开始下降很快但立刻又变大，甚至出现 NaN，说明学习率可能太大，试着**降低**到 `1e-5`。\n- 重复这个过程，直到 loss 能平稳地、持续地下降，这时候的学习率就是一个“合适区间”。\n\n> **在已有知识基础上提醒：** 你已经会监控梯度范数和 loss 值了，这里只是多了一个“调旋钮”的动作，并且要观察这个旋钮对 loss 曲线的影响。\n\n---\n\n## 3. 类比与专业术语的对应\n\n| 生活概念 | 专业术语                 | 解释 |\n|----------|--------------------------|------|\n| 下楼梯的每一步长度 | **学习率**（learning rate） | 优化器（如 AdamW）在每次更新参数时，乘以梯度的那个系数。公式：新参数 = 旧参数 - 学习率 × 梯度。 |\n| 楼梯的深度         | **损失函数值**（loss）     | 数值越小代表模型预测越准，我们的目标就是走到底部。 |\n| 走一步后测下降了多少 | **loss 的下降速度**        | 每隔几步记录一次 loss，看它是否在持续减小。 |\n| 步子太大摔倒了       | **loss 震荡 / 不收敛**    | 学习率太高，参数更新过猛，loss 来回跳动甚至增大。 |\n| 步子太小半天不动     | **loss 下降过慢**          | 学习率太低，训练很久 loss 也没怎么变。 |\n\n---\n\n## 4. 小数字例子\n\n假设我们有一个最简单的任务：用直线 `y = 2x + 1` 拟合 3 个点 `(1,3), (2,5), (3,7)`。模型只有一个参数 `w`（斜率），初始猜 `w=0`，偏差固定为 1。用均方误差作为损失函数。\n\n- 梯度公式（对 w 求导）：`梯度 = (预测 - 真实) × x` 的平均。\n- 更新公式：`w = w - 学习率 × 梯度`。\n\n我们模拟几个 step，看一看**学习率 = 0.01 和 0.5** 的区别。\n\n**初始：** `w=0`，三个点的预测分别是 `1,1,1`，真实是 `3,5,7`，误差较大。\n\n**第一种情况：学习率 0.01（较小）**\n- Step1: 梯度计算 ≈7 (具体计算略)，`w = 0 - 0.01×7 = -0.07`，loss 小幅度下降。\n- Step2: 梯度约 6.8，`w` 更新为 -0.138，loss 继续慢慢降。\n- 现在需很多步才能接近 `w=2`，但过程平稳。\n\n**第二种情况：学习率 0.5（较大）**\n- Step1: 梯度 7，`w = 0 - 0.5×7 = -3.5`，loss 瞬间变得非常大（因为预测变成了 -2.5, -6, -9.5，离真实值更远了）。\n- Step2: 梯度变成极大的负值，`w` 可能往回跳一大步，结果 loss 剧烈震荡，甚至不断增大。\n\n所以学习率 0.01 更合适，而 0.5 会导致训练不稳定。\n\n---\n\n## 5. 可运行代码示例\n\n下面给一个**最小可运行脚本**，用之前学到的知识：打印 loss、记录梯度范数、以及这次新增的**手动调整学习率并观察 loss 变化**。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.optim as optim\nimport matplotlib.pyplot as plt\n\n# 1. 准备一个简单的线性模型\nmodel = nn.Linear(1, 1)  # 输入1维，输出1维（斜率+偏置）\n# 制造符合 y=2x+1 的数据\nX = torch.tensor([[1.0], [2.0], [3.0]])\ny = torch.tensor([[3.0], [5.0], [7.0]])\n\nloss_fn = nn.MSELoss()  # 均方误差\n\n# 2. 定义试验不同学习率的函数\ndef test_lr(lr, steps=20, print_every=5):\n    # 每次试验重置模型参数（都从同一起点开始）\n    model.reset_parameters()\n    optimizer = optim.SGD(model.parameters(), lr=lr)  # 这里的 lr 就是我们调的旋钮\n    losses = []\n\n    for step in range(steps):\n        pred = model(X)\n        loss = loss_fn(pred, y)\n\n        optimizer.zero_grad()\n        loss.backward()\n        optimizer.step()\n\n        losses.append(loss.item())\n        if step % print_every == 0:\n            print(f'  Step {step:2d}, loss: {loss.item():.6f}')\n    return losses\n\n# 3. 尝试三种学习率\nprint(\"测试学习率 0.01:\")\nlosses_low = test_lr(0.01)\n\nprint(\"\\n测试学习率 0.1:\")\nlosses_mid = test_lr(0.1)\n\nprint(\"\\n测试学习率 0.5:\")\nlosses_high = test_lr(0.5)\n\n# 4. 画图对比 loss 下降曲线\nplt.plot(losses_low, label='lr=0.01')\nplt.plot(losses_mid, label='lr=0.1')\nplt.plot(losses_high, label='lr=0.5')\nplt.xlabel('Step')\nplt.ylabel('Loss')\nplt.legend()\nplt.title('不同学习率下的 loss 下降速度')\nplt.show()\n```\n\n**代码解释：**\n\n- **模型重置**：每次试验前调用 `model.reset_parameters()` 让权重回到相同的随机初始值，保证对比公平。\n- **优化器创建时指定 lr**：`optim.SGD(model.parameters(), lr=lr)` 就是在这里设置“步子长度”。\n- **记录 loss**：每步都保存 loss 到列表，最后画图一眼就能看出哪个学习率导致 loss 下降最快且最稳。\n- **观察结果**：你会发现 lr=0.01 下降很慢；lr=0.5 可能一开始就跳飞；lr=0.1 可能刚好。\n\n在真实的大模型训练中，学习率通常非常小（比如 5e-5 这种科学记数法的数字），但原理完全一样。你可以用上面学到的“打印 loss 并画图”的方法，在你的训练脚本里实验 5e-5、1e-5、1e-4 这几个值，找到 loss 平稳下降的那个区间。\n\n---\n\n**总结本步新增了：学习率这个“油门”参数，以及如何通过试错来调它。** 结合之前你学会的梯度监控、形状检查、NaN 捕捉，现在你已经拥有了完整的一套“训练调试工具包”。",
-      "10": "我们先从「踩油门」的故事开始。\n\n---\n\n## 1. 生活化类比：找最佳车速\n\n想象你开着一辆陌生的车，在一条笔直的高速公路上。\n\n- 你想用 **最快的速度赶到目的地**，但如果你把油门踩到底，车可能剧烈颠簸、失控，甚至翻车——这就对应 **学习率太大，loss 爆炸或震荡**。\n- 如果你只把油门踩了一点点，车很稳，但你几乎原地不动——对应 **学习率太小，loss 下降极慢**。\n- 聪明的做法是：**先慢慢踩油门，从极慢到极快一直加速，同时盯着油耗表（loss）看**。  \n  当你发现油耗下降得最快的那段油门深度，就是 **此时汽车效率最高** 的油门位置。然后你就把油门固定在那附近继续开。\n\n「学习率范围测试」做的就是这件事：  \n**从极小的学习率开始，每个小批次（batch）都慢慢增大学习率，记录每次的 loss，然后从 loss 随学习率变化的曲线里，找出 loss 下降最快的学习率区间。**\n\n---\n\n## 2. 这一步到底要做什么？\n\n我们现在已经有一个模型在训练，但学习率（learning rate）是我们之前任意选的（比如 `5e-5`）。  \n学习率就像是下楼梯时每一步跨多大：太大可能直接滚下去，太小则半天走不到底部。\n\n**学习率范围测试（LR Range Test）** 就是一个 **一次性诊断实验**：  \n- 我们把学习率从很小（比如 `0.000001`）按固定节奏逐渐增大，一直到很大（比如 `0.1`）。  \n- 每处理一个小批次数据，就用当时的学习率更新一次模型参数。  \n- 同时记录下这次更新前的 loss 和对应的学习率。  \n- 最后画一张图：横轴是学习率（用对数坐标看更清楚），纵轴是 loss。  \n- 从图中找到 **loss 正在快速下降、还没有开始反弹或剧烈波动** 的那一段学习率，作为后续正式训练的学习率。\n\n这样做的好处：**用数据说话，不用瞎猜**。它能让你看到当前模型和数据配合下，大致的安全且高效的学习率范围。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化类比 | 专业术语 |\n|------------|----------|\n| 脚下的油门深度 | **学习率**（每次参数更新时，参数朝梯度方向移动的步长） |\n| 汽车的速度 | 模型的 **loss 下降速度** （其实是 loss 减小的斜率） |\n| 油耗表 | **loss 值**（模型预测与真实标签的差距，越低越好） |\n| 从极慢极轻踩油门到踩到底 | **学习率从最小值线性增大到最大值** |\n| 每个时刻的油门深度 & 油耗记录 | **记录每个 step 的 (lr, loss)** 对 |\n| 找到最省油的油门深度 | **选择 loss 下降最快的 lr 区间**（通常是比降到最低点稍小一点点的地方） |\n| 后续保持在这个深度继续开 | 正式训练时用 **固定学习率** 或 **在此区间附近衰减** |\n\n这里新增的关键词只有「学习率范围测试」（一种寻找合适学习率的实验方法）。  \n其他概念（loss、batch、梯度、优化器）你已经见过。我们这一步的创新是：**不固定学习率，而是有计划地让学习率逐渐爬升，并观察 loss 的反应。**\n\n---\n\n## 4. 小数字例子\n\n假设我们只有 5 个 batch，学习率从 `0.001` 线性增到 `0.01`，每个 batch 增加固定步长。记录每个 batch 的 loss，得到下面的表格：\n\n| 步数 | 学习率 (lr) | loss |\n|------|-------------|--------|\n| 1    | 0.001       | 2.5    |\n| 2    | 0.00325     | 2.1    |\n| 3    | 0.0055      | 1.6    |\n| 4    | 0.00775     | 1.4    |\n| 5    | 0.010       | 2.8    |\n\n绘制出 loss 变化：\n- 从 lr=0.001 到 0.00775，loss 一直在下降（2.5 → 2.1 → 1.6 → 1.4），说明学习率较合适。\n- 在 lr=0.010 时，loss 突然升到 2.8，说明学习率太大，训练已经不稳定了。\n\n所以我们得出结论：**安全且高效的学习率大概在 0.001 到 0.007 之间**。  \n后续正式训练时就可以设学习率为 `0.005` 左右，或者从这个区间的高点开始慢慢衰减。\n\n---\n\n## 5. 可运行代码（带注释）\n\n下面给出一个最小的学习率范围测试实现，并画出曲线。  \n我们假设你已经有一个模型 `model`、一个数据加载器 `train_loader`、一个损失函数 `loss_fn`。\n\n```python\nimport torch\nimport matplotlib.pyplot as plt\nimport numpy as np\n\n# === 设置学习率范围 ===\nstart_lr = 1e-6      # 极小学习率，相当于油门只踩一丝丝\nend_lr   = 1e-1      # 极大学习率，油门踩到底\nnum_steps = len(train_loader)   # 总步数 = 训练集有多少个 batch\n\n# === 存储记录的容器 ===\nlr_history = []\nloss_history = []\n\n# === 用于累积平滑 loss 的变量（防止一个 batch 波动太大） ===\nsmooth_loss = 0.0\nbeta = 0.98    # 平滑系数，越接近1越平滑\n\n# 模型设为训练模式\nmodel.train()\noptimizer = torch.optim.SGD(model.parameters(), lr=start_lr)  # 初始学习率为 start_lr\n\n# 创建数据迭代器\ndata_iter = iter(train_loader)\n\n# === 开始学习率范围测试 ===\nfor step in range(num_steps):\n    # ---- 1. 计算当前步的学习率（线性增长） ----\n    lr = start_lr + (end_lr - start_lr) * step / num_steps\n    \n    # ---- 2. 把新学习率写入优化器 ----\n    for param_group in optimizer.param_groups:\n        param_group['lr'] = lr\n    \n    # ---- 3. 取一个 batch 的数据 ----\n    try:\n        batch = next(data_iter)\n    except StopIteration:\n        # 数据不够一个 epoch 就重新洗牌（这里简单跳出，实际可再开启迭代器）\n        break\n    \n    # 假设 batch 包含 (inputs, targets) 两个张量\n    inputs, targets = batch\n    # 如果你的数据在 GPU 上，别忘了移动\n    # inputs, targets = inputs.to(device), targets.to(device)\n    \n    # ---- 4. 前向传播 + 计算 loss ----\n    optimizer.zero_grad()\n    outputs = model(inputs)\n    loss = loss_fn(outputs, targets)\n    \n    # ---- 5. 反向传播，更新参数 ----\n    loss.backward()\n    optimizer.step()\n    \n    # ---- 6. 记录 loss 和学习率（用指数平滑让曲线更可读） ----\n    if step == 0:\n        smooth_loss = loss.item()\n    else:\n        smooth_loss = beta * smooth_loss + (1 - beta) * loss.item()\n    \n    lr_history.append(lr)\n    loss_history.append(smooth_loss)\n    \n    # 每10步打印一次进度\n    if step % 10 == 0:\n        print(f'Step {step:4d} | lr: {lr:.6f} | loss: {smooth_loss:.4f}')\n\n# === 绘制 loss vs 学习率曲线 ===\nplt.figure(figsize=(8, 5))\nplt.plot(lr_history, loss_history)\nplt.xscale('log')   # 用对数坐标，让极小学习率区域也能看清楚\nplt.xlabel('Learning Rate (log scale)')\nplt.ylabel('Smoothed Loss')\nplt.title('LR Range Test')\nplt.grid(True)\nplt.show()\n```\n\n### 代码重点解释\n\n1. **线性增长学习率**：  \n   `lr = start_lr + (end_lr - start_lr) * step / num_steps`  \n   把 `step` 从 0 到 `num_steps-1` 映射成一个等差数列的学习率。  \n   这就像均匀地不断加深油门。\n\n2. **指数平滑 loss**：  \n   直接用每个 batch 的 loss 画图会像锯齿一样乱跳，我们用一个简单平滑公式：  \n   `smooth_loss = beta * 上一步平滑值 + (1-beta) * 当前batch loss`  \n   这样得到的曲线更容易看出下降趋势。`beta` 通常取 0.9～0.99。\n\n3. **对数横轴**：  \n   `plt.xscale('log')` 让学习率轴变成对数尺度，因为我们的学习率跨度可能好几个数量级（1e-6 到 1e-1），用线性坐标会全部挤在左侧，对数坐标能均匀展开。\n\n4. **何时停止**：  \n   画完曲线后，观察 loss 随 lr 逐渐减小，直到开始剧烈上升或者变得不稳定（震荡）。  \n   **推荐选择的学习率**通常是 `loss 下降到最低点之前、曲线还比较陡峭的区域`，一般取比最低点再小 2～5 倍。  \n   例如，如果最低点 lr=0.01，我们可能取 0.002～0.005。\n\n通过这个测试，你就从“拍脑袋选学习率”进化到了“有根据地选学习率”。这步新增的核心思想就是 **让学习率按计划变化，观察 loss 的响应，找到最佳区间**。",
-      "11": "## 1. 生活化类比：汽车的中央故障报警系统\n\n想象你正在驾驶一辆汽车，长途行驶。仪表盘上有很多独立的警示灯：油量不足灯、发动机温度过高灯、轮胎气压异常灯、刹车系统故障灯……在讲解前面的步骤时，你相当于学会了如何“逐个检查”这些灯——每隔一段时间看一眼油表，摸一下引擎盖温度，用胎压计测一测胎压。\n\n但开车时你不可能时时刻刻低头看每一个单项检查结果，更现实的做法是：**汽车厂家把这些传感器全部连到一个中央电脑上，一旦任何一个指标超出安全范围，电脑立刻在仪表盘上弹出一个黄色的“检查发动机”灯，甚至直接限制动力输出、强制让你靠边停车。** 你在驾驶时只需要关注这一个总警报，就知道“出事了，需要停下来检修”。\n\n这步要做的，就是给自己的神经网络训练流程装上这样一个 **“中央故障报警系统”**。之前你已经学会了单独查看形状错误、单独检查损失是不是变成了非数字（NaN）、单独计算梯度的“长度”看它有没有爆炸、单独裁剪梯度。现在，我们要把这些零零散散的检查全部熔合到一个函数里，让它像一个忠诚的副驾驶，在每个训练小步自动完成所有检查，一旦发现任何不对劲，立刻大声告诉你出了什么问题，并且自动踩下刹车、停止训练。\n\n## 2. 这一步到底要做什么（核心目标）\n\n之前你已经分别实现了：\n\n- **形状检查**：在 `forward` 关键位置用 `print` 和 `assert` 确认张量维度正确；\n- **NaN 检测**：检查损失和梯度里有没有出现 `NaN`（非数字，代表计算崩溃）或 `Inf`（无穷大）；\n- **梯度范数监控**：计算所有参数梯度的“总长度”（范数），判断梯度是否过大（爆炸）或过小（消失）；\n- **梯度裁剪**：如果梯度总长度超过一个阈值，就按照比例缩小它，防止参数更新一步跨太大。\n\n现在，这一步的新内容是：**把这四个检查功能封装进一个统一的 `debug_step()` 函数**，让它内部依次执行：\n\n1. 检查 loss 本身是不是 NaN 或 Inf；\n2. 自动执行 `loss.backward()` 算出梯度；\n3. 遍历所有参数的梯度，看里面有没有 NaN 或 Inf；\n4. 计算全局梯度范数（总长度），并打印；\n5. 如果梯度范数超过指定阈值（比如 1.0），就用 `clip_grad_norm_` 裁剪梯度；\n6. 任何一条检查失败，函数都返回 `True`（表示“发现错误”），并打印出详细的诊断信息，告诉你是哪一项出的问题。\n\n然后，在训练循环的每个 step，调用这个函数，如果它返回 `True`，马上 `break` 中断训练，就像踩刹车一样。\n\n**为什么这样组合更好？**  \n因为真实训练可能要跑几万步，靠人工盯着输出日志是不可能的。把检查封装进一个函数后，它就像一个手术室里的生命体征监护仪，持续、自动、无遗漏地扫描所有风险点，一出问题立刻报警并停机，防止小小的形状错误或某个层的梯度爆炸污染整个模型的参数，让你能第一时间定位到问题发生的那个 step。\n\n## 3. 类比和专业术语的对应关系\n\n| 生活类比                   | 专业术语                         | 在这步中的具体作用                                   |\n| -------------------------- | -------------------------------- | ---------------------------------------------------- |\n| 油量不足灯                 | 形状断言（shape assert）         | 检查张量维度是否匹配，防止矩阵计算报错               |\n| 发动机温度传感器           | NaN/Inf 检测                     | 检测 loss 和梯度是否变成无穷或非数字，代表数值崩溃   |\n| 车速与发动机转速组合监控   | 梯度范数（gradient norm）        | 计算所有参数梯度的总大小，判断是否出现“梯度爆炸/消失” |\n| 发动机限扭保护（自动降功率） | 梯度裁剪（gradient clipping）    | 如果梯度太大，自动按比例缩小，防止参数更新飞出去     |\n| 中央故障报警电脑           | `debug_step()` 函数              | 把所有检查集成在一起，自动运行并统一决策             |\n| “检查发动机”灯亮起         | 函数返回 `True` 并打印诊断信息   | 发现任意异常立即通知用户并停止训练                   |\n| 靠边停车                   | `break` 跳出训练循环            | 安全中断训练，避免错误累积                          |\n\n## 4. 数字例子：一步步看它如何工作\n\n假设我们有一个只有两个参数的小模型，正在完成一个训练步。\n\n- 我们计算出 loss = 2.3，这是一个正常的数字。\n- 调用 `debug_step(model, loss, optimizer)`。\n- 函数内部先检查 `torch.isnan(loss)` 和 `torch.isinf(loss)`，都是 `False`，通过。\n- 然后执行 `loss.backward()`，计算梯度。\n- 现在模型参数 `w` 的梯度是 `[0.5, -0.8]`，参数 `b` 的梯度是 `[0.02]`，都没有 NaN 或 Inf，通过。\n- 计算梯度范数：`sqrt(0.5^2 + (-0.8)^2 + 0.02^2) = sqrt(0.25+0.64+0.0004) = sqrt(0.8904) ≈ 0.9436`。\n- 设定的最大允许梯度范数是 `max_norm=1.0`，实际 0.9436 小于 1.0，梯度裁剪函数会保持梯度不变（不裁剪）。\n- 所有检查都健康，函数返回 `False`（没有错误），训练步可以继续执行 `optimizer.step()`。\n\n如果情况变糟：某个参数梯度突然变成 `[1.2, NaN, -3.4]`，计算的梯度范数会变成 `NaN`，然后 NaN 检测会捕获到，函数就会打印 `\"Gradient of w contains NaN/Inf\"` 并返回 `True`，训练立刻中止。\n\n## 5. 可运行代码\n\n下面给出一个完整的、可实际运行的最小示例。代码使用了一个简单的两层线性网络，故意制造一个形状错误的数据集，来展示 `debug_step` 函数如何捕获异常并停止训练。\n\n```python\nimport torch\nimport torch.nn as nn\nimport torch.optim as optim\n\n# 定义一个简单的小网络：输入维度10，隐藏层20，输出维度5（分类）\nclass SimpleNet(nn.Module):\n    def __init__(self):\n        super().__init__()\n        self.fc1 = nn.Linear(10, 20)\n        self.fc2 = nn.Linear(20, 5)\n\n    def forward(self, x):\n        x = self.fc1(x)\n        x = torch.relu(x)\n        x = self.fc2(x)\n        return x  # 输出 logits\n\n# ---------- debug_step 函数：组合所有检查 ----------\ndef debug_step(model, loss, optimizer, logits=None, targets=None, max_norm=1.0):\n    \"\"\"\n    集成的调试函数，做四件事：\n    1. 检查 loss 是否为 NaN/Inf\n    2. 对 loss 执行反向传播，得到梯度\n    3. 检查梯度是否含 NaN/Inf，并计算全局梯度范数\n    4. 若梯度范数超过 max_norm，进行裁剪\n    如果任何一步发现问题，返回 True 并打印诊断；否则返回 False。\n    \"\"\"\n    # 第一步：检查 loss\n    if torch.isnan(loss) or torch.isinf(loss):\n        print(f\"[ERROR] Loss 是 NaN 或 Inf！ loss = {loss.item()}\")\n        return True\n\n    # （可选）如果传入了 logits 和 targets，可以做形状断言\n    if logits is not None and targets is not None:\n        if logits.shape[0] != targets.shape[0]:\n            print(f\"[ERROR] 批次大小不匹配！ logits batch={logits.shape[0]}, targets batch={targets.shape[0]}\")\n            return True\n\n    # 第二步：反向传播（如果优化器还没有从上一个 step 归零梯度，这里要确保梯度已清零）\n    # 通常训练循环里已经调用了 optimizer.zero_grad()，我们假设调用该函数前梯度是干净的\n    loss.backward()\n\n    # 第三步：检查梯度并计算总范数\n    total_norm = 0.0\n    for name, param in model.named_parameters():\n        if param.grad is not None:\n            # 检查该参数的梯度是否包含 NaN 或 Inf\n            if not torch.all(torch.isfinite(param.grad)):\n                print(f\"[ERROR] 参数 {name} 的梯度包含 NaN 或 Inf！\")\n                print(f\"    梯度数值：{param.grad.data}\")\n                return True\n            # 累加梯度的 L2 范数平方（总长度的平方）\n            param_norm = param.grad.data.norm(2)\n            total_norm += param_norm.item() ** 2\n\n    total_norm = total_norm ** 0.5  # 开平方得到总范数\n    print(f\"[DEBUG] 全局梯度范数（裁剪前）：{total_norm:.4f}\")\n\n    # 第四步：梯度裁剪\n    # torch.nn.utils.clip_grad_norm_ 会修改参数梯度，并返回裁剪前的总范数（也是我们刚刚算的 total_norm）\n    norm_after_clip = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm)\n    print(f\"[DEBUG] 裁剪后梯度范数：{norm_after_clip:.4f}\")\n\n    # 如果一切正常，返回 False（没有致命错误）\n    return False\n\n\n# ---------- 构造一个训练示例 ----------\nmodel = SimpleNet()\noptimizer = optim.Adam(model.parameters(), lr=0.001)\nloss_fn = nn.CrossEntropyLoss()\n\n# 故意制造一个形状错误的数据：输入 10 维正确，但目标类别给了错误的大小\nx = torch.randn(8, 10)          # batch_size=8，输入维度10   ✅\ny_wrong = torch.randint(0, 5, (9,))  # 故意写成9条标签，和batch 8不匹配 ❌\n\n# 正常的标签（用于对比）\ny_correct = torch.randint(0, 5, (8,))\n\nprint(\"=\"*40)\nprint(\"场景1：形状错误（batch size不匹配）\")\noptimizer.zero_grad()\nlogits = model(x)\nloss = loss_fn(logits, y_wrong)  # 这里会直接报错，所以我们在debug_step里抓不到，\n# 但我们可以用logits和targets传入debug_step做个预检查。\n# 实际上形状不匹配在loss计算时就会抛出异常，\n# 我们的debug_step更适合在传参前用形状断言提前发现。\n\n# 用正常标签演示 debug_step\nprint(\"\\n场景2：正常的训练步\")\noptimizer.zero_grad()\nlogits = model(x)\nloss = loss_fn(logits, y_correct)\nis_error = debug_step(model, loss, optimizer, logits=logits, targets=y_correct, max_norm=1.0)\nif is_error:\n    print(\"训练因错误停止！\")\nelse:\n    print(\"本步检查通过，可以安全进行参数更新。\")\n    optimizer.step()\n    print(\"参数已更新。\")\n\n# 场景3：人为制造NaN梯度，观察debug_step如何捕捉\nprint(\"\\n场景3：制造一个会导致梯度的参数\")\n# 为了简单，我们直接在模型某个参数梯度里注入NaN\nmodel.fc2.weight.data[0,0] = float('nan')  # 修改参数本身\noptimizer.zero_grad()\nlogits = model(x)\nloss = loss_fn(logits, y_correct)\n# 注意：参数已经含NaN，前向传播就会产生NaN loss，debug_step会在第一步就捕获\nis_error = debug_step(model, loss, optimizer)\nif is_error:\n    print(\"成功捕获到NaN错误，训练停止。不会继续更新参数。\")\n```\n\n**代码注释说明（关键行）：**\n\n- `def debug_step(model, loss, optimizer, logits=None, targets=None, max_norm=1.0):`  \n  这个函数是“中央监控室”，接收模型、损失、优化器，以及可选的 logits 和目标来做形状断言。`max_norm` 是梯度裁剪的阈值。\n\n- `if torch.isnan(loss) or torch.isinf(loss):`  \n  第一步：检查损失值本身是否炸了。这是最快捕捉数值崩溃的方法。\n\n- `if logits is not None and targets is not None:` 内形状断言  \n  提前检查批次大小是否匹配，防止后面的 CrossEntropyLoss 扔出一长串难懂的报错。\n\n- `loss.backward()`  \n  这一步我们在函数内部调用，相当于说“既然监控系统要检查油压，那就先让发动机转起来”。执行后各参数的 `.grad` 就填上了梯度。\n\n- 遍历 `model.named_parameters()` 检查每个梯度的 `torch.isfinite()`  \n  如果任何一个梯度中出现 NaN 或 Inf，立刻打印是哪个参数出了问题，并返回 `True`。\n\n- `param.grad.data.norm(2)` 计算 L2 范数  \n  这相当于测量参数梯度的“长度”。然后把所有长度的平方累加起来，最后开方得到**全局梯度范数**，代表整个模型所有参数总共有“多剧烈”的更新倾向。\n\n- `torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm)`  \n  这是 PyTorch 内置的梯度裁剪函数。如果当前总范数 > `max_norm`，它会按比例 `max_norm/总范数` 缩小所有梯度，相当于给更新踩了脚刹车。函数返回裁剪**前**的总范数（也就是我们之前算的 `total_norm`），方便对比。\n\n- 在训练循环中：`if is_error: break`  \n  一旦 `debug_step` 返回 `True`，立刻跳出训练循环，避免错误参数更新写入模型。\n\n## 总结\n\n这一步的新知识在于 **“系统性整合”**：把之前零散学到的形状检查、NaN 检测、梯度范数监控和梯度裁剪，打包成一个随时待命的自动诊断函数。这个函数就像一个训练脚本的“安全气囊”，在每一个微小的训练步都默默运行，一旦检测到任何异常立刻弹出保护并告诉你具体问题。从此你再也不需要瞪着眼睛翻日志，而是可以信赖这套自动报警系统，快速定位和修复 bug。",
-      "12": "好的，下面就是你需要交付的 `debug_checklist.md` 文件的内容。我把它设计得像一份“体检手册”，把复杂的调试过程转化成一套可以跟着做的检查项目。里面的每一部分都兼顾了零基础的理解方式，既给出了生活化的类比，也给出了可以直接复制运行的代码片段。\n\n你可以直接复制下面的内容，保存为 `debug_checklist.md`。\n\n```markdown\n# 深度学习训练调试检查清单（debug_checklist.md）\n\n> 🩺 **把训练想象成给神经网络做体检**  \n> 训练一个深度学习模型，就像带一个运动员去检查身体。  \n> - **形状（shape）错误** 就像关节错位——骨头数量对不上，动作根本做不出来。  \n> - **损失（loss）不收敛** 就像运动员训练很久成绩不提升——可能是教练指导（学习率）有问题。  \n> - **NaN/Inf 损失** 就像运动员突然伤病倒地——数值上出现“非数字”或“无穷大”，必须立刻停止。  \n> - **梯度消失/爆炸** 就像肌肉萎缩或拉伤——信号太弱无法学习，信号太强把肌肉（参数）撕碎了。  \n>  \n> 这份清单就是一份体检项目表，每一项告诉你：查什么、怎么查、查出问题后怎么修。\n\n---\n\n## 1. 形状错误（Shape Error）\n\n### 1.1 现象\n程序报错，错误信息里包含 `size mismatch`、`expected shape`、`Dimension out of range` 等字样。\n\n### 1.2 排查方法\n在模型的 `forward` 函数里，用 `print` 打印每一层的输出形状，形成一条“形状流水线”。\n\n```python\ndef forward(self, x):\n    print(f'Input: {x.shape}')               # 例如 torch.Size([B, T])\n    x = self.embedding(x)\n    print(f'After embedding: {x.shape}')     # torch.Size([B, T, C])\n    # ... transformer 层 ...\n    x = self.lm_head(x)\n    print(f'After lm_head: {x.shape}')       # torch.Size([B, T, vocab_size])\n    return x\n```\n\n运行一次前向传播（哪怕只输入一个 batch），看哪一层的形状和预期不符。\n\n#### 常见错误点\n- **CrossEntropyLoss 要求 logits 是二维，targets 是一维**（对于语言模型），但很多人忘记展平。\n- **Transformer 块的序列长度维度**被错误地转置或合并。\n- **多头注意力**中 `num_heads` 没有正确切分通道数。\n\n### 1.3 修复示例：展平 logits 和 targets\n\n```python\n# 错误：logits 是 (B, T, vocab_size)，targets 是 (B, T)\n# loss_fn(logits, targets)   # ❌ 会报错\n\n# 正确：先展平\nlogits_flat = logits.flatten(0, 1)     # 变成 (B*T, vocab_size)\ntargets_flat = targets.flatten()       # 变成 (B*T)\nloss = loss_fn(logits_flat, targets_flat)\n```\n\n### 1.4 添加断言（Assert）\n在关键位置插入形状断言，错误发生时立刻定位，不用看整个堆栈。\n\n```python\nassert logits_flat.dim() == 2, 'Logits must be 2D after flatten'\nassert logits_flat.size(0) == targets_flat.size(0), 'Batch size mismatch'\nassert logits_flat.size(1) == vocab_size, f'Expected {vocab_size}, got {logits_flat.size(1)}'\n```\n\n**数字小例子**：假设批次 B=2，序列长度 T=3，词表大小 V=100，\n- 展平前 logits: (2, 3, 100)，targets: (2, 3)\n- 展平后 logits_flat: (6, 100)，targets_flat: (6)，完全匹配 ✅\n\n---\n\n## 2. 损失不收敛（Loss Not Decreasing）\n\n### 2.1 现象\n训练时 loss 长时间不下降，或者下降极其缓慢，像在水平线上漂移。\n\n### 2.2 排查方法\n**先用一个极小数据过拟合测试**：取一个只有 1-2 个 batch 的数据，关掉 dropout，看 loss 能否迅速降到接近 0。如果不能，说明模型结构本身就学不动；如果能，说明问题出在优化器配置或数据量。\n\n再检查学习率：\n- 默认学习率（如 `5e-5`）训练几个 step，记录 loss。\n- 将学习率降低到 `1e-5` 再试：如果 loss 还是不动，可能原来是过小；反之如果更不动，说明原来已经太小。\n- 将学习率提高到 `1e-4`：如果 loss 开始下降但震荡剧烈，说明偏大。\n\n### 2.3 学习率范围测试（LR Range Test）\n就像给汽车试各种油门大小，看看哪个范围提速最快。\n\n```python\nstart_lr, end_lr = 1e-6, 1e-1\nnum_steps = 200\nmodel.train()\nfor step in range(num_steps):\n    lr = start_lr + (end_lr - start_lr) * step / num_steps\n    for param_group in optimizer.param_groups:\n        param_group['lr'] = lr\n    # forward, backward, step...\n    losses.append(loss.item())\n# 绘制 loss vs lr 曲线，选择 loss 下降最快的区间（通常是曲线最陡峭的部分）\n```\n\n**修复示例**：找到合适区间后，固定学习率，或者使用 warmup + 余弦衰减等调度策略。\n\n**参考章节**：第 10 步，第 11 步（LR Range Test）\n\n---\n\n## 3. NaN/Inf 损失\n\n### 3.1 现象\n损失突然变成 `nan` 或 `inf`，训练崩溃。就像检测到运动员骨折，必须立刻停止。\n\n### 3.2 排查与诊断\n在每个训练 step 之后立即检查：\n\n```python\nif torch.isnan(loss) or torch.isinf(loss):\n    print(f'Loss is NaN/Inf at step {step}, stopping.')\n    break\n```\n\n同时检查梯度中是否混入了 NaN/Inf：\n\n```python\nfor name, param in model.named_parameters():\n    if param.grad is not None and not torch.all(torch.isfinite(param.grad)):\n        print(f'Gradient of {name} contains NaN/Inf')\n```\n\n### 3.3 常见原因与修复\n| 原因 | 修复方法 |\n|------|----------|\n| 学习率过大，梯度爆炸后变成 NaN | 降低学习率，或使用梯度裁剪（见第 4 节） |\n| 输入数据包含 NaN（如缺失值） | 检查数据加载，用 `assert not torch.isnan(x).any()` |\n| 计算中出现除以零（如归一化层） | 给分母加上 `eps`（如 `1e-5`） |\n| 混合精度训练溢出 | 调整损失缩放系数 `scale`，或关闭混合精度 |\n\n**数字小例子**：若某层输出出现数值 `1e38`，平方后超过 float32 的最大值 `3.4e38`，就会变成 `inf`，后续计算产生 `nan`。\n\n**参考章节**：第 9 步\n\n---\n\n## 4. 梯度消失/爆炸（Gradient Vanishing/Exploding）\n\n### 4.1 现象\n- **梯度消失**：梯度范数（gradient norm）接近 0，模型参数几乎不更新，loss 不动。\n- **梯度爆炸**：梯度范数突然飙升到几千甚至几万，loss 剧烈震荡或变成 NaN。\n\n### 4.2 如何监控梯度范数\n每次 `loss.backward()` 之后，计算所有参数梯度的总范数（所有梯度平方和再开根号）。\n\n```python\ntotal_norm = 0.0\nfor p in model.parameters():\n    if p.grad is not None:\n        param_norm = p.grad.data.norm(2)   # 该参数梯度的 L2 范数\n        total_norm += param_norm.item() ** 2\ntotal_norm = total_norm ** 0.5\nprint(f'Gradient norm: {total_norm:.4f}')\n```\n\n也可以用 PyTorch 内置函数：\n```python\ntotal_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), float('inf'))\n# max_norm=float('inf') 表示不裁剪，只返回原始范数\n```\n\n**记录与可视化**：将每一步的 `total_norm` 存入列表，用 matplotlib 画曲线，或使用 TensorBoard 的 `add_scalar`。爆炸时会出现尖峰，消失时曲线贴近 0。\n\n### 4.3 修复：梯度裁剪\n在 `optimizer.step()` 之前调用，把过大的梯度“削平”，防止爆炸。\n\n```python\nmax_norm = 1.0   # 实验常用的阈值\ntorch.nn.utils.clip_grad_norm_(model.parameters(), max_norm)\n```\n\n可以打印裁剪前后的对比：\n```python\nnorm_before = compute_grad_norm(model)   # 自己写的监控函数\nnorm_after = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)\nprint(f'Before: {norm_before:.4f}, After: {norm_after:.4f}')\n```\n\n**参考章节**：第 6、7、8 步\n\n---\n\n## 5. 自动综合调试函数\n\n把以上所有检查打包成一个函数，每步训练都调用一次，做到“一键体检”。\n\n```python\ndef debug_step(model, loss, optimizer, max_grad_norm=1.0, vocab_size=None):\n    \"\"\"\n    综合调试函数，包含：\n    - NaN/Inf 检测\n    - 梯度范数监控与裁剪\n    - （可选）形状断言\n    返回 True 表示一切正常，False 表示出现严重问题。\n    \"\"\"\n    # 1. 损失 NaN/Inf 检测\n    if torch.isnan(loss) or torch.isinf(loss):\n        print(f'‼️ Loss is NaN or Inf! Value: {loss.item()}')\n        return False\n\n    # 2. 检查梯度中的 NaN/Inf\n    for name, p in model.named_parameters():\n        if p.grad is not None and not torch.all(torch.isfinite(p.grad)):\n            print(f'‼️ Gradient of {name} contains NaN/Inf')\n            return False\n\n    # 3. 计算并打印梯度范数\n    total_norm = 0.0\n    for p in model.parameters():\n        if p.grad is not None:\n            total_norm += p.grad.data.norm(2).item() ** 2\n    total_norm = total_norm ** 0.5\n    print(f'📊 Gradient norm before clipping: {total_norm:.4f}')\n\n    # 4. 梯度裁剪\n    torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)\n    norm_after = torch.nn.utils.clip_grad_norm_(model.parameters(), float('inf'))\n    print(f'📊 Gradient norm after clipping: {norm_after:.4f}')\n\n    # 5. （可选）形状断言 - 如果你在外部已经把 logits 展平好了，这里也可以检查\n    # 通常把 logits_flat, targets_flat 传递进来做 assert，这里略。\n\n    return True\n```\n\n**在训练循环中使用**：\n```python\nfor batch in dataloader:\n    logits = model(inputs)\n    loss = loss_fn(logits.view(-1, vocab_size), targets.view(-1))\n    \n    optimizer.zero_grad()\n    loss.backward()\n    \n    if not debug_step(model, loss, optimizer, max_grad_norm=1.0):\n        break    # 出现问题则停止训练\n    \n    optimizer.step()\n```\n\n**参考章节**：第 12 步\n\n---\n\n## 6. 常见问题速查表\n\n| 现象 | 可能原因 | 第一排查动作 | 修复手段 |\n|------|----------|-------------|----------|\n| 程序直接报错 `shape mismatch` | 层间维度不对 | 打印各层 shape 流水线 | 修正 reshape、flatten、转置 |\n| loss 一直 4.x~5.x（接近随机猜测的交叉熵） | 模型没学到东西 | 过拟合小样本 | 检查模型结构、loss 函数 |\n| loss 缓慢下降但震荡大 | 学习率过大 | 降低学习率 | 用 LR Range Test 找合适值 |\n| loss 突然变成 NaN | 梯度爆炸或数据异常 | 检查 loss.isnan() | 梯度裁剪、降低学习率、检查数据 |\n| 梯度范数持续 < 1e-6 | 梯度消失 | 检查激活函数、初始化 | 使用 Residual 连接、调整初始化 |\n| 梯度范数突然飙升到 1e4+ | 梯度爆炸 | 记录各层梯度分布 | 梯度裁剪、降低学习率 |\n\n---\n\n> ✨ **记住口诀**  \n> **报错看形状，不动查学习，NaN/Inf 急刹车，梯度监控加裁剪。**\n\n这份清单覆盖了从“裸奔训练”到“全副武装调试”的必备武器。建议你每次启动新训练时都把 `debug_step` 放在循环里，它能帮你省下大量盯着 loss 曲线发呆的时间。\n```"
+      "0": "### 1. 本步新增了什么\n\n这一步在“文字接龙工厂流水线”的各工位之间加装三个质量探头：**卡尺 `assert_shape`**、**标签机 `print_shape`**、**金属探测仪 `has_nan`**，并创建一个五栏调试清单。删掉它们后，shape 错误会流到矩阵乘法深处才爆出难读报错；NaN 会静默污染整条流水线，让你白跑几小时训练。\n\n### 2. 通俗直觉 + 极小数字例子\n\n- **shape（张量每个维度的长度）**：比如一批 2 句话、每句 5 个 token、每个 token 向量宽度 768，形状就是 `(2, 5, 768)`。\n- **断言（assert）像入口卡尺**：你提前设置期望尺寸，实际尺寸不符立刻喊停。  \n  极小例子：期望 `(2, 5, 768)`，实际 `(2, 5, 512)`。逐维比较：`2=2`、`5=5`、`768≠512`，于是马上抛错“期望 (2, 5, 768)，实际 (2, 5, 512)”。\n- **`print_shape` 像在箱子上贴尺寸标签**：输入 `(2, 5, 768)` 时，它打印 `[shape] x: (2, 5, 768)`，你不用自己数。\n- **NaN（非数，常由 0/0 或激活爆炸产生）像零件里的气泡**。  \n  极小例子：`[[1.0, 2.0], [nan, 4.0]]` 经过 `isnan` 得到 `[[False, False], [True, False]]`，再 `any()` 得到 `True`，所以 `has_nan` 返回 `True`，提醒你前向或反向已经炸了。\n\n### 3. 本步增量代码\n\n```python\n# debug_utils.py\nimport torch\n\ndef assert_shape(tensor, expected_shape, name=\"tensor\"):\n    \"\"\"入口卡尺：实际尺寸与期望不一致立刻报错。\"\"\"\n    actual = tuple(tensor.shape)\n    expected = tuple(expected_shape)\n    assert actual == expected, (\n        f\"[shape错误] {name}: 期望 {expected}, 实际 {actual}\"\n    )\n\ndef print_shape(tensor, name=\"tensor\"):\n    \"\"\"标签机：打印张量形状，便于快速核对。\"\"\"\n    actual = tuple(tensor.shape)\n    print(f\"[shape] {name}: {actual}\")\n    return actual\n\ndef has_nan(tensor):\n    \"\"\"金属探测仪：检测浮点张量中是否混入 NaN 气泡。\"\"\"\n    return bool(torch.isnan(tensor).any().item())\n```\n\n```markdown\n# debug_checklist.md 骨架\n- shape 错误：期望 vs 实际 shape，例如 logits 应为 (batch, seq_len, vocab_size)\n- loss 异常：初始 loss 是否约等于 -ln(1/vocab_size)；是否 NaN、不下降\n- 梯度异常：梯度 norm 是否过大、过小或 NaN\n- 学习率敏感性：记录 lr=1e-4 / 5e-5 / 1e-3 的 loss 曲线差异\n- 附录C 习题记录：习题编号、手算 shape、修复动作\n```\n\n使用时，只需在已有训练循环的 `logits = model(input_ids)` 后面加一行 `print_shape(logits, 'logits')` 和 `assert_shape(logits, (batch, seq_len, vocab_size), 'logits')` 即可，不需要改动模型本身。\n\n### 4. 原书翻页指引\n\n对应原书**附录C 习题解答**里“维度检查相关习题”（3.x/4.x），先看这些题干的预期 shape 手算和断言写法；然后跳到**附录D.3 梯度裁剪**，看它如何在训练循环里用 `has_nan` / `assert_shape` 快速定位“loss 突然变 NaN”的梯度问题。现在最划算的是先看附录C 的维度检查习题，花 5 分钟手算两个 shape 例子。",
+      "1": "### 1. 这小步新增了什么\n\n在「文字接龙工厂流水线」的**数据入口**和**模型出口**各加一个“卡尺”：  \n- 从 DataLoader 拿到 `x, y` 后立即断言 `x.shape == (B, T)`、`y.shape == (B, T)`；  \n- 经过 `GPTModel` 后立即断言 `logits.shape == (B, T, V)`。  \n\n删掉这组卡尺后，维度错误不会在入口被拦下，而会流到后面的 `Linear / cross_entropy / view` 等工位才爆；更糟时，广播机制可能让它不报错但产生错误结果，导致 loss 不下降还很难查。\n\n> 注意：前序已建好的 `debug_utils.py` 里已经有 `assert_shape / print_shape / has_nan`，这里只负责把它们装到数据管道和模型出口上。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n**形状断言**就是：程序自动比较 `tuple(tensor.shape)` 和期望的维度元组，任一维长度不一致就立刻停。\n\n极小数字手算：  \n假设一个批次 `batch=2`，句子长度 `seq_len=3`，词表大小 `vocab_size=5`：\n\n- `x` 是 token id 矩阵，形状 `(2, 3)`，例如：\n  ```\n  [[10, 20, 30],\n   [40, 50, 60]]\n  ```\n- `y` 是下一个 token 标签，形状也是 `(2, 3)`，例如：\n  ```\n  [[20, 30, 40],\n   [50, 60, 70]]\n  ```\n- `logits` 是模型对每个位置、每个词表候选打出的分数，形状 `(2, 3, 5)`。  \n  也就是说，每个位置都有一组长度为 `5` 的分数，比如 `x[0,0]` 对应的 logits 可能是：\n  ```\n  [1.2, 0.8, -0.3, 2.5, 0.1]\n  ```\n\n所以断言就是量三维：第 0 维长度 2，第 1 维长度 3，第 2 维长度 5，全对才放行。\n\n**实战提醒**：如果 DataLoader 没有设置 `drop_last=True`，最后一个 batch 的行数可能不是配置的 `batch_size`。所以断言里不要写死固定数字，而是用当前张量的 `x.shape[0]` 动态取 `B`。\n\n---\n\n### 3. 本步增量代码\n\n```python\nfrom debug_utils import assert_shape, print_shape, has_nan\nfrom data_loader import create_dataloader_v1   # 前序已建好\nfrom gpt_model import GPTModel                 # 前序已建好\n\n# 前序已建好：tokenizer / model / train_loader\nfor x, y in train_loader:\n    B, T = x.shape                  # 动态取当前批次真实大小，避免最后一批长度不同误报\n    V = model.config.vocab_size     # GPT-2 124M 通常是 50257\n\n    # 入口卡尺：x 和 y 都必须是 (B, T)\n    assert_shape(x, (B, T))\n    assert_shape(y, (B, T))\n    print_shape(\"x\", x)\n    print_shape(\"y\", y)\n\n    # 模型出口卡尺：logits 必须是 (B, T, V)\n    logits = model(x)\n    assert_shape(logits, (B, T, V))\n    print_shape(\"logits\", logits)\n\n    # 顺手查 NaN，梯度爆炸时能更早发现\n    assert not has_nan(logits), \"logits 出现 NaN，先查学习率/输入 ID 越界\"\n    break  # 只验证一个批次即可\n```\n\n正常运行一个小样本时，你会看到类似输出：\n\n```\nx: torch.Size([2, 3])\ny: torch.Size([2, 3])\nlogits: torch.Size([2, 3, 50257])\n```\n\n如果某一行断言失败，就直接定位到是 DataLoader 输出错，还是模型输出错。\n\n---\n\n### 4. 原书翻页指引\n\n先看原书 **5.2 节训练循环中的数据流**，尤其是从 `train_loader` 取出 `input_batch, target_batch` 到 `model(input_batch)` 返回 `logits` 这一段代码。附录 C 里与维度检查相关的习题（3.x / 4.x）可以作为自测练习。",
+      "2": "### 1. 这小步新增了什么\n\n在“文字接龙工厂流水线”里，上一步已经在数据装载车间和模型车间之间装了一个“形状卡尺”`assert_shape`。这一步新增的是**故意塞一个不合格零件做消防演习**：临时把 `x` 改成错误形状，确认卡尺真的会叫、会报出“实际形状 vs 期望形状”，然后把这次排查记录写进 `debug_checklist`。删掉它，正常训练不会报错；但以后真遇到 shape 崩溃时，你会少一条“我验证过断言能拦住错误”的排查经验。\n\n### 2. 通俗直觉 + 极小数字例子\n\n假设一个 mini batch 有 2 句话，每句 4 个 token，词表大小 50257。  \n正常输入 `x` 的形状是：\n\n```text\n(batch=2, seq_len=4)\n第 0 维：几句话\n第 1 维：每句多少个 token\n```\n\n现在故意犯两个错：\n\n- `x.unsqueeze(-1)`：在最后多插一个长度为 1 的维度，形状变成 `(2, 4, 1)`。  \n  这相当于给一个二维零件硬加了一个尾巴，模型只下单了二维输入，当然不匹配。\n\n- `x.transpose(0, 1)`：把第 0 维和第 1 维交换，形状变成 `(4, 2)`。  \n  这相当于把“2 句话，每句 4 个 token”错误理解成“4 句话，每句 2 个 token”，句子被拦腰切错。\n\n手算比较：\n\n```text\n期望：(2, 4)\n实际 unsqueeze 后：(2, 4, 1) → 第三维多出来了，失败\n实际 transpose 后：(4, 2)     → 第一维 4 ≠ 2，失败\n```\n\n如果没有这个卡尺，`(2, 4, 1)` 会继续流进 `GPTModel`，可能到 embedding 或 attention 里才炸，报错栈又深又难读。\n\n### 3. 本步增量代码\n\n假设 `debug_utils.assert_shape` 和 `create_dataloader_v1` 已经存在，这里只新增“错误注入 → 断言捕获 → 记录后撤掉”的练习片段：\n\n```python\n# 假设 x, y 已经从 create_dataloader_v1 取出\nbatch, seq_len = x.shape  # 正常是 (2, 4)\n\n# ---- 临时错误注入 1：多扩一个维度 ----\nx_bad = x.unsqueeze(-1)  # 变成 (2, 4, 1)\nassert_shape(x_bad, (batch, seq_len), name=\"input_ids\")\n# 预期报错：input_ids shape 不匹配: 实际 (2, 4, 1), 期望 (2, 4)\n\n# ---- 临时错误注入 2：转置交换 batch 和 seq_len ----\nx_bad2 = x.transpose(0, 1)  # 变成 (4, 2)\nassert_shape(x_bad2, (batch, seq_len), name=\"input_ids\")\n# 预期报错：input_ids shape 不匹配: 实际 (4, 2), 期望 (2, 4)\n\n# ---- 演练结束：立即撤掉错误注入，恢复 x 原样 ----\n# x = x  # 实际中不要保留 x_bad / x_bad2\n```\n\n同时把这次排查记录进 `debug_checklist` 的 shape 错误区：\n\n```text\n- 现象：x.unsqueeze(-1) 后 assert_shape 失败\n- 实际 shape：(2, 4, 1)\n- 期望 shape：(2, 4)\n- 定位：数据加载后、进入 GPTModel 前\n- 修复：删除 unsqueeze，恢复原始 x\n```\n\n### 4. 原书翻页指引\n\n对应原书 **5.2 训练 LLM（训练循环中的数据流）** 和 **附录 C 维度不匹配习题**。现在最划算的是先看附录 C 里关于“维度不匹配”的题目，看它如何让你判断该在哪个位置查形状；再回到 5.2 看输入 `x` 从数据加载到模型输出这条主路径上的形状变化。",
+      "3": "### 1. 这小步新增了什么\n\n在“文字接龙工厂流水线”里，本步给参数调整环节加了一个**力量限幅器**：反向传播算出每个参数“该往哪个方向拧多少”之后，先测量所有调整量的总力量；如果总力量超过上限，就等比例缩小，再实际更新参数。\n\n本步不新建模型或数据模块，只在 `pretrain.py` 训练循环插入梯度裁剪与范数监控。删掉它，遇到一次异常大的梯度就可能把模型权重“拧飞”，随后 loss 变 `NaN` 或直接发散。\n\n### 2. 通俗直觉 + 极小数字例子\n\n- **梯度**：每个参数的“调整方向与力度”。\n- **范数（L2 范数）**：把所有参数梯度拼成一个长向量后，它的总长度；计算方式是“平方和再开根号”，即总力量大小。\n- **梯度裁剪**：像限力器。若总长度超过阈值，就按 `阈值 / 原长度` 整体缩小，方向不变，只减小力度。\n\n手算例子：  \n假设当前只有两个参数的梯度：`g1 = [3, 4]`，`g2 = [0, 0]`。  \n拼接后的总长度 = `sqrt(3² + 4² + 0² + 0²) = 5`。  \n设 `max_norm = 1.0`，因为 `5 > 1`，缩放系数 = `1 / 5 = 0.2`。  \n新梯度变成：`g1 = [0.6, 0.8]`，`g2 = [0, 0]`。  \n新的总长度 = `sqrt(0.6² + 0.8²) = 1.0`，正好等于上限。  \n如果原总长度只有 `0.5`，已经小于 `1.0`，则不做任何缩放。\n\n### 3. 本步增量代码\n\n```python\n# === 在 pretrain.py 训练循环内，loss.backward() 之后、optimizer.step() 之前 ===\n# model、optimizer、loss 都来自前面已完成的 pretrain.py，这里不重写\n\nloss.backward()\n\n# 梯度裁剪：每个 step 都必须做，不是只在打印分支里做\n# 返回值 total_norm 是“裁剪前”的原始总力量，便于监控\ntotal_norm = torch.nn.utils.clip_grad_norm_(\n    model.parameters(),\n    max_norm=1.0,        # 总力量上限，超过就等比例缩到 1.0\n)\n\nif step % log_interval == 0:   # 每 N 步打印一次，避免刷屏\n    print(\n        f\"step {step:4d} | \"\n        f\"loss {loss.item():.4f} | \"\n        f\"grad_norm {total_norm:.4f}\"   # 打印裁剪前的原始范数\n    )\n\noptimizer.step()\noptimizer.zero_grad(set_to_none=True)\n```\n\n> 小提醒：`clip_grad_norm_` 返回的是裁剪**前**的总范数，所以如果你看到它经常远大于 `1.0`，说明限力器在实际生效；如果它长期接近 `0`，则可能是梯度消失。\n\n### 4. 原书翻页指引\n\n对应《附录D.给训练循环添加高级技巧.md》的 **D.3 梯度裁剪**。先看 `clip_grad_norm_` 的调用片段和前后几段说明；D.1/D.2 与本步无关，暂时可以跳过。看完后回来跑一个小样本，观察 `loss` 和 `grad_norm` 是否稳定打印即可。",
+      "4": "### 1. 这小步新增了什么（1-2句话）\n\n新增一个**离线验证脚本** `test_clip.py`，用来单独确认训练循环里那个“限力器”（`torch.nn.utils.clip_grad_norm_`，步骤4已插入）真的能把梯度总范数限制在 `max_norm=1.0` 以内。  \n如果删掉它，限力器可能因调用时机不对或参数 `requires_grad=False` 而悄悄失效，梯度爆炸就会继续拧坏参数。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n训练循环里的梯度是一列“该往哪个方向改多少”的力量，范数是这些力量的总大小（步骤4已引入）。本步只验证裁剪行为。\n\n手算例子：  \n- 两个参数的梯度分别是 `6` 和 `8`（由参数值 `3`、`4` 在 `loss = (params**2).sum()` 下得到；梯度 = 2×参数）  \n- 裁剪前总范数 = `√(6² + 8²) = √100 = 10`  \n- `max_norm=1.0`，所以裁剪系数 = `1 / 10 = 0.1`  \n- 裁剪后梯度变为 `[0.6, 0.8]`，新范数 = `√(0.36 + 0.64) = 1.0` ✅  \n\n如果原本范数已 ≤ 1.0，则不做缩放。脚本就是把这一步用 PyTorch 跑一遍并断言。\n\n---\n\n### 3. 本步增量代码（仅展示新增/修改的 10-30 行，带中文注释）\n\n```python\nimport torch\nimport torch.nn as nn\n\n# 临时用一个小线性层代替 GPTModel，只验证裁剪逻辑\nmodel = nn.Linear(2, 1)          # 两个可训练参数：weight (2x1) 和 bias (1)\n\n# 手动设置参数值，让梯度变大：loss 对 weight 的梯度 = 2 * weight\nwith torch.no_grad():\n    model.weight.fill_(3.0)      # 梯度会变成 6\n    model.bias.fill_(4.0)        # 梯度会变成 8\n\n# 制造大梯度的损失函数\nloss = (model.weight ** 2).sum() + (model.bias ** 2).sum()\nloss.backward()                  # 计算梯度\n\n# 手动计算所有参数的 L2 范数（总力量大小）\ndef compute_grad_norm(model):\n    total_sq = sum((p.grad ** 2).sum() for p in model.parameters() if p.grad is not None)\n    return torch.sqrt(total_sq)\n\nbefore = compute_grad_norm(model)\nprint(f\"裁剪前梯度范数: {before.item():.3f}\")   # 期待约为 10\n\n# 执行梯度裁剪（限力器）\ntorch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\n\nafter = compute_grad_norm(model)\nprint(f\"裁剪后梯度范数: {after.item():.3f}\")   # 应 <= 1.0\nassert after <= 1.0 + 1e-6, \"梯度裁剪验证失败！\"\nprint(\"✅ 梯度裁剪验证通过\")\n```\n\n**运行结果**：先打印约 `10.000`，再打印 `≤1.000`，并输出 `✅ 梯度裁剪验证通过`。  \n**要点**：`clip_grad_norm_` 必须在 `loss.backward()` 之后调用；如果某个参数没有梯度（`p.grad is None`），计算范数时要跳过，否则会报错。\n\n---\n\n### 4. 原书翻页指引\n\n打开原书 **附录D.3 梯度裁剪**，重点看那个**手动计算梯度范数**的数学例子和 `torch.nn.utils.clip_grad_norm_` 的 PyTorch 用法。你的 `test_clip.py` 就是把那段数学例子翻译成了可运行的断言代码。",
+      "5": "### 1. 这小步新增了什么\n\n这一步像是在你的“文字接龙工厂流水线”正式开工前，新加一个**学习率试车台**：固定只取 1-2 个 batch，用 3 个不同“油门力度”（学习率）各跑 50 步，快速记录 loss 是否下降、是否 NaN、grad_norm 大约多少，然后写进 `debug_checklist.md` 的 loss 异常区。  \n如果删掉它，你只能在完整训练几小时后才发现学习率选错——太小浪费 GPU，太大直接 NaN/震荡，返工成本很高。\n\n### 2. 通俗直觉 + 极小数字例子\n\n**学习率**就是“油门踩多深”；**梯度**是“发动机转速”，告诉你该往哪个方向调参数。  \n参数更新公式可以看成：`新参数 = 旧参数 - 学习率 × 梯度`。\n\n手算一个极小编例子：假设参数 `w=10`，当前梯度 `g=2`，恒定不变。\n\n- `lr=1e-5`：50 步总变化 `50 × 1e-5 × 2 = 0.001`，`w` 从 10 变到 9.999，几乎不动 → loss 曲线像水平线，**油门太小**。\n- `lr=3e-4`：50 步总变化 `50 × 3e-4 × 2 = 0.03`，`w` 从 10 变到 9.97，能观察到下降，**油门适中**。\n- `lr=1e-2`：50 步总变化 `50 × 1e-2 × 2 = 1.0`，`w` 从 10 变到 9，下降明显，**油门偏大**。\n- 如果极端 `lr=1`：50 步总变化 `50 × 1 × 2 = 100`，`w=10` 会直接变到 `-90`，loss 极易爆成 NaN，**爆缸**。\n\n所以这个实验不是细调，而是像修车师傅先三档试踩油门：确认哪个区间能开，再决定后续要不要细调。\n\n### 3. 本步增量代码\n\n假设 `step_17` 已提供 `get_model`、`get_loader` 和单步 `train_step`，这里只新增实验壳。\n\n```python\n# lr_sweep.py —— 本步新增：学习率敏感性试跑\nimport copy\nimport torch\nfrom pretrain import get_model, get_loader, train_step  # 前序已实现，不重写\n\ndef lr_sweep(lrs=(1e-5, 3e-4, 1e-2), steps=50, max_norm=1.0):\n    base_model = get_model()\n    loader = get_loader(batch_size=2)\n    x, y = next(iter(loader))          # 固定 1-2 个 batch，保证公平对比\n\n    print(\"lr      | loss0 | loss50 | nan | gnorm_mean\")\n    for lr in lrs:\n        model = copy.deepcopy(base_model)   # 每个实验从同一初始权重开始\n        opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.1)\n\n        gs = []\n        loss_start = None\n        for i in range(steps):\n            opt.zero_grad()\n            loss = train_step(model, x, y)  # 前序已实现：logits=GPTModel(x) + 交叉熵\n            loss.backward()\n            gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm)  # 沿用已加裁剪\n            opt.step()\n\n            if i == 0:\n                loss_start = loss.item()\n            gs.append(gnorm.item())\n\n        loss_end = loss.item()\n        nan_flag = torch.isnan(torch.tensor(loss_end)).item()  # True 表示已经爆 NaN\n        print(f\"{lr:.0e} | {loss_start:.3f} | {loss_end:.3f} | {nan_flag} | {sum(gs)/len(gs):.3f}\")\n```\n\n跑完后，把结果整理进 `debug_checklist.md` 的 loss 异常区，例如：\n\n| lr | loss0 | loss50 | 明显下降? | NaN? | grad_norm 均值 |\n|---|---:|---:|---|---:|---:|\n| 1e-5 | 10.2 | 10.1 | 否 | 否 | 0.01 |\n| 3e-4 | 10.2 | 5.8 | 是 | 否 | 0.42 |\n| 1e-2 | 10.2 | NaN | 先降后爆 | 是 | 1.00 |\n\n### 4. 原书翻页指引\n\n对应原书**附录 D.4 修改后的训练函数**，优先看其中学习率设置和 `train_model_simple` 的训练循环。  \n如果时间紧，先看 D.4 里“学习率设置”相关段落即可；D.1/D.2 的学习率预热与余弦衰减是后续可选优化，先不用细读。",
+      "6": "### 1. 这小步新增了什么  \n在「文字接龙工厂流水线」里，本步新增一张“故障分诊卡”写进 `debug_checklist.md`：把附录 C 中 3 道 shape/收敛/梯度相关习题的答案，整理成 **症状 → 原因 → 排查顺序 → 一键修复**。删掉它，以后遇到 shape 错、NaN、loss 不降，都得重新从零猜。\n\n### 2. 通俗直觉 + 极小数字例子  \n**新概念：故障分诊卡**  \n它不是模型零件，而是控制台旁的“红灯对照表”：看见红灯亮（症状），先查卡上指定传感器（排查顺序），再按卡上写的一步修好（一键修复）。\n\n数字手算两个最小例子：  \n- **形状错**：期望 `logits` 形状 `(2, 4, 50257)`，元素数 = `2 × 4 × 50257 = 402056`。  \n  如果某层误输出 `(2, 4, 50258)`，元素数 = `402064`。  \n  做 `logits.view(-1, 50257)` 时，`402064 % 50257 = 1 ≠ 0`，立即报错。  \n- **梯度裁剪**：参数梯度向量为 `[3.0, 4.0]`，L2 范数 = `√(9 + 16) = 5`。  \n  若 `max_norm=1.0`，缩放系数 = `1/5 = 0.2`，梯度变成 `[0.6, 0.8]`。\n\n### 3. 本步增量代码  \n前面已建好的 `assert_shape`、`has_nan`、`clip_grad_norm_` 直接复用，这里只新增“分诊卡条目”。\n\n```markdown\n# debug_checklist.md 新增：附录 C 3 题分诊卡\n\n## 案例 1（C.3.x 多头注意力 qkv 形状题）\n- 症状：qkv 后 view/reshape 报 `shape ... is invalid for input of size ...`\n- 原因：head_dim 不等于 d_out // num_heads\n- 排查顺序：先 print_shape(qkv) → 再断言 qkv.shape[-1] == 3 * num_heads * head_dim\n- 一键修复：assert d_out % num_heads == 0; head_dim = d_out // num_heads\n\n## 案例 2（C.4.x 交叉熵入口形状题）\n- 症状：CrossEntropyLoss 报 target size 不匹配\n- 原因：logits 仍是 (batch, seq_len, vocab_size)，没有展平成 (batch*seq_len, vocab_size)\n- 排查顺序：先确认 GPTModel 出口 logits.shape == (b, seq_len, vocab_size)\n  → 再确认损失入口 logits.view(-1, vocab_size) 和 y.view(-1) 的形状\n- 一键修复：logits.view(-1, vocab_size), y.view(-1)\n\n## 案例 3（C.4.x/D.3 梯度爆炸与 loss NaN 题）\n- 症状：loss=NaN，或 grad_norm 从 5.0 跳到 87.3/NaN\n- 原因：lr 过大，或个别参数梯度爆炸\n- 排查顺序：has_nan(logits) → 打印 loss 与 total_norm → 用 lr=1e-5, 3e-4, 1e-2 各跑 50 步对照\n- 一键修复：clip_grad_norm_(model.parameters(), 1.0)，并将 lr 降 10 倍\n```\n\n### 4. 原书翻页指引  \n对应原书 **附录 C 习题解答** 中 3.x/4.x 的维度题，以及 **附录 D.3 梯度裁剪**、**附录 D.4 修改后的训练函数**。现在优先看这三个答案/小节最划算：先看 3.x 的 qkv reshape，再看 4.x 训练入口形状，最后看 D.3/D.4 的梯度爆炸处理。",
+      "7": "## 增量微课：运行完整 smoke test 并生成最终交付物\n\n### 1. 这小步新增了什么  \n这步新增一个总检脚本 `smoke_test.py`。前面你分别造好了卡尺（`assert_shape`）、限力器（`clip_grad_norm_`）和维修记录（`debug_checklist.md`），现在把它们串进一条 2 个样本的短训练流水线里试车；删掉它，就无法一键确认这些调试件能联动。\n\n### 2. 通俗直觉 + 极小数字例子  \n**smoke test** 像工厂交付前的试车：不生产整批货，只投 2 个小零件，让它们依次经过每个工位，看会不会卡住、冒烟。  \n梯度裁剪的验证数字：假设某参数梯度是 `[3, 4]`（两个方向的力量），总力量 = `√(3²+4²)=5`；限力器上限 `max_norm=1`，于是缩放系数 = `1/5=0.2`；每个力量乘以 0.2 变成 `[0.6, 0.8]`，新总力量 = `√(0.6²+0.8²)=1`。所以 smoke test 末尾断言 `total_norm <= 1.0`，就是确认限力器确实把力量压到了上限内。\n\n### 3. 本步增量代码（仅新增/修改，约 20 行）  \n```python\n# smoke_test.py\nimport torch\nfrom pathlib import Path\nfrom debug_utils import assert_shape, has_nan          # 前序已建好\nfrom gpt_model import GPTModel, GPT_CONFIG_124M        # 前序已建好，若配置在 pretrain 则换导入\n\nB, T, V = 2, 8, GPT_CONFIG_124M[\"vocab_size\"]\nmodel = GPTModel(GPT_CONFIG_124M)\noptimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)\n\n# 用 2×8 假数据快速跑通；真实数据可换成 dataloader 的 next(iter(...))\nx = torch.randint(0, V, (B, T))\ny = torch.randint(0, V, (B, T))\nassert_shape(x, (B, T), \"x\")\nassert_shape(y, (B, T), \"y\")\n\nlogits = model(x)\nassert_shape(logits, (B, T, V), \"logits\")\nassert not has_nan(logits), \"logits 出现 NaN\"\n\nloss = torch.nn.functional.cross_entropy(logits.flatten(0, 1), y.flatten(0, 1))\noptimizer.zero_grad()\nloss.backward()\ntotal_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)\nprint(f\"loss={loss.item():.4f}, grad_norm_after_clip={total_norm:.4f}\")\nassert total_norm <= 1.0 + 1e-6, \"梯度裁剪未生效\"\n\n# 检查最终交付物：debug_checklist.md 五栏是否齐全\nchecklist = Path(\"debug_checklist.md\").read_text(encoding=\"utf-8\")\nrequired = [\"shape 错误\", \"loss 异常排查\", \"梯度裁剪\", \"学习率\", \"附录C\"]\nfor key in required:\n    assert key in checklist, f\"checklist 缺少: {key}\"\n\nprint(\"SMOKE TEST PASSED\")\n```\n\n运行顺序：先 `python debug_utils.py` 看工具自检，再 `python test_clip.py` 验证限力器，最后 `python smoke_test.py`。通过后，最终交付物就是 `smoke_test.py` + 已核对的 `debug_checklist.md`。\n\n### 4. 原书翻页指引  \n对应原书**附录D.3 梯度裁剪**和**附录D.4 修改后的训练函数**。现在优先看 **D.4 的 `train_model_simple` 修改版**，尤其 `if total_norm > max_norm` 和打印 loss/grad norm 那几行；再看 **5.2 训练 LLM** 的数据流，对照你刚喂给模型的 `x → logits` 形状检查。"
     },
     "autopilotIdx": 0,
     "mode": "autopilot"

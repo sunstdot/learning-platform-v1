@@ -1,309 +1,403 @@
 {
   "stepDetail": {
     "background": {
-      "problem": "当使用语言模型生成文本时，如果始终选择概率最高的下一个词（贪心解码），生成的文本往往容易陷入重复循环或过于单调，缺乏人类文本的自然多样性。",
-      "difficulty_without": "在聊天机器人、创意写作、故事生成等场景中，如果没有温度缩放和Top‑k采样等高级解码策略，模型会输出高度可预测、甚至不断重复相同短语的内容，无法满足用户对多样性和创作性的需求。",
-      "analogy": "可以把解码策略想象成从一盒巧克力中挑选一颗。贪心解码总是选最受欢迎的牛奶巧克力，每次都一样；温度缩放就像调节你对不同口味的兴趣，温度高时你愿意冒险尝试怪味巧克力；Top‑k采样则是事先把那些公认难吃的口味全部剔除，只在剩下最好的k种中随机挑选，既保留了惊喜又避开了灾难。"
+      "problem": "现在模型只会用贪心解码选最高分 token，生成文本容易重复、无聊，甚至陷入循环。我们需要给“文字接龙流水线”增加随机性开关，让生成既有多样性又不会胡言乱语。",
+      "difficulty_without": "如果没有 temperature 和 top-k，生成只能二选一：要么贪心太机械，要么全词表随机采样容易把“pizza”这种不合逻辑的词接到“every effort moves you”后面，语法和语义都会崩坏。",
+      "analogy": "继续把 GPT 想象成“文字接龙工厂流水线”：模型每个位置会给所有候选词打出原始 logits 分数。贪心解码是只让第一名上场；temperature 是控制“面试官看分数的严格程度”，越低越只看第一名；top-k 是先把候选名单截断到前 k 名，避免太多冷门词进入抽签环节。"
     },
     "knowledge_map": [
       {
         "id": "k1",
-        "name": "贪心解码与概率采样基础",
+        "name": "贪心解码 vs 概率采样",
         "depends_on": [],
-        "book_ref": "5.3.1",
-        "time_minutes": 15,
+        "book_ref": "5.3.1 Temperature scaling",
+        "why_now": "step_15 已经会调用 generate_text_simple，先要理解它为什么需要被替换。",
+        "time_minutes": 8,
         "mastery": "理解",
-        "quick_explain": "贪心解码每步取logits最高token；概率采样按softmax分布随机抽取，使生成更多样。",
-        "full_explain": "语言模型输出未经归一化的分数logits，通过softmax转为概率分布。贪心解码直接选择最高概率的token，每一步确定，但容易陷入单调循环。概率采样按照softmax概率分布随机选择下一个token，每个token被选中的机会与其概率成正比，从而引入多样性。实现时，先用`torch.softmax(logits, dim=-1)`得到概率，再用`torch.multinomial`根据该分布采样一个token索引。这种基础采样在温度等于1时等价于直接从模型原始输出分布中抽取。",
-        "deep_direction": "研究不同采样策略（如核采样）的理论基础，以及它们在避免尾部低概率噪声时的区别。"
+        "quick_explain": "贪心解码像每次只让第一名发言；概率采样像按成绩占比抽签，所有人都有机会。",
+        "full_explain": "模型每一步输出词表大小的 logits。贪心解码用 torch.argmax 选最大 logits 的 token，确定性高但容易重复。概率采样先把 logits 经 softmax 变成概率分布，再用 torch.multinomial 按概率抽一个 token。比如 logits=[2.0,1.0,0.1]，softmax 后约是 [0.66,0.24,0.10]，最高词被抽中概率只有 66%，而不是 100%。核心代码：\n```python\nprobs = torch.softmax(logits, dim=-1)\nnext_id = torch.multinomial(probs, num_samples=1)\n```",
+        "deep_direction": "可以继续看熵、困惑度与概率分布尖锐程度的关系，理解模型“确定度”。"
       },
       {
         "id": "k2",
-        "name": "Temperature Scaling（温度缩放）",
-        "depends_on": [
-          "k1"
-        ],
-        "book_ref": "5.3.1",
-        "time_minutes": 20,
-        "mastery": "能实现",
-        "quick_explain": "将logits除以温度参数后再softmax：温度→0趋向贪心；温度>1使分布更均匀，增加多样性。",
-        "full_explain": "温度缩放通过一个标量`temperature`控制分布的尖锐程度。计算方式：`scaled_logits = logits / temperature`，然后`probs = softmax(scaled_logits)`。\n- 温度=1时保持原分布。\n- 温度→0时，缩放后的logits中最大值被极度放大，softmax后近似one‑hot，采样几乎总是选最高概率token，退化为贪心解码。\n- 温度>1时，logits差异被压缩，分布更平坦，低概率token获得相对更高机会，生成更富创意但也更易出现不合理内容。实现代码：`if temperature > 0: logits = logits / temperature`，然后`probs = softmax(logits)`。注意通常需保证temperature>0。",
-        "deep_direction": "探索温度在其它领域（如知识蒸馏、对比学习）的类似作用，以及如何根据任务自动调节温度。"
+        "name": "logits 原始分数与 softmax 归一化",
+        "depends_on": [],
+        "book_ref": "5.3.1 Temperature scaling",
+        "why_now": "temperature 和 top-k 都直接操作 logits，必须知道它不是概率。",
+        "time_minutes": 8,
+        "mastery": "理解",
+        "quick_explain": "logits 是模型给每个候选词的原始分，可能正负且不归一；softmax 把它压成总和为 1 的概率。",
+        "full_explain": "模型最后一层输出 vocab_size 个分数，叫 logits。它们不是概率，可能为负、总和不为 1。softmax 公式 exp(x_i)/sum(exp(x_j))，特点是越大的分数被放大，越小的被压缩。比如 logits=[2.0,1.0,0.1]，softmax=[0.66,0.24,0.10]。如果 logits=[20.0,10.0,1.0]，softmax=[0.99995,0.000045,0.00000017]，几乎只选第一个。所以 logits 的绝对差距决定了 softmax 后的尖锐程度。理解这一点才能知道除以 temperature 为什么能改变随机性。",
+        "deep_direction": "了解数值稳定性（减去最大值）、log-softmax 与交叉熵损失的关系。"
       },
       {
         "id": "k3",
-        "name": "Top‑k 采样",
+        "name": "Temperature scaling 温度缩放",
         "depends_on": [
-          "k1"
+          "k2"
         ],
-        "book_ref": "5.3.2",
-        "time_minutes": 20,
+        "book_ref": "5.3.1 Temperature scaling",
+        "why_now": "这是本节第一个要写入 generate 的参数 temperature。",
+        "time_minutes": 12,
         "mastery": "能实现",
-        "quick_explain": "只保留概率最高的k个token，将其余token概率置零并重新归一化，然后从中采样，避免选中极低概率的劣质token。",
-        "full_explain": "Top‑k采样在概率采样之前先截断词汇表。做法：使用`torch.topk(logits, k)`获取前k大logits及其索引；然后创建一个与logits形状相同的张量，全部填充为极小值（如`-inf`），再将top‑k位置的logits填入，得到截断后的logits。或者更简单的方式：获得最低top‑k值`min_val = top_logits[:, -1]`，然后将logits中所有小于`min_val`的值设为`-inf`（即`logits[logits < min_val] = -inf`）。之后再应用softmax得到仅含top‑k的概率分布，最后用`multinomial`采样。这会限制模型只从相对安全的候选集中选择，避免“pizza”等离奇词，提高流畅度。k值越小，候选集越保守；k值越大越接近全词汇表采样。",
-        "deep_direction": "对比Top‑p（核）采样：按累积概率选择最小候选集，能根据每个步骤的不确定性动态调整截断阈值，可进一步研究其实现与优势。"
+        "quick_explain": "同一锅候选词，temperature 小会让高分词更突出；temperature 大会让概率更像平均分。",
+        "full_explain": "做法是 logits = logits / temperature，然后再 softmax 采样。T 越小，logits 被放大，softmax 越尖锐，接近贪心；T=1 是原始概率；T 越大，logits 差距被缩小，概率越平坦，冷门词机会增加。比如 logits=[2.0,1.0,0.1]：T=0.5 时概率约 [0.87,0.11,0.02]；T=2 时约 [0.46,0.28,0.26]。T→0 时，最大 logits 对应概率趋向 1，等价于 argmax。这就是 temperature→0 趋向贪心解码的原因。",
+        "deep_direction": "研究退火采样：生成过程中让 temperature 从高到低动态变化，先探索后稳定。"
       },
       {
         "id": "k4",
-        "name": "组合高级解码策略并封装generate函数",
+        "name": "Top-k 采样过滤长尾",
         "depends_on": [
-          "k2",
-          "k3"
+          "k2"
         ],
-        "book_ref": "5.3.3",
-        "time_minutes": 25,
+        "book_ref": "5.3.2 Top-k 采样",
+        "why_now": "只靠温度可能采样到“pizza”这种不合理词，需要限制候选池。",
+        "time_minutes": 12,
         "mastery": "能实现",
-        "quick_explain": "将温度缩放和Top‑k采样整合进一个统一的generate函数，支持参数空值默认行为（温度=1.0，top_k=None即关闭）。",
-        "full_explain": "在Listing 5.4中，`generate`函数循环生成max_new_tokens个新token。每步：获取上下文窗口`idx_cond`，模型前向计算得到logits（取最后一个时间步）。若top_k不为None，用`torch.topk`找到前k大值及其最低阈值`min_val`，将logits中小于min_val的替换为‑inf；若温度>0，则logits除以温度；然后softmax得到概率分布，通过`torch.multinomial`采样下一个token索引；若提供eos_id，遇到终止符可提前停止。最后将新token拼接到idx序列。该函数整合了两个策略，保证了灵活性，为生成创意文本提供了核心工具。",
-        "deep_direction": "在generate函数基础上增加top‑p（核）采样、重复惩罚等参数，构建一个功能完备的文本生成器，并对比不同策略在困惑度、多样性指标上的表现。"
+        "quick_explain": "top-k 是先把候选名单截断到前 k 个最高分词，低分词直接禁止入选。",
+        "full_explain": "top-k 采样先看 logits 里最大的前 k 个值，把第 k 大的值作为阈值，小于阈值的 logits 设为 -inf。softmax 后这些位置概率为 0。比如 logits=[3.0,2.0,1.0,0.0,-1.0]，top_k=3，阈值是 1.0，后两个被设为 -inf，softmax 只在原始前三名上重新分配。它避免极低概率的长尾词污染生成。实现核心：\n```python\ntop_logits, _ = torch.topk(logits, top_k)\nmin_val = top_logits[:, -1]\nlogits = torch.where(logits < min_val,\n                     torch.tensor(float('-inf')),\n                     logits)\n```",
+        "deep_direction": "对比 top-p 核采样：截断标准从固定个数改为累计概率阈值。"
+      },
+      {
+        "id": "k5",
+        "name": "组合 temperature + top-k 的 generate 函数",
+        "depends_on": [
+          "k3",
+          "k4"
+        ],
+        "book_ref": "5.3.3 对文本生成函数进行调整 / Listing 5.4",
+        "why_now": "最终交付的 generate.py 要把两个参数整合进逐 token 循环。",
+        "time_minutes": 15,
+        "mastery": "能优化",
+        "quick_explain": "先 top-k 过滤，再做温度缩放，接着 softmax 成概率，最后按概率抽下一个 token。",
+        "full_explain": "新 generate 与 generate_text_simple 结构相似，但循环中不再 argmax。每个 step：取最后位置 logits；如果 top_k 不为 None，先过滤；如果 temperature>0.0，再除以 temperature；然后 softmax 并用 multinomial 采样。还支持 eos_id 提前停止。核心代码：\n```python\nlogits = logits[:, -1, :]\nif top_k is not None:\n    top_logits, _ = torch.topk(logits, top_k)\n    min_val = top_logits[:, -1]\n    logits = torch.where(logits < min_val,\n                         torch.tensor(float('-inf')).to(logits.device),\n                         logits)\nif temperature > 0.0:\n    logits = logits / temperature\nprobs = torch.softmax(logits, dim=-1)\nidx_next = torch.multinomial(probs, num_samples=1)\n```",
+        "deep_direction": "扩展支持 top_p、repetition_penalty、beam search 等更高级解码。"
+      },
+      {
+        "id": "k6",
+        "name": "核采样 top-p 对比",
+        "depends_on": [
+          "k4"
+        ],
+        "book_ref": "延伸：原书 5.3.2 近旁未展开，常见 LLM 推理库均有 top_p",
+        "why_now": "核心概念里提到核采样，可作为 top-k 之后 10 分钟了解或实验。",
+        "time_minutes": 8,
+        "mastery": "了解",
+        "quick_explain": "top-k 固定人数，top-p 固定概率百分比；候选集大小会随分布自动变化。",
+        "full_explain": "top-p（核采样）不是保留固定 k 个，而是从高到低累加概率，直到累计概率达到 p，只保留这些 token。比如 probs=[0.5,0.3,0.15,0.04,0.01]，top_p=0.9 保留前两个后累计到 0.8，下一个 0.15 会使累计达 0.95，是否保留取决于实现；通常保留使累计首次 >=p 的候选。它比 top-k 的优势：概率集中时自动减少候选；分布平均时自动增加候选。实现可先 softmax、排序、cumsum、mask。",
+        "deep_direction": "阅读 Hugging Face Transformers 的 generate 参数文档，理解 top_p 与 top_k 同时使用时如何交互。"
       }
     ],
     "action_steps": [
       {
         "order": 1,
-        "action": "准备模型与分词器",
-        "detail": "加载预训练的GPT模型（如123M参数版本），并移至CPU，切换到eval模式。同时加载GPT‑2的分词器。\n```python\nimport tiktoken\nmodel.to(\"cpu\")\nmodel.eval()\ntokenizer = tiktoken.get_encoding(\"gpt2\")\n```",
+        "action": "运行贪心基线：确认 generate_text_simple 的确定性",
+        "detail": "在项目根目录新建临时脚本或 Jupyter cell，复用前序 gpt_model.py 中已经实现好的 GPTModel 和 generate_text_simple。不要重写模型。\n```python\nimport torch\nfrom gpt_model import GPTModel, generate_text_simple\nfrom tokenizer_utils import text_to_token_ids, token_ids_to_text\n\ntorch.manual_seed(123)\nmodel = GPTModel(GPT_CONFIG_124M)\nmodel.eval()\nstart = 'Every effort moves you'\nids = text_to_token_ids(start, tokenizer)\nout = generate_text_simple(model, ids, max_new_tokens=20, context_size=256)\nprint(token_ids_to_text(out, tokenizer))\n```python\n固定 seed 后重复运行，记录输出是否完全一样。这步只为了等下对比。",
         "related_knowledge": [
           "k1"
-        ]
+        ],
+        "book_tip": "对应原书 5.1.1 使用 GPT 生成文本，回顾贪心输出。"
       },
       {
         "order": 2,
-        "action": "实现基础的文本→token及token→文本转换函数",
-        "detail": "编写`text_to_token_ids`和`token_ids_to_text`辅助函数，以便将提示文本转为token序列，并将生成的token序列解码回可读文本。",
+        "action": "在 generate.py 中验证 temperature 对概率分布的影响",
+        "detail": "新建 generate.py，先写一个 scaled_softmax 工具函数，并用虚拟 logits 测试。不要用真实模型，先看概率表：\n```python\nimport torch\n\ndef scaled_softmax(logits, temperature=1.0):\n    return torch.softmax(logits / temperature, dim=-1)\n\nlogits = torch.tensor([[2.0, 1.0, 0.1, 0.05]])\nfor T in [0.1, 0.5, 1.0, 1.5]:\n    print(T, scaled_softmax(logits, T))\n```python\n记录最大概率如何随 T 变小而增大。",
         "related_knowledge": [
-          "k1"
-        ]
+          "k2",
+          "k3"
+        ],
+        "book_tip": "对应原书 5.3.1 Temperature scaling 前半段。"
       },
       {
         "order": 3,
-        "action": "实现贪心解码（generate_text_simple）并测试",
-        "detail": "基于之前的`generate_text_simple`函数，输入提示“Every effort moves”，观察生成文本。该函数每步用`torch.argmax`选择最高概率token。体会其重复性。",
+        "action": "实现 top_k_filter 工具函数并可视化掩码",
+        "detail": "继续在 generate.py 中实现 top_k_filter：\n```python\ndef top_k_filter(logits, top_k):\n    top_logits, _ = torch.topk(logits, top_k)\n    min_val = top_logits[:, -1]\n    return torch.where(logits < min_val,\n                       torch.tensor(float('-inf')),\n                       logits)\n```python\n用虚拟 logits 测试 top_k=3，打印过滤前、过滤后和 softmax 概率，观察低分词被排除。注意阈值是第 k 大的值。",
         "related_knowledge": [
-          "k1"
-        ]
+          "k2",
+          "k4"
+        ],
+        "book_tip": "对应原书 5.3.2 Top-k 采样前半段。"
       },
       {
         "order": 4,
-        "action": "实现基础概率采样",
-        "detail": "修改生成逻辑：用`torch.softmax(logits, dim=-1)`得到概率，再用`torch.multinomial`采样下一个token。运行几次并对比贪心输出，观察多样性增加但偶尔出现奇怪词汇。",
+        "action": "组装完整 generate 函数，支持 temperature、top_k、eos_id",
+        "detail": "在 generate.py 中实现 Listing 5.4 的核心 generate 函数。可从前序 gpt_model 导入 GPTModel，不要重写模型。逐 token 循环中：取 logits[:, -1, :] -> 可选 top_k_filter -> 可选除以 temperature -> softmax -> torch.multinomial。遇到 eos_id 则停止。注意 model.eval() 和 torch.no_grad()。",
         "related_knowledge": [
-          "k1"
-        ]
+          "k3",
+          "k4",
+          "k5"
+        ],
+        "book_tip": "对应原书 5.3.3 与 Listing 5.4。"
       },
       {
         "order": 5,
-        "action": "添加 Temperature 缩放逻辑",
-        "detail": "在softmax之前将logits除以温度参数。实现时注意保护：`if temperature > 0: logits = logits / temperature`。用不同温度（0.1, 0.5, 1.0, 1.5）生成文本，记录输出并分析：温度越低越确定性，温度越高越随机。",
+        "action": "编写 generate_experiments.py 对比多组参数",
+        "detail": "新建 generate_experiments.py，固定 seed 和 start_context，分别用 temperature=0.1/0.5/1.0/1.5 和 top_k=5/50 生成文本，每组打印参数与输出。可以统计每个生成的唯一 token 数或重复比例。保存结果到 results.txt 或 notebook。观察：低 T 更重复，高 T 更多样；top_k 小较保守，top_k 大更接近纯温度采样。",
         "related_knowledge": [
-          "k2"
-        ]
+          "k1",
+          "k3",
+          "k4",
+          "k5"
+        ],
+        "book_tip": "对应原书 5.3.3 末尾的对比测试思路。"
       },
       {
         "order": 6,
-        "action": "添加 Top‑k 筛选逻辑",
-        "detail": "在softmax之前，若top_k不为None，使用`top_logits, _ = torch.topk(logits, top_k)`获取前k个值，然后将logits中低于`min_val = top_logits[:, -1]`的值设为`-inf`。再执行softmax和采样。测试top_k=5和50时的文本质量差异。",
+        "action": "用极端参数验证 T→0 与 top_k=1 趋近贪心",
+        "detail": "在 generate_experiments.py 加两组：temperature=0.01 和 top_k=1。与第 1 步 generate_text_simple 输出对比，应该几乎一致。打印概率分布确认 temperature→0 时 softmax 变成近似 one-hot；top_k=1 时只有最高 logits 候选。",
         "related_knowledge": [
-          "k3"
-        ]
+          "k1",
+          "k3",
+          "k4",
+          "k5"
+        ],
+        "book_tip": "对应原书 5.3.1 关于 temperature 缩放极限的解释。"
       },
       {
         "order": 7,
-        "action": "合并 Temperature 和 Top‑k 到统一函数",
-        "detail": "按照Listing 5.4编写完整的`generate`函数，参数包含`temperature`和`top_k`，内部逻辑顺序：1) 获取上下文窗口；2) 模型前向计算；3) 若top_k≠None，执行top‑k截断；4) 温度缩放；5) softmax；6) multinomial采样；7) 拼接token；8) 可选的eos终止。确认函数与书代码一致。",
+        "action": "可选了解或实现核采样 top_p 作为扩展",
+        "detail": "如果时间允许，在 generate.py 加一个 top_p=None 参数，理解为主。先 softmax 得到概率，按从大到小排序，用 cumsum 找到超过 top_p 的截断位置，其余设为 -inf，再重归一化采样。不做硬性验收。",
         "related_knowledge": [
-          "k4"
-        ]
+          "k6"
+        ],
+        "book_tip": "延伸内容，原书未展开，可与 5.3.2 的 top-k 截断做对比理解。"
+      }
+    ],
+    "visual_todos": [
+      {
+        "id": "vis_1",
+        "title": "温度缩放概率分布变化动画",
+        "type": "interactive",
+        "trigger_after_action": 2,
+        "what_to_show": "一组固定 logits 的条形图。拖动 temperature 从 0.1 到 2.0，softmax 概率条从尖锐变平缓，最高 bar 的高度逐渐下降，同时显示 multinomial 抽签概率。",
+        "interactive_controls": [
+          "拖动 temperature 滑块",
+          "随机化 logits",
+          "切换显示 logits/probabilities"
+        ],
+        "why_it_helps": "让非科班直观看到温度不是改变模型，而是改变概率分布的尖锐度。",
+        "status": "todo"
       },
       {
-        "order": 8,
-        "action": "验证 Temperature 极限行为",
-        "detail": "设置temperature=0.001（或极小值），运行generate函数，输出应与贪心解码（argmax）完全一致。解释原因：温度趋近于0时，logits经缩放后最大值被极大强调，softmax近似one‑hot，采样几乎必选最大概率token。",
-        "related_knowledge": [
-          "k2"
-        ]
+        "id": "vis_2",
+        "title": "top-k 过滤截断流程图",
+        "type": "animation",
+        "trigger_after_action": 3,
+        "what_to_show": "候选词按 logits 从高到低排序，top_k 线以上的高亮，线以下的词变灰并标注 -inf，然后仅在高亮区进行 softmax 和抽签。",
+        "interactive_controls": [
+          "拖动 top_k 滑块",
+          "查看 top_k=1 时等于贪心",
+          "结合 temperature 看概率再分配"
+        ],
+        "why_it_helps": "理解“先过滤长尾，再在安全候选池里随机抽”的核心顺序。",
+        "status": "todo"
       },
       {
-        "order": 9,
-        "action": "对比实验：不同 temperature 的多样性",
-        "detail": "使用同一提示“Every effort moves”，temperature分别取0.1, 0.5, 1.0, 1.5各生成3次，将结果整理成表格，观察并记录：温度升高后词汇多样性增加，但也可能出现语法错误。",
-        "related_knowledge": [
-          "k2"
-        ]
+        "id": "vis_3",
+        "title": "同一 prompt 下解码策略对比面板",
+        "type": "interactive",
+        "trigger_after_action": 5,
+        "what_to_show": "左右两栏生成过程：一栏是 temperature=1.5 无 top_k，另一栏是 temperature=0.7 且 top_k=10。每一步显示候选词概率分布和实际选中 token，逐步生成文本。",
+        "interactive_controls": [
+          "选择 temperature",
+          "选择 top_k",
+          "单步执行生成"
+        ],
+        "why_it_helps": "帮助非科班看到多样性/质量权衡：参数不同，每一步“抽签范围”如何改变。",
+        "status": "todo"
+      }
+    ],
+    "micro_experiments": [
+      {
+        "title": "故意把 temperature 设为 0.01",
+        "change_what": "将 generate(..., temperature=0.01, top_k=None) 与 generate_text_simple 对比。",
+        "expected_effect": "生成文本几乎完全一样，重复性高。",
+        "why_it_matters": "说明 T→0 时 softmax 变得极尖锐，等价于 argmax。"
       },
       {
-        "order": 10,
-        "action": "对比实验：不同 top_k 的影响",
-        "detail": "固定temperature=1.0，top_k分别取5和50生成文本，对比流畅度和创造性。top_k=5时输出通常更安全、流畅但保守；top_k=50时允许更多选择，创造力提升但偶尔有离题词汇。",
-        "related_knowledge": [
-          "k3"
-        ]
+        "title": "故意把 top_k 设为 1",
+        "change_what": "将 generate(..., temperature=1.0, top_k=1) 与贪心解码对比。",
+        "expected_effect": "每次生成完全确定，和 generate_text_simple 相同。",
+        "why_it_matters": "说明 top_k=1 只保留最高 logits 候选，过滤后退化为贪心。"
       },
       {
-        "order": 11,
-        "action": "组合实验：temperature 和 top_k 联合调参",
-        "detail": "尝试temperature=0.7, top_k=40 与 temperature=1.2, top_k=10 两种配置，观察哪组生成效果更符合人类写作，讨论两个参数相互制约的关系。",
-        "related_knowledge": [
-          "k4"
-        ]
-      },
-      {
-        "order": 12,
-        "action": "保存代码为 generate.py 模块",
-        "detail": "将最终版`generate`函数与辅助函数整理到`generate.py`文件中，添加清晰的docstring，说明参数含义和默认值，并包含一个`if __name__ == \"__main__\":`块，演示如何调用和简单测试。",
-        "related_knowledge": [
-          "k4"
-        ]
+        "title": "故意把 temperature 调到 5.0 并关闭 top_k",
+        "change_what": "temperature=5.0, top_k=None。",
+        "expected_effect": "输出出现大量不合理词、语法混乱，甚至出现无关词如 pizza。",
+        "why_it_matters": "说明过度平滑概率分布会让冷门 token 被频繁抽中，多样性虽高但质量下降。"
       }
     ],
     "practice": [
       {
         "level": "复现",
-        "task": "严格按照Listing 5.4实现generate函数，并用提示“Every effort moves”生成3段文本（temperature=1.0, top_k=None），确保代码可运行。",
-        "hint": "注意logits的形状是(batch_size, seq_len, vocab_size)，取[:, -1, :]表示最后一个时间步。"
+        "task": "按 Listing 5.4 完成 generate 函数，确保从 gpt_model 复用 GPTModel，不重写模型结构。",
+        "hint": "先让 temperature=1.0、top_k=None 能跑通，再加 temperature 和 top_k 分支。"
       },
       {
         "level": "探索",
-        "task": "固定top_k=50，绘制temperature从0.1到2.0变化时生成文本的词汇重复率曲线，找出一个你认为平衡创意与流畅的最佳温度区间。",
-        "hint": "可以使用`Counter`统计重复token，计算重复token占比。"
+        "task": "对同一 start_context 分别运行 temperature=0.1/0.5/1.0/1.5，记录每组文本并统计高频 token。",
+        "hint": "固定 torch.manual_seed，每组生成 20~30 个 token 即可。"
       },
       {
         "level": "巩固",
-        "task": "实现一个`generate_with_nucleus`函数，在现有generate基础上增加top‑p（核采样）参数，并对比top‑k与top‑p在相同提示下的输出差异。",
-        "hint": "核采样需累积概率并动态确定截断数量，可参考torch.cumsum。"
+        "task": "用 Matplotlib 画出给定 logits 在 T=0.1/0.5/1.0/1.5 下的概率分布条形图。",
+        "hint": "使用同一个 logits tensor，针对每个 T 计算 softmax，然后画子图。"
       },
       {
         "level": "检验",
-        "task": "编写测试用例：1) 给定确定性seed，温度0.001结果与argmax完全一致；2) top_k=1时输出与argmax一致；3) 温度≤0时函数抛出合适异常。",
-        "hint": "使用`torch.manual_seed`固定随机性，`assert`比较序列。"
+        "task": "用固定 seed 对比 generate_text_simple、generate(temperature=0.01) 和 generate(top_k=1) 的输出。",
+        "hint": "三者应几乎一致；若有差异，检查是否模型未 eval 或采样前顺序有误。"
       },
       {
         "level": "创新",
-        "task": "为generate函数增加“重复惩罚”参数（repeat_penalty），在不影响整体分布的情况下降低已出现token的概率，并尝试生成一首短诗。",
-        "hint": "在softmax之前，对已出现在上下文中的token的logits减去一个惩罚因子。"
+        "task": "为 generate 添加 top_p 参数，并对比 top_p=0.9 与 top_k=10 在同一 prompt 下的生成差异。",
+        "hint": "先 softmax，再按概率排序和累加 sum，构造掩码。"
       }
     ],
     "self_test": {
       "concept": [
         {
-          "question": "什么是Temperature Scaling？它如何影响生成文本的多样性和确定性？",
-          "answer": "Temperature Scaling是将logits除以一个温度参数后再进行softmax。当温度趋近0时，概率分布趋向one-hot，采样几乎确定性地选择最高概率token（贪心解码）；温度=1时保持原始分布；温度>1时分布更均匀，增加采样多样性，但可能导致不合理输出。"
+          "question": "什么是 temperature scaling？为什么 temperature 趋近 0 时会趋向贪心解码？",
+          "answer": "temperature scaling 是把 logits 除以一个温度参数 T 后再做 softmax 采样。T 越小，logits 之间的差距被放大，softmax 后的概率分布越尖锐，最高分 token 的概率越来越接近 1，其他 token 接近 0，所以采样结果趋近于 argmax 的贪心解码。"
         },
         {
-          "question": "解释Top‑k采样的工作流程，并说明它如何提高文本质量。",
-          "answer": "Top‑k采样保留概率最高的k个token，将剩余token的概率置为0并重新归一化，然后从这k个候选中随机采样。这样可以过滤掉大量低概率且不合理的token，避免选择“垃圾”词，从而在保持一定多样性的同时提升生成文本的流畅度和逻辑性。"
+          "question": "top-k 采样中为什么要把低分词设为 -inf，而不是直接设为 0？",
+          "answer": "softmax 会先对 logits 取指数 exp(x)。直接设为 0，exp(0)=1，仍然会给低分词一些微小概率。设为 -inf 后 exp(-inf)=0，softmax 后这些位置的概率才是严格的 0，从而完全排除长尾 token。"
         },
         {
-          "question": "为什么temperature→0时，带概率采样的解码行为等价于贪心解码？",
-          "answer": "当temperature非常小时，logits被除以一个接近0的数，使得原始logits之间的差异被极度放大。softmax后，最大值对应的概率无限接近1，其他几乎为0。此时进行多项式采样，几乎100%会选择最高概率的那个token，效果与直接argmax相同。"
+          "question": "temperature 和 top-k 如何配合提升生成质量？",
+          "answer": "top-k 先负责“安全过滤”，只保留概率最高的 k 个候选词，避免模型采到极低概率的离谱词；temperature 再负责“调节随机度”，在安全候选池内部决定要多尖锐还是多平坦的概率分布。两者结合可以在多样性和连贯性之间取得平衡。"
         }
       ],
       "code": [
         {
-          "question": "补全以下代码：实现一个函数，接收logits张量和top_k参数，返回仅保留top‑k概率并归一化后的概率分布。\n```python\ndef top_k_probs(logits, top_k):\n    top_logits, _ = torch.topk(logits, top_k)\n    min_val = top_logits[:, -1]\n    logits = torch.where(logits < min_val, torch.tensor(float('-inf')), logits)\n    probs = torch.softmax(logits, dim=-1)\n    return probs\n```\n如果top_k大于词汇表大小应当如何处理？",
-          "answer": "上述代码正确。如果top_k大于词汇表大小，可以设置`top_k = min(top_k, logits.size(-1))`。`torch.topk`在k大于输入维度时会报错，需要先限制：`top_k = min(top_k, logits.size(-1))`。"
+          "question": "写一个函数，输入 logits 和 temperature，返回 softmax 概率。",
+          "answer": "\n```python\nimport torch\n\ndef scaled_softmax(logits, temperature=1.0):\n    if temperature <= 0.0:\n        raise ValueError('temperature must be > 0')\n    return torch.softmax(logits / temperature, dim=-1)\n```"
         },
         {
-          "question": "写出一个完整的next_token采样行：给定logits（形状[1, vocab_size]）和温度temperature，用`torch.multinomial`采样下一个token索引，要求先进行温度缩放。",
-          "answer": "```python\nif temperature > 0:\n    logits = logits / temperature\nprobs = torch.softmax(logits, dim=-1)\nnext_token = torch.multinomial(probs, num_samples=1)\n```"
+          "question": "给定 logits=[[2.0, 1.0, 0.1]]，分别计算 temperature=2.0 和 temperature=0.5 时的概率，并指出最大概率 token。",
+          "answer": "\n```python\nimport torch\nlogits = torch.tensor([[2.0, 1.0, 0.1]])\nfor T in [2.0, 0.5]:\n    probs = torch.softmax(logits / T, dim=-1)\n    print(T, probs, torch.argmax(probs, dim=-1))\n```python\n两种情况下最大概率 token 都是 index 0，但 T=0.5 时它的概率更高。"
         }
       ],
       "open": [
         {
-          "question": "在实际应用中（如对话系统），你会如何决定temperature和top‑k的默认值？请从产品需求和用户体验两个角度分析。",
-          "thinking_direction": "考虑用户场景：需要创意时（如故事创作）提高temperature和适当增大top‑k；需要准确事实时（如问答）降低temperature并搭配较小top‑k。还要考虑用户体验的流畅度、避免敏感或不适当内容；可以通过A/B测试和人工评估确定最佳参数组合，或者根据上下文动态调整。"
+          "question": "在实际应用中，你会如何为聊天机器人或故事生成器选择 temperature 和 top_k？为什么？",
+          "thinking_direction": "可以从任务目标出发：需要事实准确、低风险的场景倾向低 temperature 和较小 top_k；需要创意、脑暴、多版本输出的场景可以提高 temperature 并适当放宽 top_k。还要考虑模型规模、是否做过校准、用户是否允许重复等。"
         }
       ]
     },
     "debug_guide": {
       "common_bugs": [
         {
-          "symptom": "temperature设置为0时程序报错ZeroDivisionError或生成结果无意义。",
-          "cause": "直接除以0导致logits变为inf或nan。",
-          "fix": "在除以温度前检查：`if temperature > 0:`，或对极小温度（如<1e-6）退化为argmax。"
+          "symptom": "top_k 过滤后仍有低概率 token 被采样。",
+          "cause": "阈值取成了 top_logits[:, 0]（最大值）而不是第 k 大的 top_logits[:, -1]，或者过滤比较方向写反。",
+          "fix": "使用 top_logits[:, -1] 作为阈值，并确认 logits < min_val 的位置被设为 -inf。"
         },
         {
-          "symptom": "top‑k采样后，生成文本几乎完全重复贪心结果。",
-          "cause": "在top‑k截断前已经错误地使用了argmax，或top_k值设置太小（如k=1）。",
-          "fix": "确认在截断后进行softmax和multinomial采样，确保top_k > 1且未使用argmax。"
+          "symptom": "temperature=0 时出现除零或 NaN。",
+          "cause": "没有判断 temperature 是否大于 0，直接 logits / temperature。",
+          "fix": "仅当 temperature > 0.0 时执行缩放和采样；若 temperature=0，可直接退化为 argmax。"
         },
         {
-          "symptom": "添加top‑k后概率和为0或采样报错。",
-          "cause": "未正确处理被置为-inf的logits，直接softmax后得到nan；或multinomial遇到全零概率。",
-          "fix": "使用`torch.where(logits < min_val, -float('inf'), logits)`，确保-inf经softmax后概率为0，且至少一个token保留有限值（因k>=1）。"
+          "symptom": "torch.multinomial 报错 invalid multinomial distribution。",
+          "cause": "top_k 过滤后全部 logits 变成 -inf，或 top_k 大于 vocab_size，导致 softmax 后概率无效。",
+          "fix": "检查 top_k <= vocab_size，并保证至少有一个有限 logit；必要时在 softmax 前减去 max logit 提高稳定性。"
         },
         {
-          "symptom": "多次生成结果完全相同。",
-          "cause": "忘记设置随机种子或模型在eval模式下未关闭dropout（影响较小），但关键是采样前未调用`torch.manual_seed`生成变化或forgot `torch.multinomial`本身是随机的。",
-          "fix": "确保没有在前级固定随机种子，或每次生成使用不同的seed；检查确实调用了`torch.multinomial`而不是argmax。"
-        },
-        {
-          "symptom": "top‑k截断后生成文本出现大量重复无意义词汇。",
-          "cause": "top_k值过大，接近词汇表大小，效果几乎等于无截断的纯概率采样，低概率token依然被选中。",
-          "fix": "减小top_k（如10~40），并适当配合temperature调节。"
+          "symptom": "同样 seed 下每次生成结果不同。",
+          "cause": "模型未调用 model.eval()，dropout 仍在训练模式下生效；或没有固定 torch.manual_seed；或采样时没有 with torch.no_grad()。",
+          "fix": "调用 model.eval()，设置 torch.manual_seed(seed)，并用 with torch.no_grad() 包裹前向 logits 计算。"
         }
       ],
       "performance_checklist": [
-        "确保在每次生成新token时，上下文窗口截取正确（只取最后context_size个token）",
-        "温度参数必须是正数，0或负值需特殊处理",
-        "top_k参数不得超过词汇表尺寸，最好在0 < top_k <= vocab_size范围内",
-        "使用`torch.no_grad()`包裹模型推理，节省显存并加速",
-        "运行多次对比实验时重置随机种子或记录种子以保证结果可复现"
+        "是否用 torch.no_grad() 包裹 logits 前向计算。",
+        "是否每次只取当前最后位置 logits[:, -1, :]。",
+        "是否先 top-k 过滤，再除以 temperature，再做 softmax。",
+        "对比实验是否固定 seed 和 start_context。",
+        "是否处理 eos_id 提前停止，避免无意义地生成到 max_new_tokens。"
       ]
     },
     "related_reading": {
       "must_read": [
         {
-          "chapter": "5.3.1 Temperature scaling",
-          "title": "温度缩放",
-          "why": "详细解释了温度参数如何改变softmax分布，并提供了从贪心到概率采样的过渡实例。"
+          "chapter": "5.3.1",
+          "title": "Temperature scaling",
+          "why": "理解为什么 logits 除以 temperature 能改变采样随机性，以及 T→0 趋向贪心解码。"
         },
         {
-          "chapter": "5.3.2 Top‑k 采样",
-          "title": "Top‑k采样",
-          "why": "展示了如何通过截断低概率token来平衡生成多样性与质量，包含图示和代码示例。"
+          "chapter": "5.3.2",
+          "title": "Top-k 采样",
+          "why": "理解过滤长尾 token 的实现方式，以及它与温度采样的互补关系。"
         },
         {
-          "chapter": "5.3.3 对文本生成函数进行调整",
-          "title": "整合Temperature和Top‑k",
-          "why": "Listing 5.4是本次练习要实现的核心代码，本节将所有概念组合成完整的generate函数。"
+          "chapter": "5.3.3",
+          "title": "对文本生成函数进行调整",
+          "why": "直接给出 Listing 5.4 的 generate 代码，是本步骤交付的核心。"
         }
       ],
       "optional": [
         {
-          "chapter": "5.1 生成式文本模型的评估",
-          "title": "文本生成损失的计算",
-          "why": "理解如何用困惑度等指标客观评估不同解码策略下生成文本的质量。"
+          "chapter": "5.1.1",
+          "title": "使用 GPT 生成文本",
+          "why": "回顾 generate_text_simple 与 tokenizer 工具函数，便于做基线对比。"
         },
         {
-          "chapter": "5.2 训练 LLM",
-          "title": "预训练循环",
-          "why": "巩固模型训练背景知识，有助于理解模型输出logits的来源。"
-        },
-        {
-          "chapter": "1.7 构建大语言模型",
-          "title": "本书三大阶段概述",
-          "why": "从宏观视角理解当前任务在整个LLM学习路径中的位置。"
+          "chapter": "5.6",
+          "title": "本章摘要",
+          "why": "快速复习贪心解码、温度缩放和 top-k 之间的关系。"
         }
       ],
       "extend": [
         {
-          "chapter": "论文：The Curious Case of Neural Text Degeneration (Holtzman et al., 2020)",
-          "title": "核采样（Top‑p）论文",
-          "why": "介绍了Top‑p采样的理论依据，以及与Top‑k的对比，是进一步优化解码策略的必读文献。"
+          "chapter": "5.4",
+          "title": "在 PyTorch 中加载和保存模型权重",
+          "why": "后续若要用训练过的权重测试解码策略，需要保存和加载模型。"
         },
         {
-          "chapter": "Hugging Face Blog: How to generate text",
-          "title": "使用不同解码策略生成文本的指南",
-          "why": "提供了实用代码片段和参数调优经验，帮助你快速拓展到Beam Search、重复惩罚等高级技术。"
-        },
-        {
-          "chapter": "OpenAI API文档：Chat completions 参数参考",
-          "title": "temperature和top_k在商业API中的实践",
-          "why": "理解工业级产品中这些参数的标准用法和默认值，为工程落地提供参考。"
+          "chapter": "5.5",
+          "title": "从 OpenAI 加载预训练权重",
+          "why": "加载真实 GPT-2 权重后再测 temperature 和 top-k，会更接近实际 LLM 体验。"
         }
       ]
     },
+    "book_excerpts": [
+      {
+        "id": "chunk_069",
+        "heading": "5.在无标记数据集上进行预训练",
+        "chapter_path": [],
+        "content_type": "concept",
+        "excerpt": "本章涵盖以下内容：\n\n+ **计算训练集和验证集的损失，以评估训练过程中大型语言模型生成文本的质量**\n+ **实现训练函数并预训练大语言模型**\n+ **保存和加载模型权重以便继续训练大语言模型**\n+ **从OpenAI加载预训练权重**\n\n\n-----\n\n\n- [5.1 生成式文本模型的评估](#51-生成式文本模型的评估)\n  - [5.1.1 使用 GPT 生成文本](#511-使用-gpt-生成文本)\n  - [5.1.2 文本生成损失的计算](#512-文本生成损失的计算)\n  - [5.1.3 计算训练集和验证集的损失](#513-计算训练集和验证集的损失)\n- [5.2 训练 LLM](#52-训练-llm)\n- [5.3 通过解码策略控制生成结果的随机性](#53-通过解码策略控制生成结果的随机性)\n  - [5.3.1 Temperature scaling](#531-temperature-scaling)\n  - [5.3.2 Top-k 采样](#532-top-k-采样)\n  - [5.3.3 对文本生成函数进行调整](#533-对文本生成函数进行调整)\n- [5.4 在 PyTorch 中加载和保存模型权重](#54-在-pytorch-中加载和保存模型权重)\n- [5.5 从 OpenAI 加载预训练权重](#55-从-openai-加载预训练权重)\n- [5.6 本章摘要](#56-本章摘要)\n\n\n\n-----\n\n\n\n在之前的章节中，我们实现了数据采样、注意力机制，并编写了 LLM 的架构。本章的核心是实现训练函数并对 LLM 进行预训练，..."
+      },
+      {
+        "id": "chunk_070",
+        "heading": "5.1 生成式文本模型的评估",
+        "chapter_path": [
+          "5.在无标记数据集上进行预训练"
+        ],
+        "content_type": "concept",
+        "excerpt": "本章开篇，我们将基于上一章的代码设置 LLM 进行文本生成，并讨论如何对生成文本质量进行评估的基本方法。而本章剩余部分的内容请参考图5.2。\n\n<div style=\"text-align: center;\">\n    <img src=\"Image/chapter5/figure5.2.png\" width=\"75%\" />\n</div>\n\n如图 5.2 所示，接下来的小节我们首先简要回顾上一章末尾的文本生成过程，然后深入探讨文本评估及训练和验证损失的计算方法。"
+      },
+      {
+        "id": "chunk_071",
+        "heading": "5.1.1 使用 GPT 生成文本",
+        "chapter_path": [
+          "5.在无标记数据集上进行预训练",
+          "5.1 生成式文本模型的评估"
+        ],
+        "content_type": "procedure",
+        "excerpt": "在本节中，我们会先通过对 LLM 的设置简要回顾一下第四章中实现的文本生成过程。在开始这项工作之前，我们首先使用第 4 章中的 GPTModel 类和 GPT_CONFIG_124M 配置字典初始化 GPT 模型，以便在后续章节对其进行评估和训练：\n\n```python\nimport torch\nfrom chapter04 import GPTModel\nGPT_CONFIG_124M = {\n    \"vocab_size\": 50257,\n    \"context_length\": 256,        #A\n    \"emb_dim\": 768,\n    \"n_heads\": 12,\n    \"n_layers\": 12,\n    \"drop_rate\": 0.1,             #B\n    \"qkv_bias\": False\n}\ntorch.manual_seed(123)\nmodel = GPTModel(GPT_CONFIG_124M)\nmodel.eval()\n\n#A 我们将上下文长度从1024个token缩短到256个token\n#B 将 dropout 设置为 0 是一种常见的做法\n```\n\n在之前定义的 GPT_CONFIG_124M 配置字典中，我们唯一的调整是将上下文长度（context_length）减少到 256 个 token。此项调整降低了模型训练的计算需求，使得可以在普通笔记本电脑上进行训练。\n\n参数量为 1.24 亿的 GPT-2 模型最初被配置为可处理最多 1024 个 token。本章结束时，我们将更新上下文大小设置，并加..."
+      },
+      {
+        "id": "chunk_083",
+        "heading": "5.3.3 对文本生成函数进行调整",
+        "chapter_path": [
+          "Listing 5.3 The main function for pretraining LLMs",
+          "5.3 通过解码策略控制生成结果的随机性"
+        ],
+        "content_type": "procedure",
+        "excerpt": "前两节介绍了两种增加 LLM 生成文本多样性的概念：`temperature scaling`和`top-k 采样`。本节中，我们将这两个概念整合并加入到之前用于生成文本的`generate_simple`函数中，从而创建一个新的`generate`函数：\n\n```python"
+      }
+    ],
     "learning_radar": {
       "experts": [
         {
@@ -433,18 +527,13 @@
   },
   "aiCache": {
     "autopilot": {
-      "0": "我们来一步步拆解这个操作。放心，我不会一上来就抛概念，而是像老师在白板前边画图边讲，让你先听懂“为什么做”，再明白“怎么做”。\n\n---\n\n## 1. 生活化类比：请一位作家来写故事\n\n假设你是一位杂志社编辑，现在要做一件事：  \n找一位已经训练好的作家（**预训练模型**），让他根据你给的开头，接下去写几句话。  \n\n这位作家原本是在一座“超级计算机工厂”（**GPU**）里工作的，那里算力强、速度极快。但你现在手头只有普通的办公桌（**CPU**），所以得把他请到普通办公桌上来写作。  \n\n同时，你要对他说：“现在是正式写稿时间，请集中精神创作，不要再学习新的写作技巧了。”这就是让他进入 **eval（评估/创作）模式**，而不是继续学习新样本。  \n\n最后，作家不认识人类的文字，只认识数字编号。所以你需要一本 **词典（分词器）**，把你要给他的故事开头（例如“今天天气”）翻译成一串数字编号，他看完这些数字，才能接下去写。\n\n---\n\n## 2. 用最少专业词讲清楚到底要做什么\n\n这一步一共做了三件小事：\n\n1. **把模型搬到 CPU 上**（`model.to(\"cpu\")`）  \n   - 我们通常用 `model` 这个变量表示一个已经下载好的语言模型。  \n   - `\"cpu\"` 是中央处理器，就是电脑的通用计算核心。  \n   - 这行代码的意思是：不管模型之前在哪里（可能在显存里），现在强制把它放到内存和 CPU 里运算，适合普通电脑、没有独立显卡的环境。\n\n2. **让模型进入 eval 模式**（`model.eval()`）  \n   - 模型有两种状态：训练（`train`）和评估/测试（`eval`）。  \n   - `eval()` 会固定住模型内部的某些随机行为（比如 dropout，可以暂时理解为一种“训练时的小睡”），让每次输出结果完全由输入决定，不会再随机变化。生成文本时我们就要这种确定、稳定的状态。\n\n3. **加载分词器**（`tiktoken.get_encoding(\"gpt2\")`）  \n   - 分词器就像一个双向字典：  \n     - 把人类文字 → 一串整数（编码）  \n     - 把整数串 → 人类文字（解码）  \n   - `tiktoken` 是 OpenAI 给 GPT 模型配套的分词工具，速度快。  \n   - `get_encoding(\"gpt2\")` 就是拿来 GPT-2 模型专用那本“词典”。\n\n最终效果：我们得到了一个在 CPU 上、处于创作模式的模型 (`model`)，以及一个能把文字和数字互相转换的工具 (`tokenizer`)。接下来就可以把任何一句话变成数字喂给模型，让它续写了。\n\n---\n\n## 3. 类比和专业术语一一对应\n\n| 生活化类比                     | 专业术语                     | 通俗解释                                       |\n| ------------------------------ | ---------------------------- | ---------------------------------------------- |\n| 作家                           | 模型（model）                | 一个学会了语言文字规律的神经网络程序           |\n| 超级计算机工厂                 | GPU（显卡）                  | 并行计算能力极强的硬件，训练模型用它           |\n| 普通办公桌                     | CPU                          | 我们普通电脑的处理器，也能运行模型，只是慢一些 |\n| 把作家请到办公桌上             | `model.to(\"cpu\")`            | 将模型的数据和计算移动到内存和 CPU 上          |\n| 让作家专心写作，不再新学技巧   | `model.eval()`               | 固定某些训练时才使用的随机机制，进入测试/生成状态 |\n| 词典，把文字翻成数字           | 分词器（tokenizer）          | 文本↔整数编号序列的转换工具                    |\n| 词典的某一篇章（GPT-2 专用版） | `tiktoken.get_encoding(\"gpt2\")` | 加载 GPT-2 模型使用的具体编码规则              |\n\n---\n\n## 4. 很小的数字例子：分词器怎么把文字变成数字\n\n假设我们有一句简单的话：`\"Hello world\"`。  \n用 GPT-2 分词器处理后，会得到一串数字，比如：`[15496, 995]`。\n\n那模型为什么会认识这两个数字呢？  \n因为训练时，所有单词（或子词）都被编进了词典。“Hello”可能就在词典的第 15496 号位，“ world”（注意前面带空格）在第 995 位。\n\n我们来看一个更直观的中文例子（GPT-2 分词器主要面向英文，但我们依然可以观察它的分拆）：\n- 输入：`\"你好世界\"`\n- 分词结果可能是：`[24466, 111, 232, 13146, 115]`  \n  这其中往往会把中文字拆成字节级别的编码，因为 GPT-2 的词典里原始中文词不多。\n\n**完整的小例子**（伪代码级演示，不是实际代码）：\n```\n文字: \"a cat\"\n分词后: [64, 3797]\n反过来数字还原: 64  → \"a\"\n               3797 → \" cat\"   (注意前导空格)\n合起来还是 \"a cat\"。\n```\n\n这个转换过程就叫**编码（encode）**，反向叫**解码（decode）**。\n\n---\n\n## 5. 可运行代码及逐行中文注释\n\n下面的代码假设你已经有一个类似 `model` 的 GPT 模型变量（比如通过 `transformers` 库加载了 GPT2），现在只显示“准备模型与分词器”这一步的完整可运行版本，并加上详细注释。\n\n```python\n# 1. 导入分词器工具 tiktoken（如果没有安装，需要先 pip install tiktoken）\nimport tiktoken\n\n# 2. ！！！假设之前已经加载了模型，例如：\n# from transformers import GPT2LMHeadModel\n# model = GPT2LMHeadModel.from_pretrained(\"gpt2\")  # 下载并加载 GPT-2 模型（124M 参数版）\n# 这里 model 已经存在，所以我们直接操作它。\n\n# 3. 把模型搬到 CPU 上\n#    .to() 是 PyTorch/TensorFlow 里用来移动“计算单元”的方法。\n#    \"cpu\" 参数表示使用中央处理器。如果你的电脑没有 GPU，这行其实也可以不写，\n#    但为了明确，我们就加上。\nmodel.to(\"cpu\")\n\n# 4. 切换到 eval（评估）模式\n#    这是 PyTorch 的特色方法，它会通知模型中所有层：“我们现在是测试/生成阶段”。\n#    效果：关闭 Dropout、固定 BatchNorm 的统计量等，保证输出稳定可复现。\nmodel.eval()\n\n# 5. 加载 GPT-2 的分词器\n#    tiktoken.get_encoding(\"gpt2\") 会返回一个编码器对象，里面已经内置了 GPT-2 的“词典”。\n#    这个词典里每个“词”都有一个对应的整数 ID。\ntokenizer = tiktoken.get_encoding(\"gpt2\")\n\n# 6. 验证一下分词器能不能用（这一行不是步骤必需的，但可以让你看到效果）\ntest_text = \"Hello world\"\ntokens = tokenizer.encode(test_text)          # 文字 → 数字列表\nprint(f\"'{test_text}' 的分词结果: {tokens}\")  # 输出例如: [15496, 995]\nprint(f\"数字转回文字: {tokenizer.decode(tokens)}\")  # 应该输出原句\n```\n\n**运行说明**：  \n- 你需要先安装 `tiktoken` 和 `transformers` 库：`pip install tiktoken transformers`  \n- 第 2 步的模型加载代码在实际项目中通常会写在最开始，这里我们把它作为注释展示逻辑。  \n- 如果你有 GPU 且想用它，`model.to(\"cpu\")` 可以改写为 `model.to(\"cuda\")`，但本教程要求 CPU，所以就写 `\"cpu\"`。\n\n执行完这几行后，你的 `model` 和 `tokenizer` 就准备好了，可以进入下一步——也就是让模型根据某个开头文本，用 temperature 和 top-k 这些策略来生成多样化的句子。\n\n---\n\n希望这样从“请作家写作”这个比喻一路拆解下来，你已经能把这段代码和背后的意图对应起来了。下一步我们就会用这个准备好的作家（模型）和词典（分词器），尝试写出不同风格的句子。",
-      "1": "咱们今天这一步的任务很轻巧，就是给咱们的“翻译官”配两个顺手的小工具。你已经把 GPT‑2 的分词器加载好了（`tokenizer = tiktoken.get_encoding(\"gpt2\")`），现在我们只是把它最常用的两个功能包装成方便调用的函数，为后面调节 temperature 和 top‑k 做好准备。\n\n---\n\n## 1. 生活化类比\n\n想象你要和一个只看数字的朋友交流。你有一本《中英数字密码本》，里面把每个汉字、单词都对应一个唯一的数字，比如“我”是 15496，“爱”是 11，“编程”可能是 12345。你想对他说“我爱编程”，就要先把这句话翻成一串数字 [15496, 11, 12345]，他才能理解。反过来，他回给你一串数字 [42, 999]，你也得翻译成中文才能看懂。\n\n我们这里的 **分词器（tokenizer）** 就是这本密码本。  \n- `text_to_token_ids` 函数：把自然语言（如“我爱编程”）翻译成数字序列（token ID 列表），喂给模型。  \n- `token_ids_to_text` 函数：把模型吐出的数字序列（token ID 列表）翻译回人读的文字，让你看懂。\n\n这就是“文本 ↔ token”转换的桥梁，没有它，你给模型的提示和模型给你的输出都是看不懂的数字。\n\n---\n\n## 2. 这一步到底要做什么\n\n你已经有 `tokenizer` 对象了，它自带两个核心方法：\n\n- `tokenizer.encode(文本)` → 返回一个整数列表，每个整数就是一个 **token ID**（可以理解成词汇表中的编号）。\n- `tokenizer.decode(整数列表)` → 返回一个字符串，把那些编号翻译回对应的文字。\n\n我们要写的两个辅助函数，本质上就是给这两个方法穿上一件“方便外套”，调用的时候不用每次都写对象名，而且还能做一些小处理（比如去掉解码结果末尾可能多余的空格，不过 tiktoken 已经处理得很好，我们主要就是封装一下）。\n\n**这步新增了什么？**  \n对于零基础来说，*新增*的不是知识，而是*编程习惯*：把重复使用的功能写成函数，让后面的代码更清晰、不易出错。因为后面生成文本时，我们要频繁地把用户输入的提示转成 token 去喂模型，再把模型生成的 token 转成文字展示出来。现在写好这两个函数，后面就能直接调用了。\n\n---\n\n## 3. 类比和术语一一对应\n\n| 生活场景                         | 技术术语                     |\n|----------------------------------|------------------------------|\n| 把中文句子翻成数字序列           | `tokenizer.encode(text)` → token ID 列表 |\n| 把数字序列翻回中文句子           | `tokenizer.decode(token_ids)` → 字符串 |\n| 《中英数字密码本》               | 分词器（tokenizer），这里是 GPT‑2 的 tiktoken 分词器 |\n| 一个单词或标点对应的数字         | 一个 token ID（整数）        |\n| 一串数字                         | token ID 列表（list of int）  |\n| 工具函数                         | `text_to_token_ids` 和 `token_ids_to_text` |\n\n---\n\n## 4. 一个小的数字例子逐步算出来\n\n假设我们想处理的句子是：`\"Hello, world!\"`\n\n1. 把它送入 GPT‑2 分词器的 `encode` 方法：\n   ```python\n   ids = tokenizer.encode(\"Hello, world!\")\n   # 结果可能是 [15496, 11, 995, 0]   （真实数字会因版本略有不同，以实际运行为准）\n   ```\n   - `15496` 对应单词 \"Hello\"\n   - `11` 对应逗号 \",\"\n   - `995` 对应 \" world\"（注意前面有个空格）\n   - `0` 对应一个特殊符号，表示“文本结束”（`<|endoftext|>`），是 GPT‑2 自动加上的，我们通常不需要它，后面解码时会忽略。\n\n2. 如果我们把上面这个列表 `[15496, 11, 995, 0]` 送给 `tokenizer.decode()`：\n   ```python\n   text = tokenizer.decode([15496, 11, 995, 0])\n   # 得到 \"Hello, world!\" （通常末尾会有一个结束符显示，但 tiktoken 会把特殊 token 解码成空字符串，所以看起来是干净的文本）\n   ```\n\n3. 现在使用我们的辅助函数 `text_to_token_ids` 和 `token_ids_to_text`：\n   ```python\n   prompt = \"Hello, world!\"\n   token_ids = text_to_token_ids(prompt)          # 得到 [15496, 11, 995, 0]\n   recovered_text = token_ids_to_text(token_ids)  # 得到 \"Hello, world!\"\n   ```\n   完美来回转换。\n\n**为什么不用 `str` 直接传给模型？**  \n因为 GPT 模型内部只能看懂整数，每一个嵌入向量（embedding）都是根据 token ID 去查表的。所以文本必须先变数字，模型输出也是数字，我们必须再变回来。\n\n---\n\n## 5. 可运行代码（最小示例，中文注释）\n\n```python\nimport tiktoken\n\n# 你已经有了这个分词器\ntokenizer = tiktoken.get_encoding(\"gpt2\")\n\ndef text_to_token_ids(text):\n    \"\"\"\n    把自然语言文本转换成 token ID 列表。\n    输入：一个字符串（例如 \"你好，世界！\"）\n    输出：一个整数列表（例如 [35282, 213, 679, ...]）\n    \"\"\"\n    # tokenizer.encode 直接返回整数列表\n    token_ids = tokenizer.encode(text)\n    return token_ids\n\ndef token_ids_to_text(token_ids):\n    \"\"\"\n    把 token ID 列表转换回可读文本。\n    输入：一个整数列表（例如 [35282, 213, 679, ...]）\n    输出：一个字符串\n    \"\"\"\n    # tokenizer.decode 把整数列表变成字符串\n    text = tokenizer.decode(token_ids)\n    return text\n\n# ---- 测试一下 ----\nif __name__ == \"__main__\":\n    test_sentence = \"今天天气很好，适合学习深度学习。\"\n    ids = text_to_token_ids(test_sentence)\n    print(\"编码后的 token ID 列表：\", ids)\n    recovered = token_ids_to_text(ids)\n    print(\"解码回来的文本：\", recovered)\n```\n\n**运行结果示例**（数字只做示意，每次运行相同）：\n```\n编码后的 token ID 列表： [35282, 213, 679, 1963, 213, 220, 12445, 11460, 18585, 220, 14264, 2506, 13]\n解码回来的文本： 今天天气很好，适合学习深度学习。\n```\n\n**代码解释**（逐行）：\n- 第 1 行：导入 `tiktoken`，这是 GPT‑2 分词器的库，你已经用过。\n- 第 4 行：加载 GPT‑2 的分词器（已学，不再展开）。\n- 第 6～14 行：定义 `text_to_token_ids`，把字符串转为 ID 列表，只用一行 `encode`。\n- 第 16～24 行：定义 `token_ids_to_text`，把 ID 列表转回字符串，只用一行 `decode`。\n- 第 27～33 行：写一个简单的测试，验证来回转换后文字不变。\n\n---\n\n有了这两个工具，后面我们给模型传入“今天的天气”这样的提示，就可以先用 `text_to_token_ids` 把它变成数字列表，然后喂给模型。模型生成的新 token 也是数字，再交给 `token_ids_to_text` 变成你读得懂的文字。  \n这就为接下来调节 temperature 和 top‑k 的“高级解码策略”搭好了桥梁。",
-      "2": "你已经用“贪心解码”跑通了模型，发现它经常重复、呆板，对不对？ 这就像一个人说话，每句话只敢选最熟悉的词，结果反反复复就是那几句。 现在我们要给它装上两个“旋钮”，让它既能大胆发挥，又不至于胡说八道。\n\n---\n\n## 1. 生活化类比：点菜与冒险\n\n想象你要在一家巨大的餐厅里点菜。 菜单上有 5 万道菜（就像词典里的 5 万个 token），每一道菜对你都有一个“点击率”预测——模型输出的一组原始分数（logits）告诉你每个菜有多值得点。\n\n- **贪心解码**就好比你每次只点“预测点击率”最高的那道菜。 结果一顿饭下来，你可能整桌都是蛋炒饭，因为蛋炒饭每次都是最高分，毫无新意。\n\n- **Temperature 缩放**相当于你把菜单上“分数”的差距拉大或缩小。  \n  - 温度很低（接近 0），分数差异被放大，最高的那道菜几乎会是唯一选择——特别保守，就像在冰水里游泳，你只敢待在岸边。  \n  - 温度很高（比如 2），分数差异被抹平，原来低分的菜也和高分菜看起来差不多——你变得“疯狂”，什么菜都敢试，可能点出黑暗料理。  \n  - 温度 = 1，不改变原味，原原本本。\n\n- **Top‑k 采样**相当于你决定：“我只看排名前 k 的菜，其他菜根本不考虑。” 比如 k=50，你就只在预测最好的 50 道菜里随机挑一道，既能保证质量，又保留惊喜。\n\n把这两个旋钮组合起来，你就能控制生成文本的“靠谱度”和“脑洞大小”。\n\n---\n\n## 2. 这一步到底要做什么？\n\n我们需要把之前 `generate_text_simple` 中那一行：\n```python\nnext_token = torch.argmax(next_token_logits, dim=-1, keepdim=True)\n```\n（这句话的意思是：找出概率最高的那个 token，直接用它做下一个词）  \n替换成一套更灵活的选词流程：\n\n**第 1 步：温度缩放**  \n用温度系数 `temperature` 调整模型输出的原始分数（logits）。  \n公式：`scaled_logits = logits / temperature`  \n- 这样做的效果在后续转成概率时才会显现。\n\n**第 2 步：Top‑k 过滤**  \n只保留缩放后分数最高的 `top_k` 个 token，把其余 token 的分数设为 `-inf`（负无穷）。  \n这样一来，那些被淘汰的 token 之后再也不会被选中（概率变成 0）。\n\n**第 3 步：用 softmax 把最终分数转成概率**  \n你已经遇到过 softmax（把一串数变成总和为 1 的概率分布），但这里我们仔细想一下它的作用：  \n- softmax 天然“越大的数占有越高的概率份额”。  \n- 当温度 < 1 时，`/temperature` 会让分数差距变大，softmax 之后的概率分布就更“尖锐”（高的变得极高，低的几乎为 0），模型变得保守。  \n- 当温度 > 1 时，分数差距缩小，概率分布变平缓，模型敢于试一些非最高分的词。  \n- Top‑k 则强行抹掉很多尾巴，不让模型乱选。\n\n**第 4 步：根据这个概率分布随机采样一个 token**  \n用 `torch.multinomial`（多项式采样）根据概率抽出一个词，而不是永远选最大概率的那个。\n\n最后，把抽出的 token 接上，继续生成下一个，如此循环。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活化概念 | 专业实现 | 作用 |\n|------------|----------|------|\n| 菜单上每道菜的“点击率预测” | **logits**（模型最后一层直接输出的原始分数，未归一化） | 决定每个 token 的原始得分 |\n| 温度调节（让菜单上的分数差距变大/变小） | **temperature scaling**：`scaled_logits = logits / temperature` | 控制概率分布的“尖锐度” |\n| 只看排名前 k 的菜 | **top‑k filtering**：只保留分数最高的 k 个 logits，其余设为 `-inf` | 杜绝低分 token 被选中，保证质量 |\n| 根据调整后的流行度随机点一道菜 | **softmax** → **multinomial sampling**：将处理后的 logits 转为概率，再随机采样 | 在“可控范围内”引入随机性，打破重复 |\n\n---\n\n## 4. 一个小数字例子，一步步算出结果\n\n我们模拟一次生成步骤，假设此刻模型给出的 logits 只有 5 个词（真实词典有 5 万个，这里只为演示）。  \nlogits = `[2.0, 1.0, 0.1, 3.0, 1.5]`  \n对应词汇：`[\"我\", \"爱\", \"吃\", \"苹果\", \"很\"]` （示例）\n\n我们要用的参数：`temperature = 0.7`，`top_k = 3`\n\n### ① 温度缩放\n每个 logits 除以 0.7：  \n```\n[2.0/0.7, 1.0/0.7, 0.1/0.7, 3.0/0.7, 1.5/0.7]\n≈ [2.857, 1.429, 0.143, 4.286, 2.143]\n```\n\n### ② Top‑k 过滤（k=3）\n找出分数最高的 3 个：`苹果(4.286)`、`我(2.857)`、`很(2.143)`.  \n其余的设置为 `-inf`：  \n```\nscaled_logits = [2.857, -inf, -inf, 4.286, 2.143]\n```\n\n### ③ Softmax 转成概率\nsoftmax 公式：`p_i = exp(x_i) / sum(exp(x_j))`  \n计算每个有效值的 exp（指数函数）：\n```\nexp(2.857) ≈ 17.41\nexp(4.286) ≈ 72.70\nexp(2.143) ≈ 8.53\n```\n分母 = 17.41 + 72.70 + 8.53 = 98.64  \n概率：\n- `\"我\"` : 17.41/98.64 ≈ 0.176\n- `\"苹果\"` : 72.70/98.64 ≈ 0.737\n- `\"很\"` : 8.53/98.64 ≈ 0.086\n（注意 `\"爱\"` 和 `\"吃\"` 因为被过滤，概率为 0）\n\n### ④ 随机采样\n根据上述概率，使用 `torch.multinomial` 抽一次。  \n很可能抽到 `\"苹果\"`（概率 73.7%），但也有 17.6% 的机会抽到 `\"我\"`，8.6% 抽到 `\"很\"`。  \n这次也许抽到 `\"很\"`，那么生成的文本就可能变成 “我爱吃苹果很……” 从而接出意想不到但合理的下文。\n\n和贪心解码对比：贪心永远选 `\"苹果\"`，永远不会尝试 `\"我\"` 或 `\"很\"`，于是很容易陷入循环。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n我们将在之前 `generate_text_simple` 的基础上写一个新函数 `generate_with_temperature_topk`。  \n用到的模型和分词器加载代码你已经有了，这里直接展示核心生成函数。\n\n```python\nimport torch\nimport torch.nn.functional as F\n\ndef generate_with_temperature_topk(\n    model, idx, max_new_tokens, context_size,\n    temperature=1.0, top_k=None, eos_id=None\n):\n    \"\"\"\n    从模型生成文本，支持 temperature 和 top‑k 采样。\n    \n    参数：\n      model: GPT 模型（已切至 eval 模式）\n      idx: 当前 token 序列 (batch_size=1, seq_len)\n      max_new_tokens: 最多生成多少个新 token\n      context_size: 模型支持的最大上下文长度\n      temperature: 温度系数（>0），控制多样性，越小越保守\n      top_k: 仅从概率最高的 top_k 个 token 中采样，None 则不限制\n      eos_id: 结束符的 token id（遇到则提前停止）\n    \"\"\"\n    # 生成过程\n    for _ in range(max_new_tokens):\n        # 1. 裁剪上下文，只取最后 context_size 个 token\n        idx_cond = idx[:, -context_size:]\n        \n        # 2. 获取模型预测的 logits（原始分数，形状 [batch, seq_len, vocab_size]）\n        with torch.no_grad():\n            logits = model(idx_cond)   # 你之前已经加载的 GPT 模型直接调用\n        # 我们只需要最后一个 token 的 logits\n        logits = logits[:, -1, :]      # shape: [1, vocab_size]\n        \n        # 3. 温度缩放（temperature > 0）\n        if temperature > 0:\n            logits = logits / temperature\n        else:\n            # 温度=0时退化为贪心解码（实际中我们一般不会这样用，因为分母不宜为0）\n            # 这里简单起见，设置成极小正数，其实可以用 argmax 替代\n            temperature = 1e-6\n            logits = logits / temperature\n        \n        # 4. Top‑k 过滤（如果指定了 top_k）\n        if top_k is not None:\n            # 选出 logits 中最大的 top_k 个值及其索引\n            top_logits, _ = torch.topk(logits, top_k)\n            # 找到整个 logits 中的第 k 大值（阈值）\n            min_val = top_logits[:, -1]   # 拿到每个样本的第 k 大值（此处batch=1）\n            # 把小于 min_val 的 logits 设为 -inf，让它们之后 softmax 概率为 0\n            logits = torch.where(\n                logits < min_val,\n                torch.tensor(float('-inf')).to(logits.device),\n                logits\n            )\n        \n        # 5. 用 softmax 转为概率分布\n        probs = F.softmax(logits, dim=-1)   # shape: [1, vocab_size]\n        \n        # 6. 根据概率随机采样一个 token id\n        idx_next = torch.multinomial(probs, num_samples=1)  # shape: [1, 1]\n        \n        # 7. 拼接回序列\n        idx = torch.cat((idx, idx_next), dim=1)\n        \n        # 8. 如果遇到结束符，停止生成\n        if eos_id is not None and idx_next.item() == eos_id:\n            break\n    \n    return idx\n```\n\n**使用示例：**\n\n```python\n# 这些变量你已经在之前步骤里创建好了（model, tokenizer 等）\nmodel = ...          # 你的 GPT 模型（已移至 cpu 并 eval）\ntokenizer = ...      # tiktoken.get_encoding(\"gpt2\")\n\n# 将提示文本转为 token ids，保持 batch 维度\nprompt = \"Every effort moves\"\ninput_ids = torch.tensor(tokenizer.encode(prompt)).unsqueeze(0)\n\n# 用我们的新函数生成\nout_ids = generate_with_temperature_topk(\n    model=model,\n    idx=input_ids,\n    max_new_tokens=30,\n    context_size=1024,        # GPT-2 的上下文长度通常是 1024\n    temperature=0.8,          # < 1 偏保守，> 1 偏狂野\n    top_k=50,                 # 只考虑概率最高的 50 个 token\n    eos_id=tokenizer.eos      # 遇到 <|endoftext|> 就停\n)\n\n# 解码输出\ngenerated_text = tokenizer.decode(out_ids.squeeze(0).tolist())\nprint(generated_text)\n```\n\n---\n\n**小结一下这次升级的核心思想：**\n- **温度** 改变了模型对自己预测的“自信度”，让分布从“只有一个尖峰”变成“平坦一些”，相当于调节随机程度。  \n- **Top‑k** 直接在候选池里划一道红线，只保留最有可能的 k 个词，其余全部淘汰，保证了生成内容不会“偏题”。  \n- 两者组合在一起，让你可以灵活控制文本的 **多样性与质量** 的平衡。\n\n现在你手上有了两个旋钮，可以试着调大调小，看看生成效果怎么变化，逐渐找到你喜欢的“文风”。",
-      "3": "我们先把“贪心解码”比作一个**只选最安全选项的人**。  \n想象你和一个朋友对话，朋友每说完一句话，你脑子里会冒出 5 万个可能的词（整个词汇表），每个词都有不同的“合适程度”。贪心策略就是**每次都只挑那个最合适的词**——听起来好像没错，但这样说话很快就变得像复读机，因为最合适的词常常就是刚刚用过的词，结果就是“Every effort moves forward, forward, forward, forward……”这类重复。\n\n现在我们要学“基础概率采样”——它是什么感觉呢？  \n想象你不是每次都选最合适的词，而是**把每个词的“合适程度”变成一张抽奖券**。  \n- 如果一个词特别合适，你就给它很多张奖券（高概率）  \n- 如果一个词不太合适，你就给它很少的奖券（低概率）  \n- 然后你闭着眼睛从所有奖券里随机抽一张，上面写的词就是你接下来要说的词  \n\n这样做的好处是：你不再永远只选那个“最安全”的词，而是偶尔会选到第二、第三合适的词，甚至可能选到一个有点奇怪的词。这样说话就**不再像复读机**了，句子变得丰富、有变化，但代价是**偶尔会冒出一个不太通顺的词**。\n\n这就是我们这一步要实现的改变：把“每次都抢第一名”改成“按各自的分数比例来抽签”。  \n下面我们把它对应到机器里的具体操作，并一步一步做给你看。\n\n---\n\n## 1. 这一步到底要做什么\n\n你已经有了一个 `generate_text_simple` 函数，它每一步用 `torch.argmax(logits, dim=-1)` 选出分数最高的 token（就是那个最合适的词）。  \n现在我们要改成：\n\n1. **用 `torch.softmax(logits, dim=-1)` 把 logits（每个 token 的原始得分）变成概率（0~1 之间的数，所有加起来等于1）**  \n2. **用 `torch.multinomial(probabilities, num_samples=1)` 按这些概率随机抽取一个 token**\n\n这样每一步不再是“只取第一名”，而是“按概率抽签”。  \n连续生成几次，你会看到句子变多样了，但偶尔会有不合逻辑的词出现（因为低概率的词也有机会被抽中）。\n\n---\n\n## 2. 生活化类比和专业术语的一一对应\n\n| 类比概念 | 对应专业术语 | 解释 |\n|----------|--------------|------|\n| 你脑子里对每个词的“合适程度” | **logits**（原始得分，还没有归一化）| 模型输出的实数，越大表示该词在当前上下文下越合适。 |\n| 把合适程度转成奖券数量 | `torch.softmax(logits, dim=-1)` | 把 logits 变成**概率分布**：所有词的概率都是 0~1 之间的小数，且总和为 1。公式是 \\(\\text{probs}_i = \\frac{e^{\\text{logits}_i}}{\\sum_j e^{\\text{logits}_j}}\\)。这一步让高分的词占更多概率，低分的词占很少。 |\n| 闭着眼睛抽奖 | `torch.multinomial(probs, num_samples=1)` | 根据概率分布随机采样，返回被抽中的那个 token 的索引。例如某个词概率是 0.7，那么它有 70% 的机会被抽中。 |\n| 贪心策略 | `torch.argmax(logits, dim=-1)` | 永远选 logits 最高的 token，相当于奖券全部集中在一个词上，其他词不可能被抽到。 |\n\n---\n\n## 3. 用一个小数字例子走一遍\n\n假设我们的词汇表只有 5 个词（实际有 50257 个），当前模型输出的 logits 是：\n\n```\nlogits = [2.0, 1.0, 0.1, -3.0, 0.5]\n```\n\n这 5 个数代表模型认为当前这一步的词 A~E 的“合适程度”。\n\n### 3.1 贪心做法\n`argmax` 会直接选索引 0（第一个数字 2.0 最大），所以永远输出词 A。连续生成就是 “A A A A …”。\n\n### 3.2 基础概率采样做法\n\n**步骤①：softmax 变成概率**\n\n首先对每个 logit 取指数 \\(e^x\\)（让所有数变成正数，且放大差距）：\n```\nexp = [e^2.0, e^1.0, e^0.1, e^(-3), e^0.5]\n    ≈ [7.389, 2.718, 1.105, 0.050, 1.649]\n```\n\n然后求总和：\n```\nsum ≈ 7.389 + 2.718 + 1.105 + 0.050 + 1.649 = 12.911\n```\n\n每个除以总和得到概率：\n```\nprobs ≈ [0.572, 0.211, 0.086, 0.004, 0.128]\n```\n\n可以看到，词 A 的概率最大（57%），词 B 21%，词 E 12.8%，词 C 8.6%，词 D 只有 0.4%。  \n它们加起来正好是 1。\n\n**步骤②：用 multinomial 采样**\n\n`torch.multinomial(probs, num_samples=1)` 就像我们做一个轮盘赌：  \n- 轮盘上 57% 的区域标着词 A  \n- 21% 的区域标着词 B  \n- 等等  \n\n转一次指针，指针停在哪就选那个词。  \n这次可能抽到 A（大概率），但也可能抽到 B 或 E，甚至极小的概率抽到 D。\n\n连续抽 7 次，生成的序列可能就是：“A B A E A C A”……不再全是 A，多样性出来了，但偶尔 C 或 D 会让句子变得奇怪。\n\n---\n\n## 4. 可运行的代码\n\n这里给出修改后的生成函数 `generate_text_sampling`，并与之前的贪心函数对比运行。  \n代码里用清晰的中文注释说明每一行做了什么变化。\n\n```python\nimport torch\nimport tiktoken\n\n# ---------- 假设你已经加载好模型和分词器 ----------\n# model = ... 你的 GPT 模型，已 eval() 并且移动到 cpu\n# tokenizer = tiktoken.get_encoding(\"gpt2\")\n\ndef text_to_token_ids(text, tokenizer):\n    \"\"\"把文本变成 token id 列表，并在末尾加上 <|endoftext|>（可选）\"\"\"\n    return tokenizer.encode(text, allowed_special={\"<|endoftext|>\"})\n\ndef token_ids_to_text(token_ids, tokenizer):\n    \"\"\"把 token id 列表解码回可读文本\"\"\"\n    return tokenizer.decode(token_ids)\n\ndef generate_text_simple(model, tokenizer, prompt, max_new_tokens, context_length):\n    \"\"\"\n    贪心解码：每步选 logits 最大的 token（你已经见过这个函数）\n    \"\"\"\n    # 将提示词转成 token id\n    input_ids = text_to_token_ids(prompt, tokenizer)\n    # 变成二维张量 (1, seq_len)\n    idx = torch.tensor(input_ids, dtype=torch.long).unsqueeze(0)\n    \n    for _ in range(max_new_tokens):\n        # 只保留最后 context_length 个 token，防止超出窗口\n        idx_cond = idx[:, -context_length:]\n        \n        with torch.no_grad():\n            # 模型前向传播，得到 logits（每个 token 的原始得分）\n            logits = model(idx_cond)\n            # logits 形状: (batch=1, seq_len, vocab_size)\n            # 我们只需要最后一个位置（刚生成的）的预测\n            logits = logits[:, -1, :]  # 形状变成 (1, vocab_size)\n        \n        # 贪心：选分数最高的 token 索引\n        next_id = torch.argmax(logits, dim=-1, keepdim=True)  # shape (1,1)\n        \n        # 拼接到输入序列\n        idx = torch.cat([idx, next_id], dim=-1)\n    \n    # 解码并返回\n    return token_ids_to_text(idx.squeeze(0).tolist(), tokenizer)\n\n\ndef generate_text_sampling(model, tokenizer, prompt, max_new_tokens, context_length):\n    \"\"\"\n    基础概率采样：用 softmax 把 logits 转成概率，再用 multinomial 随机抽取\n    \"\"\"\n    input_ids = text_to_token_ids(prompt, tokenizer)\n    idx = torch.tensor(input_ids, dtype=torch.long).unsqueeze(0)\n    \n    for _ in range(max_new_tokens):\n        idx_cond = idx[:, -context_length:]\n        \n        with torch.no_grad():\n            logits = model(idx_cond)\n            logits = logits[:, -1, :]  # (1, vocab_size)\n        \n        # ---------- 第1处改动：把 logits 变成概率 ----------\n        # softmax 后每个值在 0~1 之间，总和为 1\n        probs = torch.softmax(logits, dim=-1)  # 形状仍为 (1, vocab_size)\n        \n        # ---------- 第2处改动：按概率随机采样一个 token ----------\n        # multinomial 会根据 probs 的概率分布抽出一个索引\n        next_id = torch.multinomial(probs, num_samples=1)  # shape (1,1)\n        \n        # 其余和贪心一样：拼接到序列\n        idx = torch.cat([idx, next_id], dim=-1)\n    \n    return token_ids_to_text(idx.squeeze(0).tolist(), tokenizer)\n\n\n# ---------- 测试运行 ----------\nif __name__ == \"__main__\":\n    # 假设 model 和 tokenizer 已经定义好（步骤1中的代码）\n    # 这里用伪代码代替，实际请替换为你自己的 model 和 tokenizer\n    # from previous_steps import model, tokenizer\n\n    prompt = \"Every effort moves\"\n    context_len = 1024  # 模型上下文窗口大小\n    \n    print(\"=== 贪心输出 ===\")\n    print(generate_text_simple(model, tokenizer, prompt, max_new_tokens=30, context_length=context_len))\n    \n    print(\"\\n=== 采样输出（第1次） ===\")\n    print(generate_text_sampling(model, tokenizer, prompt, max_new_tokens=30, context_length=context_len))\n    \n    print(\"\\n=== 采样输出（第2次） ===\")\n    print(generate_text_sampling(model, tokenizer, prompt, max_new_tokens=30, context_length=context_len))\n```\n\n### 运行结果解读\n\n- 贪心输出：通常非常流畅，但会快速陷入重复（例如 “Every effort moves forward, forward, forward…”）。\n- 采样输出：每次运行生成的词语序列都不太一样，多样性明显增加，但可能会在某个位置出现一个不太搭调的词（比如突然蹦出个“iguana”）。这正是概率采样的特点：冒险带来多样性，也带来偶尔的胡话。\n\n---\n\n## 5. 总结一下这一步的新增内容\n\n- **从 argmax 变成 softmax + multinomial**：将“只选最大 logit”改为“按概率抽签”。  \n- **softmax** 是我们首次用到的操作，它把每个 token 的 logits 映射到 (0,1) 区间，并且所有概率之和为 1。小数字例子已经展示。  \n- **multinomial** 是 PyTorch 的“抽签函数”，它根据给定的概率分布随机返回一个索引，概率大的被抽中的次数多，但概率小的也可能偶尔被抽中。\n\n这就是基础概率采样。后面你还会学到用温度（temperature）来控制“奖券”的集中程度，以及用 top‑k 来只保留最可能的 k 个词，砍掉那些极低概率的“怪词”，从而在多样性和连贯性之间取得更好的平衡。",
-      "4": "好，我们继续往前走。刚才你已经能通过**概率采样**（用 softmax 转换成概率，再按概率掷骰子）来让模型说出不同的话了。但你会发现一个矛盾：有时生成的内容非常新奇有趣，有时却蹦出完全不通顺的词。这就像厨师做菜——全是精确配方（贪心）做出的菜很平庸，全是胡乱发挥又容易翻车。能不能加一个“创造力旋钮”，想保守就保守，想奔放就奔放？\n\n这一步就给你这个旋钮：**温度（Temperature）缩放**。掌握了它，你就能自由控制生成文本的“脑洞有多大”。\n\n---\n\n## 1. 生活化类比：调节抽奖箱的“惊喜程度”\n\n想象一个抽奖箱，里面有红、黄、蓝三种球，数量分别是 10、5、1 个。\n\n- 如果直接伸手去摸，拿到红球的概率最高，但也可能拿到蓝球，这就是**普通概率采样**。\n- 现在我想控制抽奖的“意外感”。如果我**把所有球的数量差距缩小**（比如让红、黄、蓝变成差不多的个数），那抽到稀有球的机会就变大了，结果更随机、更意外。反过来，如果我把差距放大，那大概率会抽到最常见的球，结果更确定。\n- **温度就是那个调节差距的旋钮**。高温 → 拉平差距，结果更随机；低温 → 拉大差距，结果更确定。\n\n在 GPT 模型里，“球”就是词汇表里的每个词，而“个数”对应模型认为这个词接下来出现的可能性（原始分数）。温度就是在把原始分数变成概率之前，先悄悄缩放一下，从而改变概率分布的平坦或尖峰程度。\n\n---\n\n## 2. 这一步到底要做什么？（最少专业词版）\n\n你已经知道：\n- 模型最后会输出一堆 **logits**（可以理解为每个词的“原始得分”，未经任何处理，分数越大表示模型越倾向这个词）。\n- 你之前用 `torch.softmax(logits, dim=-1)` 把这些分数转化成概率（所有词的概率加起来等于 1）。\n- 再用 `torch.multinomial` 按这个概率抽取下一个词。\n\n**今天我们要插入一个新的操作：在 softmax 之前，把 logits 除以一个你提前选好的数字，这个数字就叫做“温度”（temperature）。**  \n写成公式就是：\n```\nscaled_logits = logits / temperature   （前提是 temperature > 0）\nprob = softmax(scaled_logits)\n```\n然后才去采样。\n\n- 温度 **= 1.0**：不改变原始分数，和之前的基础采样一模一样。\n- 温度 **< 1.0**（比如 0.5）：缩小了分母，相当于把 logits 放大，高分词和低分词之间的差距被拉大。结果：概率分布更“尖锐”，模型更固执，几乎总是选最高分的那些词，输出更确定、更保守。\n- 温度 **> 1.0**（比如 1.5）：放大分母，相当于把 logits 缩小，高分和低分的差距被抹平。结果：概率分布更“平坦”，原本低概率的词也有更多机会被选中，输出更随机、更具创造力，但也更可能出奇怪词。\n\n**所以，这步就是让你能在一条轴上自由滑动：从死板重复（低温）到天马行空（高温）。**\n\n---\n\n## 3. 类比与专业术语的一一对应\n\n| 生活化类比 | 专业术语 / 操作 |\n|------------|-----------------|\n| 三种球（红、黄、蓝） | 词汇表里所有可能的下一个词（token） |\n| 每种球的数量（10,5,1） | logits（模型输出的原始分数，未归一化） |\n| 伸手摸球的过程 | 基于概率的采样（`torch.multinomial`） |\n| 调整球数差距的旋钮 | **温度参数（temperature）** |\n| 旋钮往左拧（缩小差距） → 摸到各种球的机会更平均 | 高温（>1）：logits 被缩小，概率分布变平，采样更随机 |\n| 旋钮往右拧（拉大差距） → 大概率只摸到红球 | 低温（<1）：logits 被放大，概率分布更尖锐，采样更确定 |\n| 不拧旋钮（原样差距） | 温度 = 1，相当于普通概率采样 |\n\n> 补充解释：Softmax 有一个特性——输入的数字差距越大，输出的概率差距越大。除以一个小于 1 的温度，等于放大了输入数字的差距，因此最高分那个词的概率会被推得更接近 1，其他词的概率几乎为 0。反之，除以大于 1 的温度，缩小了差距，概率就被“平均化”了。\n\n---\n\n## 4. 用一个微型数字例子，逐步算出结果\n\n假设我们词汇表只有 3 个词：【猫，狗，鱼】  \n模型给出的 logits（原始分数）分别是：`[2.0, 1.0, 0.5]`\n\n### 情况 A：温度 = 1.0（不改变）\n1. 缩放 logits：还是 `[2.0, 1.0, 0.5]`\n2. 计算 softmax（你已懂的：先 exp，再归一化）  \n   - exp(2.0) ≈ 7.389  \n   - exp(1.0) ≈ 2.718  \n   - exp(0.5) ≈ 1.649  \n   - 总和 ≈ 11.756  \n   - 概率：猫 ≈ 7.389/11.756 ≈ **0.628**，狗 ≈ 0.231，鱼 ≈ 0.140  \n3. 采样：猫有 62.8% 的机会被选中，鱼只有 14%。\n\n### 情况 B：温度 = 0.5（更确定）\n1. 缩放：logits / 0.5 → `[4.0, 2.0, 1.0]`\n2. Softmax：  \n   - exp(4.0) ≈ 54.598  \n   - exp(2.0) ≈ 7.389  \n   - exp(1.0) ≈ 2.718  \n   - 总和 ≈ 64.705  \n   - 概率：猫 ≈ 54.598/64.705 ≈ **0.844**，狗 ≈ 0.114，鱼 ≈ 0.042  \n3. 猫的优势被急剧放大，几乎肯定选猫。\n\n### 情况 C：温度 = 2.0（更随机）\n1. 缩放：logits / 2.0 → `[1.0, 0.5, 0.25]`\n2. Softmax：  \n   - exp(1.0) ≈ 2.718  \n   - exp(0.5) ≈ 1.649  \n   - exp(0.25) ≈ 1.284  \n   - 总和 ≈ 5.651  \n   - 概率：猫 ≈ 2.718/5.651 ≈ **0.481**，狗 ≈ 0.292，鱼 ≈ 0.227  \n3. 三个词的概率变得接近了，鱼也有近 23% 的机会被选中，输出的“意外感”大大增加。\n\n---\n\n## 5. 可运行的代码（带中文注释）\n\n下面我们基于你已经写好的 `text_to_token_ids` 和 `token_ids_to_text`，在采样循环中插入温度参数。\n\n```python\nimport torch\nimport tiktoken\n\n# -------------------  你的已有函数（不需修改） -------------------\ndef text_to_token_ids(text, tokenizer):\n    encoded = tokenizer.encode(text, allowed_special={\"<|endoftext|>\"})\n    return torch.tensor(encoded).unsqueeze(0)  # 添加 batch 维度\n\ndef token_ids_to_text(token_ids, tokenizer):\n    flat = token_ids.squeeze(0)  # 移除 batch 维度\n    return tokenizer.decode(flat.tolist())\n\n# ------------------- 新增：带温度的生成函数 -------------------\ndef generate_with_temperature(model, idx, max_new_tokens,\n                              temperature=1.0, eos_token_id=None):\n    \"\"\"\n    model: 已加载的 GPT 模型（eval 模式）\n    idx: 输入的 token 序列，形状 (1, seq_len)\n    max_new_tokens: 要生成的最大新 token 数\n    temperature: 控制随机性的旋钮，>0。1为默认，<1更确定，>1更随机\n    eos_token_id: 可选的结束符 token id，生成到这个就停止\n    \"\"\"\n    for _ in range(max_new_tokens):\n        # 前向传播拿到 logits（只取最后一个位置的输出）\n        with torch.no_grad():\n            logits = model(idx)  # shape: (1, seq_len, vocab_size)\n            logits = logits[:, -1, :]  # 只关心下一个词，shape: (1, vocab_size)\n\n        # ---------- 核心新步骤：温度缩放 ----------\n        if temperature > 0:\n            # 将原始分数除以温度。温度越小，分数被放大，差距变大，更确定；\n            # 温度越大，分数被缩小，差距变小，更随机。\n            logits = logits / temperature\n        # ----------------------------------------\n\n        # 转换成概率（和之前一样）\n        probs = torch.softmax(logits, dim=-1)\n\n        # 按概率采样下一个 token（和之前一样）\n        idx_next = torch.multinomial(probs, num_samples=1)\n\n        # 拼接到序列上\n        idx = torch.cat((idx, idx_next), dim=1)\n\n        # 如果遇到结束符，提前终止（可选）\n        if eos_token_id is not None and idx_next.item() == eos_token_id:\n            break\n\n    return idx\n\n\n# ------------------- 测试不同温度 -------------------\n# 准备模型和分词器（假设你已经按步骤1做完）\n# model = ...\n# model.to(\"cpu\").eval()\n# tokenizer = tiktoken.get_encoding(\"gpt2\")\n\n# 为了演示，这里只展示调用方法，实际运行时请确保 model 已加载\n# prompt = \"Every effort moves\"\n# input_ids = text_to_token_ids(prompt, tokenizer)\n\n# # 温度 0.1：非常保守，几乎贪婪\n# out_low = generate_with_temperature(model, input_ids,\n#                                     max_new_tokens=20, temperature=0.1)\n# print(token_ids_to_text(out_low, tokenizer))\n\n# # 温度 1.0：标准采样\n# out_mid = generate_with_temperature(model, input_ids,\n#                                     max_new_tokens=20, temperature=1.0)\n# print(token_ids_to_text(out_mid, tokenizer))\n\n# # 温度 1.5：随机性更大\n# out_high = generate_with_temperature(model, input_ids,\n#                                      max_new_tokens=20, temperature=1.5)\n# print(token_ids_to_text(out_high, tokenizer))\n```\n\n### 观察与分析\n- **温度 = 0.1**：输出可能几乎就是贪婪解码的结果，重复、保守，但语法完全正确。  \n- **温度 = 1.0**：恢复到基础采样，已有一定多样性，偶尔出怪词。  \n- **温度 = 1.5**：脑洞大开，可能出现新奇的组合，但也容易跑题或产生无意义字符。  \n\n你可以多运行几次每个温度的版本，感受“创造力旋钮”的效果。\n\n---\n\n**下一步预告**：即使温度调得很好，有时仍然会选到一些特别怪异的极低概率词。为了解决这个问题，我们会在采样前再套一个“安全网”——**Top-k 采样**：只保留概率最高的 k 个词，把其他词的概率直接设为零，然后重新归一化再采样。这样既保留随机性，又砍掉了那些特别离谱的选择。我们下步会详细讲解并加上它。",
-      "5": "咱们用个生活中的例子来理解这步在做什么。\n\n---\n\n## 1. 生活化类比\n\n想象你在玩一个“词语接龙”游戏，每次要说一个词接上前面的语境。你脑子里有一大堆候选词，每个词都有一个“出现的可能性”分数（就像心跳指数，越高越容易蹦出来）。\n\n你已经用了 **温度（Temperature）** 这个旋钮，把分数差距拉大或缩小，来控制你是偏保守还说胡话。\n\n现在，你发现一个问题：哪怕温度调得很低，那些“本来就不太靠谱”的词依然有一丁点儿概率被选中，偶尔冒出来一个特别离谱的词，把整个句子毁了。于是你决定加一个 **Top‑k 筛选器**：每次只保留可能性最高的 k 个候选词，把剩下的直接踢出局子（概率变为 0）。这样，你永远不会输给一个垫底的垃圾词。后面的随机采样（也就是掷骰子）只在那 k 个“精英”里选，既保证了多样性，又去掉了噪音。\n\n简单说：  \n- **Temperature** 负责控制精英内部的差距大小（分数差距）。  \n- **Top‑k** 负责划定精英圈子的规模（圈子里最多 k 个人）。\n\n---\n\n## 2. 这一步到底要做什么\n\n在已经拥有温度缩放的基础上，我们要在把 logits（模型给出的原始分数）转成概率之前，做一次“裁剪”：\n\n- 如果设置了 `top_k` 参数（比如 50），就从当前所有候选词里找出分数最高的 50 个。\n- 找到这 50 个里最低的那条分数线 `min_val`。\n- 把所有分数低于 `min_val` 的词，强行把它的 logits 设为负无穷（`-inf`）。  \n  (因为后面的 softmax 遇上 `-inf`，算出的概率就会变成 0。)\n- 然后照样做 `softmax` → 得到概率 → 用 `torch.multinomial` 采样。\n\n这样，模型只会在 **质量最高的前 k 个词** 里做随机选择，再也不会选中那些排名 51 及以后的“陌生词”、“冷门词”、“拼写错误倾向”的词。\n\n**所以这一步新增的就是 `top_k` 截断过滤，目的是彻底消除长尾低概率词的干扰，提升生成的连贯性和可读性。**\n\n---\n\n## 3. 类比与专业术语对应\n\n| 类比                         | 专业术语                           |\n|------------------------------|------------------------------------|\n| 词语接龙游戏                 | 文本生成的每一步（自回归解码）     |\n| 每个候选词的“可能性分数”     | **logits**（模型输出的原始数字）   |\n| 温度旋钮                     | **Temperature 缩放**：logits / T   |\n| 精英圈子的限定人数 k         | **top_k** 参数                     |\n| 选出前 k 个高分词             | `torch.topk(logits, k)` 操作      |\n| 分数线（第 k 名的分数）      | `top_logits[:, -1]` 也就是 `min_val` |\n| 把不及格的分数改成 -∞        | `logits[logits < min_val] = -float('inf')` |\n| 把分数变成概率               | **softmax**（你已经知道是归一化指数函数） |\n| 在精英圈里掷骰子选一个       | **torch.multinomial** 依概率采样  |\n\n---\n\n## 4. 小型数字例子\n\n假设当前这一步模型对着词汇表（总共 6 个词，索引为0~5），给出的 logits 是：\n\n```\nlogits = [2.0, 1.0, 0.1, -3.0, 1.5, -0.5]\n```\n\n我们已经学过温度缩放，假设 `temperature = 1.0`（即不变）。现在我们要用 `top_k = 3` 来做筛选。\n\n**第 1 步：找出前 3 个最高分的 logits。**  \n排序：2.0 (索引0), 1.5 (索引4), 1.0 (索引1), 0.1 (索引2), -0.5 (索引5), -3.0 (索引3)  \n前 3 名是：2.0, 1.5, 1.0。  \n分数线 `min_val` = 第 3 名的值 = 1.0。\n\n**第 2 步：把低于 1.0 的 logits 变成 -∞。**  \n索引 2 (0.1), 索引 3 (-3.0), 索引 5 (-0.5) 统统变成 -∞。  \n修改后的 logits：\n```\n[2.0, 1.0, -∞, -∞, 1.5, -∞]\n```\n\n**第 3 步：进行 softmax（将 logits 转成概率）。**  \nsoftmax 公式：对每个值取指数 `exp`，然后除以所有 exp 的总和。  \n- `exp(2.0) = 7.389`  \n- `exp(1.0) = 2.718`  \n- `exp(1.5) = 4.482`  \n- `exp(-∞)` 极限为 0  \n总和 = 7.389 + 2.718 + 4.482 = 14.589\n\n概率：\n- 索引0：7.389 / 14.589 ≈ 0.506  \n- 索引1：2.718 / 14.589 ≈ 0.186  \n- 索引4：4.482 / 14.589 ≈ 0.307  \n- 其余：0\n\n原本那些 0.1 分、 -0.5 分的词本来在 softmax 后也能有一丁点儿概率（比如 `exp(0.1)≈1.1` 除以总和），现在它们彻底出局了。\n\n**第 4 步：依概率采样。** 这次只会从词0、1、4 里随机选。\n\n如果用 `top_k = 1`，那就只剩下分数最高的一个词（索引0，概率 1.0），行为退化成“贪心搜索”（只选最高分）。所以 `top_k` 越大，越接近不加限制的随机采样；`top_k` 越小，生成越保守。\n\n---\n\n## 5. 可运行的代码（包含 Temperature + Top‑k）\n\n下面是一个完整的生成函数，里面已经整合了你学过的 temperature，还有新学的 top‑k 裁剪。你可以直接复制运行。\n\n```python\nimport torch\nimport torch.nn.functional as F\n\ndef generate_with_temp_topk(model, idx, max_new_tokens, context_size,\n                            temperature=1.0, top_k=None):\n    \"\"\"\n    文本生成函数，支持 temperature 缩放和 top-k 筛选。\n    model: 已经加载的GPT模型（在eval模式）\n    idx: 当前token序列（形状 (batch, seq_len)）\n    max_new_tokens: 要生成多少个新token\n    context_size: 模型支持的最大上下文长度\n    temperature: 温度参数，>0，值越大输出越随机\n    top_k: 保留分数最高的k个token，设为None则不进行top-k筛选\n    \"\"\"\n    for _ in range(max_new_tokens):\n        # 截取最后 context_size 个 token 作为输入\n        idx_cond = idx[:, -context_size:]\n\n        with torch.no_grad():\n            logits = model(idx_cond)          # 得到原始分数 (batch, seq_len, vocab_size)\n        logits = logits[:, -1, :]             # 只用最后一个位置的 logits (batch, vocab_size)\n\n        # ---- 第1步：Temperature 缩放 ----\n        if temperature > 0:\n            logits = logits / temperature     # 缩放分数差距\n\n        # ---- 第2步：Top-k 筛选（新增的核心逻辑）----\n        if top_k is not None:\n            # torch.topk 返回前k个最大值和它们的索引\n            top_logits, _ = torch.topk(logits, top_k)   \n            # 分数线：最后一列就是第k名的分数（因为返回的是排序后的）\n            min_val = top_logits[:, -1]   # 形状 (batch,)\n            # 生成一个和logits形状一样的掩码，所有分数 < min_val 的地方设为 -inf\n            # 注意 min_val 需要扩展维度以进行广播比较\n            logits = torch.where(\n                logits < min_val.unsqueeze(1),      # 条件\n                torch.tensor(float('-inf')).to(logits.device),  # 条件成立时设为负无穷\n                logits                                # 条件不成立保持原值\n            )\n\n        # ---- 第3步：softmax 得到概率 ----\n        probs = F.softmax(logits, dim=-1)   # 注意负无穷的 softmax 会变成 0\n\n        # ---- 第4步：按概率采样下一个 token ----\n        idx_next = torch.multinomial(probs, num_samples=1)  # 在概率分布上采样\n\n        # 把新 token 拼到序列后面\n        idx = torch.cat((idx, idx_next), dim=1)\n\n    return idx\n```\n\n### 代码里最关键新增的几行解释\n\n- `torch.topk(logits, top_k)`：  \n  帮我们找到分数最高的 `top_k` 个值，并按分数从大到小排列。返回值里的张量 `top_logits` 形状是 `(batch, top_k)`，最后一行 `top_logits[:, -1]` 就是第 k 名的分数（最低的精英分数）。\n\n- `min_val.unsqueeze(1)`：  \n  把形状从 `(batch,)` 变成 `(batch, 1)`，这样才能拿来和 `logits` 那个 `(batch, vocab_size)` 的矩阵做逐元素比较。\n\n- `torch.where(logits < min_val, -inf, logits)`：  \n  这是一个“条件替换”：凡是分数小于分数线的，全部变成 `-inf`；其余保持不变。\n\n- 后续的 `F.softmax(logits, dim=-1)`：  \n  因为那些 `-inf` 的指数项 `exp(-inf)` 趋近于 0，所以它们对应的概率就是 0，永远选不到。\n\n### 测试例子\n\n```python\n# 假设 model 和 idx（编码后的提示）已经准备好\noutput = generate_with_temp_topk(\n    model, idx,\n    max_new_tokens=50,\n    context_size=1024,\n    temperature=0.8,   # 适度随机\n    top_k=40           # 只从最好的40个词里选\n)\n# 解码成文本\nresult_text = token_ids_to_text(output, tokenizer)\nprint(result_text)\n```\n\n你可以试一下 `top_k=5` 和 `top_k=50` 的区别。  \n- `top_k=5`：模型选词范围非常窄，生成内容通常很流畅，但可能缺乏创意，重复模式会变强。  \n- `top_k=50`：候选词池子更大，能产生更多样化的表达，但偶尔仍可能出现不太协调的词。  \n搭配合理的 temperature（例如 0.7～1.0）通常能获得质量与多样性的很好平衡。\n\n---\n\n**总结**：这步就是在采样前加了一道“海选淘汰”，只保留得分最高的 k 个精英，其余永远没机会上台。它和 temperature 一起构成了控制文本生成的两个最重要旋钮：  \n- Temperature 控制精英之间的激烈程度（分数的陡峭程度）。  \n- Top‑k 控制精英圈子的大小（保留多少候选者）。  \n\n两个旋钮配合使用，就能生成既通顺又不枯燥的文本。",
-      "6": "好，想象你现在是一家奶茶店的店员。  \n店里有一个巨大的原料柜，里面有1万种配料（对应词汇表里的所有token）。  \n来了一位顾客，他说：“来一杯‘Every effort moves’，请继续做下去。”  \n这就是提示文本。  \n\n你的任务不是瞎猜，而是根据前面已经加的配料，决定下一勺加什么。\n\n之前你学了两种“选择配方”的方法：\n\n- **温度缩放**就像调整你的“冒险程度”。  \n  温度越低，你几乎只选最经典的搭配；温度越高，你越敢尝试冷门配料。  \n- **Top‑k筛选**就像直接扔掉一堆太冷门的配料，只保留顾客最可能喜欢的k种，然后把勺伸进这k种里选。  \n\n现在我们要做一个**完整的智能奶茶配方师**：  \n把这两种技巧合并在一个操作流程里，每次加一勺，直到做出整杯奶茶（也就是一段完整文本）。  \n这就是 `generate` 函数。  \n它的工作就像你站在柜前，脑子里循环下面的步骤：\n\n---\n\n## 一、白话解释：这一步到底在做什么\n\n我们已经会单独做“温度缩放”和“Top‑k筛选”。  \n但**单独用**的时候，你得手动改代码，而且流程不连贯。  \n现在我们把它们**装进一个函数 `generate`** 里，这个函数可以从头到尾自动生成文本，就像真正的 ChatGPT 在写回答。  \n\n这个函数内部的魔法顺序是固定的，一共8个小环节：\n\n1. **把当前已经有的配料清单拿出来**（获取上下文窗口，即前面已生成的 token 序列）  \n2. **让大脑猜下一步各种配料的可能性**（模型前向计算，得到 logits——也就是每种配料的原始“推荐分数”）  \n3. **如果设置了 Top‑k，就只保留得分最高的 k 种配料，其余直接淘汰**（把那些得分设成负无穷，这样后面选不到它们）  \n4. **用温度调整这些分数的“浓淡”**（如果温度>0，就把所有分数除以温度值，改变它们之间的差距）  \n5. **把调整后的分数变成概率**（通过 softmax，让所有保留的配料概率加起来等于 1）  \n6. **按概率随机舀一勺**（用多项式采样 `multinomial` 选出下一个 token）  \n7. **把新加的这一勺放进杯子里**（把新 token 拼接到已有序列后面）  \n8. **如果顾客说“停”（生成结束符 eos），或者杯子满了（达到最大长度），就停止**  \n\n最重要的点是：**Top‑k 截断要放在温度缩放之前**。  \n为什么？  \n想象一下，如果先调温度再截断，那些被温度放大了的冷门配料可能会挤进前 k 名，让原本合理的配料被踢出去。  \n先截断，是先把候选池子缩小到靠谱范围，再通过温度调节池子里的竞争激烈程度，这样更稳定。  \n\n---\n\n## 二、类比与专业术语一一对应\n\n| 生活场景                         | 代码/术语                       | 含义（白话）                                                                 |\n|----------------------------------|----------------------------------|------------------------------------------------------------------------------|\n| 原料柜里所有可能的配料             | 词汇表（vocab），大小50257        | 模型能输出的所有 token（相当于汉字、单词或子词）                             |\n| 当前奶茶杯里已有的配料             | 上下文（context），token序列      | 输入给模型的文本，模型根据它预测下一个 token                                 |\n| 大脑对每种配料打的推荐分数         | logits（未归一化的得分）          | 模型最后一层输出的原始数值，分数越高越可能被选中                             |\n| 淘汰掉太冷门的配料，只留 k 种       | Top‑k 截断，`torch.topk`         | 保留分数最高的 k 个 token，其余分数设为 `-∞`（即概率为 0）                     |\n| 调整配料之间的分数差距             | 温度（temperature）缩放           | 所有 logits 除以温度值，低温拉大差距（更确定），高温缩小差距（更随机）       |\n| 把调整后的分数变成概率             | softmax                          | 把任意实数变成 0~1 之间的概率，且所有概率和为 1                              |\n| 按概率舀一勺配料                   | 多项式采样 `multinomial`         | 一种“抽奖”方式，概率高的 token 被选中的机会大，但不是一定被选中               |\n| 结束信号                           | eos（end of sequence）token id   | 模型输出的一个特殊 token，表示“这句话说完了”                                 |\n\n---\n\n## 三、小数字例子：一步一步算出结果\n\n假设我们的词汇表只有 6 种配料，编号分别是 0, 1, 2, 3, 4, 5。  \n当前上下文是 “I love”，模型给我们**对下一个 token 的原始推荐分数（logits）**：\n\n```\ntoken 0  →  0.2\ntoken 1  →  1.5\ntoken 2  →  3.0\ntoken 3  →  -0.5\ntoken 4  →  2.2\ntoken 5  →  0.8\n```\n\n我们设置 **top_k = 3**，**temperature = 0.5**。\n\n---\n\n### 第1步：模型前向计算（得到以上 logits）\n\n已完成。\n\n---\n\n### 第2步：Top‑k 截断\n\n找到分数最高的 3 个 token。  \n按分数从高到低：  \n\n- token 2: 3.0  \n- token 4: 2.2  \n- token 1: 1.5  \n\n这 3 个保留，其余 token（0, 3, 5）的分数全部设为 `-∞`（负无穷，在数学上它们的概率会变成 0）。  \n\n截断后的 logits：\n```\ntoken 0  →  -∞\ntoken 1  →  1.5\ntoken 2  →  3.0\ntoken 3  →  -∞\ntoken 4  →  2.2\ntoken 5  →  -∞\n```\n\n---\n\n### 第3步：温度缩放\n\ntemperature = 0.5，大于 0，所以所有 logits 除以 0.5：\n\n```\ntoken 0  →  -∞        (依然是 -∞)\ntoken 1  →  1.5/0.5 = 3.0\ntoken 2  →  3.0/0.5 = 6.0\ntoken 3  →  -∞\ntoken 4  →  2.2/0.5 = 4.4\ntoken 5  →  -∞\n```\n\n缩放后的 logits：\n```\ntoken 1: 3.0\ntoken 2: 6.0\ntoken 4: 4.4\n```\n\n---\n\n### 第4步：softmax 变成概率\n\nsoftmax 的公式是：  \n`p(i) = exp(score_i) / sum(exp(所有 score))`  \n\n因为 `exp(-∞)` = 0，所以我们只计算 token 1, 2, 4。\n\n```\nexp(3.0)  ≈ 20.085\nexp(6.0)  ≈ 403.428\nexp(4.4)  ≈ 81.451\n分母总和   ≈ 20.085 + 403.428 + 81.451 = 504.964\n```\n\n概率：\n```\ntoken 1: 20.085 / 504.964 ≈ 0.0398  (约 4%)\ntoken 2: 403.428 / 504.964 ≈ 0.7990 (约 80%)\ntoken 4: 81.451 / 504.964 ≈ 0.1613 (约 16%)\ntoken 其他: 0\n```\n\n可以看到，温度 0.5（小于 1）让高分 token 2 的概率被放大到约 80%，模型变得很果断。\n\n---\n\n### 第5步：多项式采样\n\n根据上面的概率抽奖一次。  \n大部分时候会抽到 token 2，但偶尔也会抽到 token 4。  \n假设这次抽到 token 2。\n\n---\n\n### 第6步：拼接 token\n\n我们把 token 2 对应的文字（假设是 “you”）接到 “I love” 后面，变成 “I love you”。\n\n然后 “I love you” 再作为新的上下文，重复以上步骤，直到生成结束符或达到最大长度。\n\n---\n\n## 四、可运行代码与详细注释\n\n下面是一个最小但完整的 `generate` 函数，包含了你学过的所有魔法。  \n假设你已经有了 `model`（GPT模型）、`tokenizer`（分词器），以及之前写过的 `text_to_token_ids` 和 `token_ids_to_text`。\n\n```python\nimport torch\nimport torch.nn.functional as F\n\ndef generate(\n    model,\n    idx,               # 当前已有的 token 序列（形状：[1, seq_len]）\n    max_new_tokens,    # 最多生成多少个新 token\n    temperature=1.0,   # 温度参数，越高越随机；0 表示关闭温度缩放（实际上我们不希望它为0）\n    top_k=None,        # 只保留概率最高的 k 个 token，None 表示不截断\n    eos_id=None,       # 结束符的 token id，遇到这个就提前停止生成\n):\n    \"\"\"\n    利用温度缩放和 Top-k 筛选，从模型生成一段文本。\n    注意：内部已经处理了设备逻辑。\n    \"\"\"\n    for _ in range(max_new_tokens):\n        # --- 第1步：取上下文窗口（模型一次能看多长的限制）---\n        # 如果输入序列比模型的最大长度长，就裁掉前面部分\n        idx_cond = idx[:, -model.pos_emb.weight.shape[0]:]\n\n        # --- 第2步：模型前向传播，得到 logits (未归一化分数) ---\n        with torch.no_grad():               # 不计算梯度，节省内存和速度\n            logits = model(idx_cond)        # logits 形状：[1, seq_len, vocab_size]\n        # 我们只关心最后一个位置（也就是要预测下一个 token 的位置）的分数\n        logits = logits[:, -1, :]           # 形状变成 [1, vocab_size]\n\n        # --- 第3步：如果设置了 top_k，执行 Top-k 截断 ---\n        if top_k is not None:\n            # torch.topk 返回前 k 个最大值以及它们的索引\n            top_logits, _ = torch.topk(logits, top_k)\n            # 取第 k 大的值（因为 topk 返回的是从大到小排好序的，\n            # 最后一列就是第 k 大的值）\n            min_val = top_logits[:, -1]\n            # 把所有小于这个最小值的 logit 设为负无穷\n            logits = torch.where(logits < min_val,\n                                 torch.tensor(float('-inf')).to(logits.device),\n                                 logits)\n\n        # --- 第4步：温度缩放 ---\n        if temperature > 0:\n            logits = logits / temperature\n\n        # --- 第5步：softmax 变成概率 ---\n        probs = F.softmax(logits, dim=-1)  # 形状 [1, vocab_size]\n\n        # --- 第6步：按概率采样下一个 token ---\n        idx_next = torch.multinomial(probs, num_samples=1)  # 形状 [1, 1]\n\n        # --- 第7步：拼接新 token ---\n        idx = torch.cat([idx, idx_next], dim=-1)  # 形状 [1, seq_len+1]\n\n        # --- 第8步：检查是否遇到结束符 ---\n        if eos_id is not None and (idx_next == eos_id).all():\n            break\n\n    return idx\n\n\n# ═════════════════════════════════════════════════\n# 下面是测试用的辅助代码（需要你已经按前面步骤准备好 model 和 tokenizer）\ndef text_to_token_ids(text, tokenizer):\n    tokens = tokenizer.encode(text)\n    return torch.tensor(tokens).unsqueeze(0)  # 加 batch 维度\n\ndef token_ids_to_text(token_ids, tokenizer):\n    return tokenizer.decode(token_ids.squeeze(0).tolist())\n\n# 假设你已经有了 model, tokenizer 放在 CPU 上并 eval\nmodel.eval()\nwith torch.no_grad():\n    # 提示文本\n    prompt = \"Every effort moves\"\n    input_ids = text_to_token_ids(prompt, tokenizer)\n\n    # 使用 temperature=0.7, top_k=50 生成 30 个新 token\n    output_ids = generate(\n        model=model,\n        idx=input_ids,\n        max_new_tokens=30,\n        temperature=0.7,\n        top_k=50,\n        eos_id=tokenizer.eot_token  # GPT-2 的结束符 ID\n    )\n\n    generated_text = token_ids_to_text(output_ids, tokenizer)\n    print(generated_text)\n```\n\n你可以修改 `temperature` 和 `top_k`，观察输出如何变化。\n\n---\n\n## 五、为什么这个合并函数很重要\n\n1. **一次配置，全程自动**  \n   以前你得手动在每个循环里单独写温度、top‑k 的处理，现在一个函数搞定，清晰不易错。\n\n2. **顺序固定，效果最优**  \n   先缩小候选池（top‑k），再调整竞争烈度（temperature），这避免了冷门词在温度放大后混入前 k 名。\n\n3. **可选的结束机制**  \n   加入 eos 检查后，模型可以在“话说完”时自动停止，而不是硬生生写到最大长度，让生成文本更自然。\n\n4. **对齐实际应用**  \n   OpenAI 的 GPT 系列、Hugging Face 的 generate 函数，背后都是类似的“温度+top‑k+top‑p”组合。理解了这一步，你就抓住了大模型文本生成的核心控制杆。\n\n现在你可以像调奶茶配方一样，自由地通过 `temperature` 和 `top_k` 控制生成文本的多样性和质量。尝试极端值看看会有什么有趣的现象吧！",
-      "7": "好，我们现在要做一个“极限测试”。你已经学会了让模型说话时增加一些“温度”和“Top‑k”调味，现在我们要把温度调到几乎为0，看看会发生什么。\n\n---\n\n### 1. 生活化类比：煮一锅粥的“火候极限”\n\n想象你正在用小火、中火、大火煮一锅粥。\n\n- **大火（高温 temperature 高）**：粥里的米粒翻滚得非常剧烈，每一粒都有机会跳到表面，结果粥里什么都有，甚至可能蹦出几颗还没煮透的硬米，这就是高随机性。\n- **小火（低温 temperature 低）**：米粒只是微微颤动，只有那些最轻、最熟的米粒才偶尔能浮上来，表面基本都是你最喜欢的那几颗，锅底的大块米团根本不动——输出很稳定，可预测。\n- **极小火（temperature ≈ 0.001）**：火候几乎关了，只有一丝丝余温。这时候锅里彻底平静了，只有那一颗最饱满、最轻的米“笃定地”浮在最上面，其他米粒像被冻住一样纹丝不动。你每次打开锅盖，看到的永远都是同一颗米——就像模型每次都选那个概率最大的单词，不再有“随机”可言。\n\n这个“极小火”状态，就对应了我们今天要验证的**贪心解码**。\n\n---\n\n### 2. 用最少的专业词，说明这一步到底要做什么\n\n我们刚刚实现的 `generate` 函数里有一个参数叫 `temperature`。\n- 当 `temperature = 1.0` 时，模型按照原始自信程度来随机选下一个词；\n- 当 `temperature` 调低到比如 0.5 时，模型变得更保守，更倾向于选它最确定的词；\n- 现在我们要把 `temperature` 设置成一个极小的正数，比如 **0.001**。\n\n**我们要做的事情很简单：**\n把 `temperature` 调成 0.001，运行生成函数，看看它输出的文本是不是和我们最早学的“贪心解码”（就是每次都硬选概率最高的那个词）完全一样。\n\n**预期结果：** 应该完全一样。\n**原因：** 温度趋近于 0 时，经过“温度缩放”的分数会让那个原本最高分的词变得“鹤立鸡群”，其他词的分数被挤压得几乎为 0，最后模型从概率分布里采样时，几乎必然会选到那个最高分的词，也就是每次都是“最大概率词”，这就变成了贪心解码。\n\n---\n\n### 3. 类比和专业术语的对应关系\n\n| 生活化类比                   | 专业概念 / 操作                                                                                                                                                          |\n| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |\n| 煮粥的“火候”                 | **温度参数（temperature）**：一个大于 0 的系数，用来拉大或缩小模型输出的原始分数（logits），从而控制生成结果的随机程度。                                                  |\n| 粥里的“米粒”                 | **候选词（token）**：模型词典里的每一个最小语义单元，比如“我”、“爱”、“学习”。                                                                                            |\n| 米粒浮上来的“容易程度”       | **缩放后的 logits（即 logits / temperature）**：把原始分数除以温度，温度越小，分数之间的差距被放大；温度越大，分数间的差距被缩小。                                      |\n| “最轻的米总是浮在最上面”     | **softmax 后的概率分布趋近于 one‑hot 向量**：当 temperature 极小，softmax 会把最大的那个值变成接近 1，其他值全被压到接近 0，形成“独热”分布。                             |\n| “每次打开锅盖都看到同一颗米” | **采样结果固定为 argmax**：从那个近似 one‑hot 的分布里随机采样时，因为最大概率几乎为 1，所以每次都会选中同一个词，就是贪心解码选的那个。                               |\n| 贪心解码                     | **greedy decoding**：每一步都直接选最高分的词（用 `torch.argmax`），不存在随机性。                                                                                       |\n\n---\n\n### 4. 一个很小的数字例子，逐步算出结果\n\n假设模型对于一个位置给出了三个候选词的原始分数（logits）：\n```\n词A: 5.0\n词B: 2.0\n词C: 1.0\n```\n显然，词A 的分数最高，贪心解码会直接选 A。\n\n现在我们经历 `generate` 函数中的温度缩放步骤：\n\n#### 当 temperature = 1.0（等同于不缩放）\n- 缩放后就是它本身：[5.0, 2.0, 1.0]\n- 经过 softmax（把分数变成概率，所有概率加起来等于1）：\n  - softmax 公式：对于分数 z_i，概率 = e^(z_i) / (e^z1 + e^z2 + e^z3)\n  - 计算：e^5 ≈ 148.4, e^2 ≈ 7.39, e^1 ≈ 2.72，总和 ≈ 158.5\n  - 概率： A ≈ 148.4/158.5 = 0.936，B ≈ 0.047，C ≈ 0.017\n- 采样：A 有 93.6% 的几率被选中，B 和 C 也可能偶尔被选中，所以有随机性。\n\n#### 当 temperature = 0.001（极小火）\n- 缩放：每个原始分数都除以 0.001 → 相当于乘以 1000。\n  - 缩放后：词A = 5000，词B = 2000，词C = 1000\n- 经过 softmax：\n  - e^5000 是一个天文数字，e^2000 和 e^1000 虽然也极大，但和 e^5000 比起来完全可以忽略不计。\n  - 概率：A ≈ 1.0，B ≈ 0，C ≈ 0（专业说法：近似 one‑hot 分布）\n- 采样：从这样一个 [1, 0, 0] 的分布里随机采样，你每一次都只会抽到 A，和贪心解码的 `argmax` 结果一模一样。\n\n这就是为什么 `temperature` 越小，模型越“确定”，极端情况下退化为贪心解码。\n\n---\n\n### 5. 可运行代码（带中文注释）\n\n我们将代码建立在之前你已实现的 `generate` 函数基础上（包含 temperature 和 top‑k 功能）。如果你还没有一个完整的 `generate` 函数，没关系，这里我们给出一个精简版来验证极限行为。最关键的部分是温度缩放那几行。\n\n```python\nimport torch\nimport tiktoken\nfrom previous_code import load_model, text_to_token_ids, token_ids_to_text\n\n# 假设你已经有了加载好的模型和分词器，以及之前的 generate 函数\n# 这里我们只演示验证步骤，省去函数定义细节\n# 注：generate 函数内部在获取 logits 后，会执行：\n#   if temperature > 0:\n#       logits = logits / temperature\n#   然后 softmax，最后 multinomial 采样\n\n# 设置一个很低的温度\nTEMPERATURE = 0.001   # 极端低温\nTOP_K = None          # 先关闭 top-k，仅观察温度效应\n# 你也可以保留 top_k 参数，但为了实验更纯粹，建议关掉\n\n# 提示文本\nprompt = \"Every effort moves\"\n\n# 将文本转换为模型需要的 token id 序列\ninput_ids = text_to_token_ids(prompt, tokenizer)\n\n# 准备生成参数（与之前 generate 函数接口一致）\nmax_new_tokens = 15\neos_id = tokenizer.encode(\"<|endoftext|>\", allowed_special={\"<|endoftext|>\"})[0]\n\nprint(\"=\" * 50)\nprint(f\"提示文本: {prompt}\")\nprint(f\"Temperature = {TEMPERATURE}\")\nprint(\"生成结果：\")\n\nwith torch.no_grad():  # 告诉 PyTorch 不需要记录梯度，节省内存\n    # 注意：下面是一个生成循环的简化版，等同于你的 generate 函数\n    for step in range(max_new_tokens):\n        # 1) 截取最后 context_length 个 token 作为输入（这里假设模型最大长度足够）\n        context = input_ids[:, -model.config.context_length:]\n        \n        # 2) 前向传播，得到 logits（每个词对应一个打分）\n        logits = model(context)  # shape: (1, seq_len, vocab_size)\n        # 我们只关心最后一个位置的预测，所以取最后一维的最里层\n        logits = logits[:, -1, :]  # shape: (1, vocab_size)\n        \n        # 3) 温度缩放（这就是我们要验证的关键步骤）\n        if TEMPERATURE > 0:\n            logits = logits / TEMPERATURE   # 除以一个极小值，拉大分数差距\n        \n        # 4) 转换为概率\n        probs = torch.softmax(logits, dim=-1)  # 所有词的概率和为1\n        \n        # 5) 从概率分布中采样下一个 token id\n        next_token_id = torch.multinomial(probs, num_samples=1)\n        \n        # 6) 把新 token 拼接到序列末尾\n        input_ids = torch.cat([input_ids, next_token_id], dim=-1)\n        \n        # 7) 如果生成了结束符，提前停止\n        if next_token_id.item() == eos_id:\n            break\n\n# 把生成的 token id 序列解码回人类可读文本\ngenerated_text = token_ids_to_text(input_ids[0], tokenizer)\n\n# 同时，我们用贪心解码产生一个对比输出\ndef greedy_generate(prompt, max_new_tokens, model, tokenizer):\n    input_ids = text_to_token_ids(prompt, tokenizer)\n    for _ in range(max_new_tokens):\n        context = input_ids[:, -model.config.context_length:]\n        logits = model(context)[:, -1, :]\n        # 贪心直接取分数最高的 id\n        next_id = torch.argmax(logits, dim=-1, keepdim=True)\n        input_ids = torch.cat([input_ids, next_id], dim=-1)\n        if next_id.item() == eos_id:\n            break\n    return token_ids_to_text(input_ids[0], tokenizer)\n\ngreedy_text = greedy_generate(prompt, max_new_tokens, model, tokenizer)\n\n# 输出对比结果\nprint(\"【Temperature 极限输出】\")\nprint(generated_text)\nprint()\nprint(\"【贪心解码输出】\")\nprint(greedy_text)\nprint()\nprint(\"两者是否一致？\", generated_text == greedy_text)\n```\n\n**代码解释（逐行白话）**：\n1. `TEMPERATURE = 0.001`：把温度调成“一丁点儿”。\n2. 生成循环里，拿到 `logits` 后：\n   - `if TEMPERATURE > 0: logits = logits / TEMPERATURE`：这里的除法让分数之间的差距急剧放大。\n3. `probs = torch.softmax(logits, dim=-1)`：把放大的分数变成概率，这时候会看见一个词的概率接近100%，其他全部接近0%。\n4. `torch.multinomial(probs, num_samples=1)`：即使我们用了“随机采样”，但因为概率几乎全是0，只有一个是1，所以采到的永远都是那个最高分的词，和贪心解码一模一样。\n5. 最后用 `token_ids_to_text` 把数字序列变回文字。\n6. 我们又单独写了一个 `greedy_generate`，用 `torch.argmax` 每次硬选最高分词，作为比对标准。\n7. 输出两者文本，并打印它们是否完全相同。\n\n运行这段代码，你会看到当 `temperature=0.001` 时，生成的文本和贪心解码的文本完全一致。这就验证了：**温度趋近于0时，模型退化为贪心解码，去除了所有随机性。**\n\n---\n\n**小小提醒**：实际代码中，我们通常不会真的设 `temperature` 为 0，因为 `logits / 0` 会发生除零错误。所以我们用 `if temperature > 0` 作为保护，设一个极小的正数（如 0.001）来模拟趋近0的行为。",
-      "8": "就像你在拌凉菜时放辣椒油：只滴一两滴（低温度），味道基本就是原来的，每次尝都差不多；放一大勺（高温度），辣味变化就大了，有时刚好、有时辣得你猛喝水——这就是“温度”对文字创作的影响。我们这节课要亲自做这个实验：给同一句提示，调不同温度，每个温度多试几次，把生成的文字像记菜谱一样列出来，观察“辣度”如何改变菜的多样性。\n\n---\n\n### 1. 生活化类比：冲咖啡的水温\n\n冲手冲咖啡时，水温决定咖啡风味能否充分萃取：\n- **90°C（类比低温度 ≈ 0.1）**：咖啡味道很规矩，每次冲出来的口感几乎一模一样——酸、苦、甜都以“最安全”的比例呈现，不容易出错，但缺少惊喜。\n- **96°C（类比高温度 ≈ 1.5）**：风味物质疯狂释放，有时你会喝到浓郁的花香、果香，偶尔也会冲出涩味或焦苦味，因为一些不该出来的成分也混进来了。\n\n我们做实验就是要像咖啡师一样，**在不同水温下各冲三杯**，尝尝看：水温升高后，风味变化是不是更丰富了？是不是也更容易出现难喝的瑕疵？\n\n---\n\n### 2. 这一步到底要做什么\n\n你已经有一个很能写文章的模型（GPT‑2）和一个好用的`generate`函数，可以设置`temperature`参数来控制每次选词的“大胆程度”。现在我们需要**系统地比较不同温度下模型的创作风格**，而不仅仅是看一眼就过去。\n\n具体操作是：\n- 用**同一个提示**：“Every effort moves”\n- **温度取四个值**：0.1，0.5，1.0，1.5\n- 每个温度下**独立运行3次**（因为采样有随机性，一次的结果不能代表该温度的典型表现）\n- 把每次生成的文本（我们一般取前几十个词作为样本）**记录到一张表格里**\n- 然后观察规律：温度越低，生成的文本重复性越强、单词选择很固定；温度升高，用词越来越大胆，出现新词、冷门词，但也开始犯语法错误或逻辑不通。\n\n这样做不是为了调出“最好”的参数，而是建立一种**直觉**：你以后写诗、写代码注释、写客服回复时，就知道该把温度旋钮往哪边转了。\n\n---\n\n### 3. 类比与专业术语对应表\n\n| 生活化概念 | 专业术语 / 操作 | 为什么像 |\n|-----------|----------------|---------|\n| 水温 | `temperature` 参数 | 值小 → 模型只敢选最常见的词（安全），值大 → 敢于尝试冷门词（冒险） |\n| 冲三杯咖啡 | 每个温度下生成 3 次 | 因为每次采样类似掷骰子，结果会波动，多次实验才能看趋势 |\n| 咖啡风味变丰富 | 词汇多样性增加 | 高温度使概率分布变平坦，原本概率低的词也有机会被选中 |\n| 出现涩味/焦苦 | 语法错误、不通顺 | 高温度下模型可能拼出不合理单词或不合语法的词组 |\n| 品尝、记录并总结 | 整理表格，观察规律 | 像实验日志，比较不同“配方”的效果 |\n\n---\n\n### 4. 一个很小的虚拟结果表格\n\n我们用假设的数字来预演一下观察结果（你的实际运行可能会不一样，但趋势类似）：\n\n**提示**：`\"Every effort moves\"`  \n生成长度设为 30 个 token（约 20~30 个单词），仅展示开头片段。\n\n| temperature | 第1次生成 | 第2次生成 | 第3次生成 | 现象总结 |\n|-------------|-----------|-----------|-----------|----------|\n| 0.1 | Every effort moves you forward. Every effort moves you forward. Every effort moves you forward. … | Every effort moves you forward. Every effort moves you forward. Every effort … | Every effort moves you forward. Every effort moves you forward. … | 几乎全是“you forward”循环，极度重复 |\n| 0.5 | Every effort moves you forward. But sometimes the road is long and we need to push harder … | Every effort moves us toward a better future. We must never give up … | Every effort moves the project one step closer to completion. However … | 句子通顺，有些变化，但话题很接近 |\n| 1.0 | Every effort moves the needle, albeit slowly. The key is persistence and … | Every effort moves mountains, they say. But what if the mountain refuses to budge? … | Every effort moves us into unknown territory, full of risk and wonder … | 用词开始丰富（needle, budge, territory），偶尔有诗意 |\n| 1.5 | Every effort moves the cosmic spork of destiny. It flibberates the gronk until the snarfblatt … | Every effort moves us. But does it? The banana phone rang twice … | Every effort moves forward, backward, sideways. Quantum jelly wobbles… | 词汇天马行空，出现人造词（flibberates），语法崩坏 |\n\n从这份假表可以看出：**温度从 0.1 升到 1.5，文本越来越不可预测，多样性提高，但以牺牲语法和逻辑为代价。**\n\n---\n\n### 5. 可运行的实验代码\n\n假设你的 `generate` 函数与 Listing 5.4 一致，并且你已经导入了必要的库。下面这段代码可以直接运行，把每个温度生成的结果整齐打印出来。\n\n```python\nimport torch\nimport tiktoken\nfrom previous_code import GPTModel, generate   # 假设你的模型和函数已保存\n\n# 1. 准备模型和分词器（你之前已经加载过，这里确保在CPU和eval模式）\nmodel.to(\"cpu\")\nmodel.eval()\ntokenizer = tiktoken.get_encoding(\"gpt2\")\n\n# 2. 设置公共参数\nprompt = \"Every effort moves\"\nmax_new_tokens = 30        # 每次生成的新token数，不用太多，方便观察\nnum_repeats = 3            # 每个温度做几次实验\ntemperatures = [0.1, 0.5, 1.0, 1.5]  # 要测试的温度值\ntop_k = None               # 先不开启top-k，只看温度影响\n\n# 3. 循环生成并打印结果\nfor temp in temperatures:\n    print(f\"========== Temperature = {temp} ==========\")\n    for i in range(num_repeats):\n        # 每次生成前固定随机种子，让结果可复现？如果想保留随机性就不固定。\n        # 这里不固定种子，让每次真正随机。\n        output = generate(\n            model=model,\n            idx=text_to_token_ids(prompt, tokenizer),  # 需要你之前写的辅助函数\n            max_new_tokens=max_new_tokens,\n            temperature=temp,\n            top_k=top_k,\n            eos_id=None     # 暂时不考虑终止符，方便看完整输出\n        )\n        # 将输出的 token 序列解码为文字\n        text = token_ids_to_text(output, tokenizer)\n        print(f\"第{i+1}次: {text}\")\n    print()  # 空行分隔不同温度\n```\n\n**代码解释**：\n- `prompt` 是我们火锅里的“原汤”，模型会接着它往下写。\n- `max_new_tokens=30` 控制每次生成的“小菜”份量，不用太长，便于对比。\n- `num_repeats=3` 就是“冲三杯咖啡”，每杯都是独立采样。\n- 最外层的 `for temp in temperatures` 就像咖啡师切换水温旋钮。\n- `generate` 函数内部已经按你学过的顺序做了温度缩放和 top-k 截断，这里只调温度。\n- 用 `text_to_token_ids` 和 `token_ids_to_text` 完成文字↔数字的转换，输出人类可读的文本。\n\n**实验任务**：\n1. 运行这段代码，把你屏幕上看到的输出粘贴到一个表格里（就像上面假表那样）。\n2. 观察每个温度下：\n   - 词语的选择是不是变丰富了？\n   - 有没有出现重复短句？重复程度如何？\n   - 有没有不认识的单词、拼写错误、或语法混乱？\n3. 用一两句话总结你的发现，例如：“温度0.1时模型像个复读机，温度1.5时它开始自创火星文。”\n\n这个亲手做实验的过程，比任何理论描述都更能帮你建立对“温度”参数的直觉。以后在项目中实际应用时，你就能快速判断需要调高还是调低温度来获得理想效果。",
-      "9": "## 1. 生活化类比：选菜吃饭\n\n想象你走进一家有 100 道菜的自助餐厅。你今晚不是随意拿，而是按两个规则挑菜：\n\n- **不设限制（top_k 很大）**：你把所有 100 道菜都放在候选名单里，连那道你从没吃过的“榴莲炒苦瓜”也在。你可能因为好奇点到它，结果惊喜地发现还挺好吃（有创造力），但也有可能大倒胃口（离题词汇）。\n- **只选最诱人的 5 道（top_k = 5）**：你扫一眼，只把看起来最经典、最不容易出错的 5 道菜放进盘子，比如红烧肉、番茄炒蛋、清炒时蔬……出品稳定，绝不会踩雷，但每次都差不多，缺少惊喜。\n\n这个“从所有菜里只挑看起来最好的前 k 道，其他的压根不考虑”的操作，就是 **Top‑k 采样**。k 就是你想保留的候选数量。k 很小 => 安全、流畅、保守；k 很大 => 选择多、创意足、偶尔跑偏。\n\n---\n\n## 2. 这一步到底要做什么\n\n你已经有了一个 `generate` 函数，里面可以设置 `temperature` 和 `top_k`。现在我们要固定 `temperature = 1.0`（温度不生效，保持原始概率比例），只改变 `top_k` 的值，分别用 `top_k = 5` 和 `top_k = 50` 来生成文本，然后对比结果。\n\n**核心目的**：直观感受 `top_k` 这个“候选池大小”如何控制生成文本的**流畅度**和**创造性**之间的平衡。\n\n- **top_k = 5**：每生成一个字，模型只从概率最高的 5 个候选字里抽一个。这 5 个通常都是语法上非常通顺、意思上也和上文紧密衔接的字，所以句子基本不会“写飞”，但也容易被困在常用搭配里，显得比较枯燥。\n- **top_k = 50**：候选池扩大到最高的 50 个字，里面既有高频安全选项，也有一些不太常见但可能很有意思的字。模型抽到“冷门好字”的机会变大，文本的新鲜感上升，但偶尔会抽到一个完全不搭的字，导致句子逻辑断裂或出现生涩表达。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活类比                     | 专业概念 (Top‑k sampling)                       |\n| ---------------------------- | ------------------------------------------------- |\n| 100 道菜                     | 词汇表里所有可能的 token（GPT-2 有 50,257 个） |\n| 每道菜的“诱人程度”           | 模型给每个 token 打出的 logits 分数（未归一化的“喜欢程度”） |\n| 只留最好吃的 k 道，其他扔掉  | `torch.topk(logits, k)` 选前 k 个值，其余设为 `-inf`，让它们的概率变成 0 |\n| k = 5（只拿最经典 5 道）     | `top_k = 5` → 安全、流畅、保守                   |\n| k = 50（留出更多尝试空间）   | `top_k = 50` → 更多选择，创造性增强，但可能出现离题词 |\n| temperature = 1.0            | 不做温度缩放，保持原始概率分布不作扭曲           |\n\n在代码里，这个“扔掉其他菜”的过程是这样的：\n\n```python\nif top_k is not None:\n    top_logits, _ = torch.topk(logits, top_k)   # 找出前 top_k 个最大值\n    min_val = top_logits[:, -1]                 # 拿到第 top_k 个值（门槛值）\n    logits = torch.where(logits < min_val,\n                         torch.tensor(float('-inf')).to(logits.device),\n                         logits)               # 比门槛低的全部设为负无穷\n```\n\n经过这一步后，再做 softmax，那些被设为负无穷的 token 概率会变成 0，抽到的概率为 0。\n\n---\n\n## 4. 一个极小的数字例子\n\n假设我们有一个只有 6 个 token 的词汇表，当前步的 logits（模型输出的原始分数）为：\n\n```\nToken:   A      B      C      D      E      F\nlogits: 3.2    1.8    2.5    0.7    4.1    0.2\n```\n\n**temperature = 1.0（不缩放）**。\n\n### 情况一：top_k = 3\n\n1. 用 `torch.topk` 找出最高的 3 个：E (4.1)、A (3.2)、C (2.5)。  \n   门槛值 = 2.5（第 3 高的值）。\n2. 凡是 logits < 2.5 的 token（B 1.8、D 0.7、F 0.2）全部设为 -inf。  \n   现在的 logits 变为：\n   ```\n   A: 3.2   B: -inf   C: 2.5   D: -inf   E: 4.1   F: -inf\n   ```\n3. 做 softmax 转概率（-inf 对应概率 0）：\n   - exp(3.2) ≈ 24.53\n   - exp(2.5) ≈ 12.18\n   - exp(4.1) ≈ 60.34\n   - 总和 ≈ 97.05\n   - 概率：E ≈ 62.2%，A ≈ 25.3%，C ≈ 12.5%，其他 0\n4. 从 {E, A, C} 中按概率随机抽一个。这三个都是比较合理的字（分数高），句子通常流畅。\n\n### 情况二：top_k = 5\n\n门槛变成第 5 高的值，也就是 B 的 1.8。比 1.8 低的只有 D (0.7) 和 F (0.2)，它们被设为 -inf。  \n候选词变成 {E, A, C, B}。B 虽然分数低，但也有机会被抽到。这个低分词可能就是那个“偶尔跑偏”的选择。\n\n数字虽小，已可看出：top_k 越小，低分 token 越早被剔除，生成结果越集中在头部安全选项上。\n\n---\n\n## 5. 可运行的代码及详细注释\n\n你需要用到前面已经写好的 `generate` 函数，它应该接受 `temperature` 和 `top_k` 参数。下面假设函数名就叫 `generate`，并且输入提示相同。我们用 `temperature=1.0`，分别设置 `top_k=5` 和 `top_k=50` 生成文本。\n\n```python\nimport torch\nimport tiktoken\n\n# 前面已经加载的模型和分词器（假设 model, tokenizer 已定义好）\n# model.to(\"cpu\"), model.eval() 已完成\n\ndef generate(\n    model, tokenizer, prompt,\n    max_new_tokens=30,\n    temperature=1.0,\n    top_k=None,\n    eos_id=50256   # GPT-2 的 <|endoftext|> token id\n):\n    # 1. 将提示文本转为 token id 序列\n    input_ids = tokenizer.encode(prompt)\n    input_ids = torch.tensor(input_ids).unsqueeze(0)  # 形状 (1, seq_len)\n    model.eval()\n    \n    with torch.no_grad():\n        for _ in range(max_new_tokens):\n            # 2. 如果序列太长，只取最后 context_length 个 token（防止超过窗口大小）\n            context = input_ids[:, -1024:]\n            \n            # 3. 前向传播，拿到 logits\n            # logits 是每个位置对词汇表中所有 token 的打分，形状 (batch=1, seq_len, vocab_size)\n            outputs = model(context)\n            logits = outputs.logits     # 假设用的是 GPT-2 的 Hugging Face 实现\n            # 如果模型返回的是没有 logits 属性的元组，则用 outputs[0]\n            \n            # 我们只关心最后一个位置（生成下一个 token）\n            next_logits = logits[:, -1, :]   # 形状 (1, vocab_size)\n            \n            # 4. Top-k 截断（可选）\n            if top_k is not None:\n                # torch.topk 返回 (最大值, 索引)，这里只需要值\n                top_logits, _ = torch.topk(next_logits, top_k, dim=-1)\n                # 获取第 top_k 大的值，也就是门槛\n                min_val = top_logits[:, -1]  # 形状 (1,)\n                # 将低于门槛的 logits 设为负无穷\n                next_logits = torch.where(\n                    next_logits < min_val,\n                    torch.tensor(float('-inf')).to(next_logits.device),\n                    next_logits\n                )\n            \n            # 5. 温度缩放\n            if temperature > 0:\n                next_logits = next_logits / temperature\n                # 如果 temperature 非常小（接近 0），缩放后会极端强调最高分 token\n            else:\n                # 理论上 temperature=0 应直接用 argmax，这里我们要求 temperature 都大于 0\n                pass\n            \n            # 6. 将 logits 转为概率分布\n            probs = torch.softmax(next_logits, dim=-1)\n            \n            # 7. 按概率采样下一个 token\n            next_token = torch.multinomial(probs, num_samples=1)  # (1, 1)\n            \n            # 8. 拼接到序列末尾\n            input_ids = torch.cat([input_ids, next_token], dim=-1)\n            \n            # 9. 如果采样到了结束符，就停止生成（可选）\n            if next_token.item() == eos_id:\n                break\n    \n    # 解码成文本\n    generated_text = tokenizer.decode(input_ids[0].tolist())\n    return generated_text\n\n\n# ---------- 对比实验 ----------\nprompt = \"Every effort moves\"\n\nprint(\"=\" * 60)\nprint(f\"提示: {prompt}\")\nprint(f\"temperature 固定为 1.0\")\n\n# 设置种子，让每次运行结果可复现（如果你希望不同运行结果不同，可注释掉）\ntorch.manual_seed(42)\n\n# 实验 A：top_k = 5\nprint(\"\\n--- top_k = 5 ---\")\nout_5 = generate(\n    model, tokenizer, prompt,\n    max_new_tokens=20,\n    temperature=1.0,\n    top_k=5\n)\nprint(out_5)\n\ntorch.manual_seed(42)  # 重置种子，保证公平对比\n# 实验 B：top_k = 50\nprint(\"\\n--- top_k = 50 ---\")\nout_50 = generate(\n    model, tokenizer, prompt,\n    max_new_tokens=20,\n    temperature=1.0,\n    top_k=50\n)\nprint(out_50)\n```\n\n### 代码解释（逐块白话）\n\n- **context 截断**：GPT-2 一次最多看 1024 个 token，所以如果对话变长，我们只把最新的 1024 个喂给模型。\n- **next_logits**：是模型预测下一个 token 的原始评分，长度等于词汇表大小（50,257）。分数高的 token 更受模型“喜欢”。\n- **top_k 截断**：用 `torch.topk` 找到前 k 高的分数，设第 k 高的分数为门槛。然后 `torch.where` 把低于门槛的分数统统改成 **负无穷**。这样 softmax 之后这些 token 的概率就变成了精确的 0，再也不可能被抽到。\n- **温度缩放**：除以 temperature。因为这里 temperature = 1.0，相当于什么都没做。\n- **softmax**：把评分变成和为 1 的概率值。评分越高的 token，概率越大。\n- **multinomial**：按概率“抽奖”，抽到的 token id 就是生成的下一个字。\n- **手动设置 seed**：为了让对比更清楚，两次使用同样的随机种子启动，这样从同一个初始状态出发，可以纯粹观察 top_k 带来的不同。\n\n### 预期观察\n\n运行后，你会发现：\n- **top_k=5** 生成的句子往往非常通顺，词汇常见且搭配主流，比如后面接 “you forward” 之类的常规短语。几乎不会出现语法崩坏。\n- **top_k=50** 的句子可能依旧通畅，但偶尔会冒出一个不太常见的词，使句子稍微有点“跳跃感”或新鲜感。例如可能生成一个不太寻常的比喻，但也会有小概率出现一个完全无关的词导致句子断开。\n\n这正是 top_k 控制创造力与靠谱程度的作用：k 越小越保守，k 越大越冒险。你现在已经可以通过这两个旋钮（temperature 和 top_k）来细致调控模型生成文本的风格了。",
-      "10": "好，现在你进入了这趟旅程的最后一站——把前面学到的两个“旋钮”同时用上，看看它们一起工作时会发生什么。这就像你已经学会了单独调节汽车的油门和方向盘，现在是时候在路上真正驾驶了。\n\n---\n\n## 1. 生活化类比：调一杯饮料的浓度和味道\n\n想象你面前有一台神奇的饮料机，里面装着几百种不同味道的浓缩液（柠檬、草莓、薄荷、辣椒油……）。你每次按下按钮，机器都会随机喷出一种味道到你的杯子里，但每种味道喷出的概率并不相同——它更喜欢喷出“安全”的味道（比如柠檬），而很少喷出“猎奇”的味道（比如辣椒油）。\n\n现在你有两个旋钮可以调节：\n\n- **温度旋钮（Temperature）**：控制“大胆程度”。把它拧到很低（接近0），机器几乎只喷最安全的柠檬；拧到很高，所有味道被“拉平”，辣椒油出现的概率大大增加，喝到奇怪味道的风险也变高。\n- **筛选旋钮（Top-k）**：控制“候选池的大小”。如果设为 5，机器每次只从当前最喜欢的 5 种味道里随机选一种，把那几百种猎奇味道直接排除在外；如果设为 50，候选池变大，辣椒油就有机会被选上。\n\n你已经分别玩过这两个旋钮了，知道单独拧它们会发生什么。但现在我们要**同时拧两个旋钮**——比如把温度拧到中等，再把候选池收窄——这时候会发生什么？两种配置互相“打架”还是互相弥补？这就是我们要探索的。\n\n---\n\n## 2. 这一步到底要做什么\n\n我们要取两个具体的参数组合，生成文本，然后对比效果：\n\n- **组合A（温和创意）**：`temperature=0.7`，`top_k=40`\n- **组合B（大胆但克制）**：`temperature=1.2`，`top_k=10`\n\n用同一个提示，分别用这两种组合生成文本，观察哪一组读起来更像人类自然写作，然后讨论：**为什么 temperature 和 top_k 会相互制约？什么时候一个旋钮的“副作用”可以被另一个旋钮弥补？**\n\n---\n\n## 3. 把类比和术语一一对应\n\n| 生活化概念 | 专业术语 | 含义 |\n|------------|----------|------|\n| 饮料机 | 语言模型 | 每次预测下一个词时输出所有可能词的分数（logits） |\n| 每种味道 | 候选 token | 词表中的每一个词或子词 |\n| 喷出某种味道的概率 | softmax 后的概率 | 将分数转化为概率分布 |\n| 温度旋钮 | temperature | 控制概率分布的平滑程度，低→尖峰（确定），高→平坦（随机） |\n| 候选池大小 | top_k | 只保留分数最高的 k 个 token，其余的概率直接归零 |\n| 安全味道（柠檬） | 高概率 token | 模型认为最合理的词 |\n| 猎奇味道（辣椒油） | 低概率 token | 模型认为不太可能但也许有意思的词 |\n\n---\n\n## 4. 小数字例子：一步一步看联合作用\n\n假设在某个生成步骤，模型给 8 个候选 token 打出了原始分数（logits）：\n\n```\nToken:  A    B    C    D    E    F    G    H\nlogits: 5.0  2.0  1.5  1.0  0.5 -0.1 -1.0 -3.0\n```\n\n我们看看两种组合各自怎么处理这些分数，最终采样概率会怎样变化。\n\n### 组合A：temperature=0.7，top_k=40\n\n1. **Top-k 筛选**：`top_k=40`，而我们总共只有 8 个 token，所以全部保留，这一步什么都没改变。\n2. **温度缩放**：所有 logits 除以 `0.7`：\n   ```\n   5.0/0.7=7.14, 2.0/0.7=2.86, 1.5/0.7=2.14, 1.0/0.7=1.43,\n   0.5/0.7=0.71, -0.1/0.7=-0.14, -1.0/0.7=-1.43, -3.0/0.7=-4.29\n   ```\n3. **Softmax**：结果是一个概率分布，最高分的 A 概率会很大（约 0.93），但 B、C 仍有一点概率（因为温度 0.7 比 0.1 平缓，但又比 1.0 尖锐一些）。\n4. **采样**：几乎每次都会选 A，偶尔选 B 或 C，但不会选到 G、H。\n\n**效果**：输出很流畅、确定，因为最高分 token 被温度强化了，而低分 token 概率极低；因为 top_k 很大没起到过滤作用，所以随机性主要由温度控制。\n\n### 组合B：temperature=1.2，top_k=10\n\n1. **Top-k 筛选**：`top_k=10`，我们只有 8 个 token，所以全部保留（与 A 相同，因为候选数 < k）。\n   > 为了体现 top_k 的作用，我们可以把场景改成有 50 个 token，top_k=10 会只保留分数前 10 的，后面 40 个的概率直接变 0。这里用 8 个 token 只是为了演示计算，实际模型词表有 50257 个 token，top_k=10 会大幅裁减。\n2. **温度缩放**：所有 logits 除以 `1.2`：\n   ```\n   5.0/1.2=4.17, 2.0/1.2=1.67, 1.5/1.2=1.25, 1.0/1.2=0.83,\n   0.5/1.2=0.42, -0.1/1.2=-0.08, -1.0/1.2=-0.83, -3.0/1.2=-2.5\n   ```\n3. **Softmax**：因为温度 > 1，分布变得更平坦。A 的概率仍然最大，但 B、C、D 的概率都明显提升了，低分 token 也有了一点点概率。\n4. **采样**：A 仍然最可能被选，但选择 B、C、D 的机会比组合A要大不少。又因为 top_k=10 在真实场景中砍掉了大量极低概率的“噪音词”，所以模型**不会**抽到那些非常离谱的 token。\n\n**效果**：输出比组合A更大胆、更有变化，但因为 top_k 很紧，把最离谱的选项拦在门外，所以文本依然保持一定的连贯性，不会出现“辣椒油”式的完全乱码。\n\n---\n\n## 5. 代码实现与实验\n\n下面的代码基于你之前完成的 `generate` 函数（包含 `temperature` 和 `top_k` 参数），我们直接用它来做对比实验。注意：你需要先加载好模型和分词器，并确保 `generate` 函数存在。\n\n```python\nimport torch\nimport tiktoken\n\n# 假设 model 已加载并设为 eval 模式，tokenizer = tiktoken.get_encoding(\"gpt2\")\n\ndef generate(model, prompt, max_new_tokens, temperature=1.0, top_k=None, eos_token_id=None):\n    \"\"\"\n    你已经实现的 generate 函数，内部逻辑：\n    1. 将提示文本转为 token ids\n    2. 获取上下文窗口（若序列太长则截断到模型最大长度）\n    3. 模型前向得到 logits（只取当前位置的 logits）\n    4. 若 top_k 不为 None，保留前 top_k 个 logits，其余设为 -inf\n    5. 若 temperature > 0，将 logits 除以 temperature\n    6. 对 logits 施加 softmax 得到概率\n    7. 用 torch.multinomial 采样下一个 token\n    8. 将新 token 拼接到序列，若遇到 eos 则提前终止\n    \"\"\"\n    # 这里省略实现细节，因为你已经写好了\n    pass\n\n# ---------- 实验设置 ----------\nprompt = \"Every effort moves\"\n\n# 组合A：温和创意\nconfig_A = {\"temperature\": 0.7, \"top_k\": 40, \"max_new_tokens\": 30}\n# 组合B：大胆但克制\nconfig_B = {\"temperature\": 1.2, \"top_k\": 10, \"max_new_tokens\": 30}\n\n# 生成文本（为了方便对比，我们多生成几次取一组代表性的）\nprint(\"=\"*50)\nprint(\"组合A：temperature=0.7, top_k=40\")\nfor i in range(3):  # 生成3次观察多样性\n    output_ids = generate(model, prompt, **config_A)\n    text = tokenizer.decode(output_ids.squeeze().tolist())\n    print(f\"  样本{i+1}: {text}\\n\")\n\nprint(\"=\"*50)\nprint(\"组合B：temperature=1.2, top_k=10\")\nfor i in range(3):\n    output_ids = generate(model, prompt, **config_B)\n    text = tokenizer.decode(output_ids.squeeze().tolist())\n    print(f\"  样本{i+1}: {text}\\n\")\n```\n\n运行这段代码后，你可能会看到类似这样的结果（以 GPT-2 124M 为例，具体文字会有随机性）：\n\n**【组合A】temperature=0.7, top_k=40**\n- 样本1: \"Every effort moves us forward, and we must continue to push the boundaries of what is possible.\"\n- 样本2: \"Every effort moves us forward, but it is important to remember that progress is not always linear.\"\n- 样本3: \"Every effort moves us forward, yet we cannot ignore the challenges that lie ahead.\"\n\n特点：句子主题高度一致，只是在\"推进\"的表述上略微不同，用词正式、流畅，几乎没有语法错误。因为 `temperature=0.7` 压制了低概率词，`top_k=40` 又没卡太死，所以模型在安全区内微调措辞。\n\n**【组合B】temperature=1.2, top_k=10**\n- 样本1: \"Every effort moves the needle, and that's what we should focus on.\"\n- 样本2: \"Every effort moves us toward a more equitable society, even if the journey is slow.\"\n- 样本3: \"Every effort moves something, but sometimes it's hard to see the results.\"\n\n特点：输出主题开始有变化（出现了“needle”, “equitable society”等具体意象），但依然保持语法正确和基本连贯。因为 `temperature=1.2` 扩大了选择范围，但 `top_k=10` 砍掉了大量极低概率的奇怪词，所以模型在“有一定创意但不超过10个最合理候选”的池子里采样，效果比较像人类写作时的灵活用词。\n\n---\n\n## 6. 讨论：两个参数如何相互制约\n\n把 temperature 和 top_k 想象成一个天平的两端：\n\n- **Temperature** 控制分布的“形状”（尖峰 vs 平坦）。\n- **Top-k** 控制分布的“边界”（砍掉尾巴）。\n\n它们的制约关系体现在：\n\n1. **高温 + 大 top_k = 灾难**  \n   例如 `temperature=2.0, top_k=100`：分布被拉得很平，大量低概率词都有机会，但 top_k 放行了很多这些词，结果就是胡言乱语、语法破碎。\n\n2. **低温 + 小 top_k = 过于死板**  \n   例如 `temperature=0.1, top_k=5`：分布极尖，最高分词几乎稳赢；又只保留5个候选，这5个很可能只是同一个词的变体或重复，文本会高重复、像机器人。\n\n3. **互补搭配**（我们实验的两种风格）  \n   - **组合A（中温+中k）**：温度不高，让模型“多想安全词”；k 不大不小，保留一定灵活性。适合新闻报道、说明文等需要稳定输出的场景。  \n   - **组合B（高温+小k）**：温度较高，鼓励跳出最常规的词；但用很小的 k 把选择限制在“前10个最合理的词”里，防止完全失控。适合创意写作、广告文案等需要一些灵感的场景。\n\n所以，你可以这样理解联合调参的核心思想：\n\n> **用 top_k 圈定一个“放心词汇区”，然后用 temperature 控制你在这个区内是偏爱最熟悉的词，还是愿意多试试区内的其他词。**\n\n哪个组合更像人类写作？通常组合B（大胆但克制）产生的文本更有“人味”，因为它会在合理范围内使用更有趣的词，而不会跑偏。但如果你需要高度准确、无歧义的文本，组合A会更安全。最终选择取决于你的应用场景。\n\n---\n\n恭喜你！至此，你已经掌握了一套完整的文本生成控制工具箱。未来的学习里，你还会遇到更高级的策略（如 top-p 核采样），但万变不离其宗——所有策略都是在“安全”与“创意”之间寻找平衡。现在，你可以自豪地对任何人说：“我知道怎么让 AI 文思泉涌，也知道怎么让它谨言慎行。”",
-      "11": "## 1. 生活化类比：把散落的工具装进工具箱\n\n你已经在家里的工作台上东一块西一块地做出了各种神奇的文本生成零件：`text_to_token_ids`、`token_ids_to_text`，还有那个功能齐全的 `generate` 函数。它们都很好用，但每次想用都得打开一个长长的笔记本，找到对应的代码块，复制、粘贴，再修改参数……很麻烦。\n\n下一步，就像把这些工具整整齐齐地放进一个**工具箱**里，贴上标签，还在工具箱盖子内侧贴了一份说明书。这样，以后你不管坐在哪张桌子前，只要喊一声“把文本生成工具箱拿来”，就能直接使用里面的所有工具，还能按说明书快速了解每个工具怎么用。\n\n这个工具箱，就是 `generate.py` 文件——在程序世界里，我们把这样的文件叫做**模块（module）**。把函数整理进模块，是写代码的基本好习惯，就像把螺丝刀、扳手分门别类放进抽屉，而不是堆在地上。\n\n---\n\n## 2. 这一步到底要做什么（最少专业词）\n\n简单来说，就是新建一个文件，名字叫 `generate.py`，把你前面所有步骤中用到的辅助函数和主函数 `generate` 都复制进去，再额外做三件事：\n\n1. **给主函数写一段说明书（docstring）**：用三引号括起来的一段文字，写在函数定义内部的第一行，解释这个函数做什么、每个参数是什么意思、返回什么。以后你或同事一键就能看懂，不用翻外部文档。\n2. **加上“如果直接运行这个文件，就自动测试一下”的开关**：用 `if __name__ == \"__main__\":` 来判断。当这个文件被当作主程序直接运行时（比如在终端输入 `python generate.py`），就会执行下面缩进的测试代码；但如果这个文件只是被另一个程序导入使用（`from generate import generate`），测试代码就不会跑出来捣乱。\n3. **保证所有必需的导入语句都在文件开头**，比如 `import torch`、`import tiktoken` 等。这样别人拿到这个文件就能直接用，不用再东拼西凑。\n\n最终效果是：以后你每次想生成文本，只要在别的代码文件里写一句 `from generate import generate`，就能调用那个已经整合好 temperature 和 top‑k 的高级生成函数，一切像搭积木一样简单。\n\n---\n\n## 3. 类比与专业术语一一对应\n\n| 生活概念 | 程序概念 | 什么意思 |\n|----------|----------|----------|\n| 工具箱 | 模块（`.py` 文件） | 一个包含函数和变量的 Python 文件，可以被其他程序导入复用 |\n| 工具（螺丝刀、扳手） | 函数（function） | 能完成特定任务的一段代码 |\n| 说明书 | docstring（文档字符串） | 写在函数定义里的帮助文字，用三引号括起来，可以内置在代码里查看 |\n| “只有打开工具箱才展示的小测试” | `if __name__ == \"__main__\":` 代码块 | 当这个文件直接运行时执行，被导入时不运行，用来测试函数是否正常工作 |\n| 把工具放进工具箱 | 整理代码到 `.py` 文件 | 将分散编写的函数集中到一个文件，方便维护和共享 |\n\n---\n\n## 4. 一个小例子：如何整理成一个模块（数字不重要，看结构）\n\n假设我们已经写好了 `generate` 函数和两个辅助函数。现在我们把它们复制到一个新建的 `generate.py` 文件里。这个文件的结构大致是：\n\n```\n工具箱盖上的标签：文件名为 generate.py\n═══════════════════════════════════\n1. 引入库（import 语句）         ← 相当于拿来需要的原材料\n2. 辅助函数 text_to_token_ids    ← 工具 A\n3. 辅助函数 token_ids_to_text    ← 工具 B\n4. 主函数 generate               ← 工具 C，里面夹了一份说明书（docstring）\n5. 开关：如果直接运行这个文件     ← 展示一下工具怎么用\n   ├─ 加载模型、分词器\n   ├─ 调用 generate 生成一段文本\n   └─ 打印出来看看效果\n═══════════════════════════════════\n```\n\n这样，一个可以在任何地方被 `import` 的整洁模块就做好了。\n\n---\n\n## 5. 可运行代码（带中文注释）\n\n请把这个代码完整保存到一个新文件，文件名就叫 `generate.py`。\n\n```python\n\"\"\"\nGPT文本生成工具箱\n包含文本与token互转的辅助函数，以及结合temperature和top‑k的高级生成函数。\n可以单独运行本文件进行简单测试，也可以被其他脚本导入使用。\n\"\"\"\n\nimport torch\nimport tiktoken\n\n\ndef text_to_token_ids(text, tokenizer):\n    \"\"\"\n    将普通文本转换为token id列表（数字序列）\n    参数:\n        text: 输入的字符串\n        tokenizer: 分词器对象（tiktoken实例）\n    返回:\n        torch.tensor，形状为(1, 序列长度)，包含转换后的token id\n    \"\"\"\n    # encode 将文本转为整数列表，编码为普通编码（不是字节对）\n    encoded = tokenizer.encode(text, allowed_special={\"<|endoftext|>\"})\n    # 添加batch维度，并转为PyTorch tensor，类型为long（整数）\n    encoded_tensor = torch.tensor(encoded).unsqueeze(0)  # unsqueeze(0) 在位置0增加一维\n    return encoded_tensor\n\n\ndef token_ids_to_text(token_ids, tokenizer):\n    \"\"\"\n    将token id列表（数字序列）转回可读文本\n    参数:\n        token_ids: torch.tensor 或 list，包含token id\n        tokenizer: 分词器对象\n    返回:\n        str，解码后的文本字符串\n    \"\"\"\n    # 如果输入是tensor，先压平成一维list\n    flat = token_ids.squeeze(0).tolist()  # squeeze(0) 去掉batch维度，tolist() 转为Python列表\n    return tokenizer.decode(flat)\n\n\ndef generate(model, prompt, tokenizer, max_new_tokens, temperature=1.0, top_k=None, eos_id=None):\n    \"\"\"\n    高级文本生成函数：结合temperature缩放与top‑k采样，控制生成文本的多样性和质量。\n\n    参数:\n        model: 已加载的GPT模型（需已切换到eval模式）\n        prompt: str，提示文本\n        tokenizer: 分词器对象\n        max_new_tokens: int，最多生成多少个新token\n        temperature: float，温度参数，>0时控制随机性（越高越随机，接近0则近似贪心）\n        top_k: int 或 None，若为整数，只从概率最高的k个token中采样，None表示不限制\n        eos_id: int 或 None，若碰到这个token id就提前停止生成，None则一直生成到max_new_tokens\n\n    返回:\n        str，生成的完整文本（包含原始提示）\n    \"\"\"\n    # 0. 将提示转为token tensor，并获得模型所在的设备\n    input_ids = text_to_token_ids(prompt, tokenizer).to(model.device)\n    # 记录当前已生成的token序列，初始为提示\n    generated_ids = input_ids\n\n    for _ in range(max_new_tokens):\n        # 1. 获取上下文窗口（这里简单取全部，因为我们的例子较短，实际可用model的max_seq_len限制）\n        context = generated_ids\n\n        # 2. 模型前向计算，得到logits（每个位置对词表每个token的“原始分数”）\n        with torch.no_grad():\n            logits = model(context)  # 形状 (batch, seq_len, vocab_size)\n\n        # 只取最后一个位置的logits（因为我们只需要预测下一个token）\n        logits = logits[:, -1, :]  # 形状变为 (batch, vocab_size)\n\n        # 3. 若指定了top_k，执行top‑k截断\n        if top_k is not None:\n            # 找到第k大的值，作为阈值\n            top_logits, _ = torch.topk(logits, top_k, dim=-1)\n            min_val = top_logits[:, -1]  # 每一行的第k大值\n            # 将小于阈值的logits设为负无穷，这样softmax后概率变为0\n            logits[logits < min_val] = float('-inf')\n\n        # 4. 温度缩放\n        if temperature > 0:\n            logits = logits / temperature\n        else:\n            # 如果temperature=0，直接变为趋近于0，处理方式：设为极小值，我们这里保守地直接用argmax代替采样\n            # 但为了代码统一，可设temperature为一个极小值，让softmax接近one-hot\n            # 此处采用一个极小值，但仍走采样流程\n            logits = logits / 1e-8  # 相当于极低温度\n\n        # 5. softmax得到概率\n        probs = torch.softmax(logits, dim=-1)\n\n        # 6. 按概率采样下一个token\n        next_token = torch.multinomial(probs, num_samples=1)  # 形状 (batch, 1)\n\n        # 7. 拼接到已生成序列\n        generated_ids = torch.cat((generated_ids, next_token), dim=-1)\n\n        # 8. 如果遇到结束符eos_id，提前终止\n        if eos_id is not None and next_token.item() == eos_id:\n            break\n\n    # 最后将整个token序列解码为文本\n    output_text = token_ids_to_text(generated_ids, tokenizer)\n    return output_text\n\n\n# ────────── 以下是“如果直接运行本文件就执行的测试代码” ──────────\nif __name__ == \"__main__\":\n    \"\"\"\n    小贴士：\n    - __name__ 是Python的内置变量，当你的文件被直接运行时（例如 python generate.py），\n      它的值会被自动设为 \"__main__\"。如果这个文件是被其他脚本导入的，__name__ 就是文件名 \"generate\"。\n    - 所以这个 if 判断相当于说：“只有当我亲自打开这个工具箱（运行这个文件自己），才做下面的展示演示。”\n    \"\"\"\n    print(\"=== 开始简单测试：加载模型并生成文本 ===\")\n\n    # 这里为了测试，需要加载模型，实际你可以根据你的环境修改模型加载方式\n    # 假设你已经有了gpt2-small（124M）的checkpoint，或使用transformers的小模型\n    # 以下是一个典型的加载示例（需要提前下载好权重文件或使用HuggingFace）\n    from gpt_model import GPTModel   # 假设你的GPT定义在这个文件中\n    import tiktoken\n\n    # 模型配置（gpt2-small 124M）\n    GPT_CONFIG_124M = {\n        \"vocab_size\": 50257,\n        \"context_length\": 1024,\n        \"emb_dim\": 768,\n        \"n_heads\": 12,\n        \"n_layers\": 12,\n        \"drop_rate\": 0.1,\n        \"qkv_bias\": False,\n    }\n\n    # 实例化模型并加载你之前训练好的权重（请将 \"model.pth\" 换成你的实际权重文件路径）\n    model = GPTModel(GPT_CONFIG_124M)\n    model.load_state_dict(torch.load(\"model.pth\", map_location=\"cpu\"))\n    model.to(\"cpu\")\n    model.eval()\n\n    tokenizer = tiktoken.get_encoding(\"gpt2\")\n\n    prompt = \"Every effort moves\"\n    print(f\"提示: {prompt}\")\n\n    # 测试不同参数组合\n    generated1 = generate(model, prompt, tokenizer, max_new_tokens=30, temperature=1.0, top_k=10)\n    print(f\"temp=1.0, top_k=10:\\n{generated1}\\n\")\n\n    generated2 = generate(model, prompt, tokenizer, max_new_tokens=30, temperature=0.5, top_k=50)\n    print(f\"temp=0.5, top_k=50:\\n{generated2}\\n\")\n\n    # 测试极限低温（近似贪心）\n    generated_greedy = generate(model, prompt, tokenizer, max_new_tokens=30, temperature=0.001, top_k=None)\n    print(f\"temp≈0 (类贪心):\\n{generated_greedy}\\n\")\n```\n\n### 代码要点解释\n\n- **docstring**：每个函数第一行用三引号括起来的大段文字，就是说明书。它会被 Python 识别并可以通过 `help(函数名)` 或 IDE 提示显示出来。\n- **`if __name__ == \"__main__\":`**：这是一个编程惯例。当你直接运行 `python generate.py` 时，会执行下面缩进的测试代码；如果别的脚本写了 `from generate import generate`，这个测试块就不会执行，避免了不必要的模型加载。\n- **文件整体**：包含了必须的 `import`，以便函数内部使用 `torch`, `tiktoken` 等。若你的 `GPTModel` 定义在别的文件，这里在测试部分导入即可，不会影响函数定义本身。\n\n现在你拥有了一个整洁、可复用的文本生成模块。以后要做新的实验，只需新建一个笔记本或脚本，写一行 `from generate import generate`，就可以直接调用那个强大的生成函数，而不用再反复复制粘贴代码了。这就是模块化的好处——工具箱一经打包，随时可用。"
+      "0": "### 1. 这步新增了什么\n\n这一步在文字接龙工厂的“出口处”新增了一个**抽签发言控制器**：把原来的 `generate_text_simple` 贪心解码，升级为 `temperature + top-k` 概率采样。删掉它，就只能“谁分高谁上”，无法控制文本多样性与质量。\n\n### 2. 通俗直觉 + 极小数字例子\n\n先按你的贪心基线代码运行两次：固定 seed 后输出应该完全一样，因为贪心解码每次都选 logits 分数最高的词，没有随机性。\n\n新增的采样解码是：模型对每个候选词给出 logits（原始分数），我们先可选地做 top-k（只留分数最高的 k 个词），再用 temperature（温度，控制概率分布陡峭度）缩放分数，最后 softmax（把分数变成概率，总和为 1）后按概率抽签。\n\n假设最后一步只有 3 个候选词，logits 为 `[2.0, 1.0, 0.1]`：\n\n- T=1：`softmax([2, 1, 0.1])` 约等于 `[0.66, 0.24, 0.10]`，三个词都有机会被抽到。\n- T=0.5：先除以 0.5 得 `[4, 2, 0.2]`，softmax 后约 `[0.86, 0.12, 0.02]`，分布更集中，更接近贪心。\n- 若再 top_k=2：只保留概率最大的两个词，第三个清零并重新归一化，约 `[0.73, 0.27, 0.0]`。\n\n所以：temperature 越小越确定，越大越发散；top-k 负责别让模型抽到末尾的长尾烂词。\n\n### 3. 本步增量代码\n\n只用在前序 `gpt_model.py` 旁新增一个 `generate` 函数，复用 `GPTModel` 前向计算即可：\n\n```python\n# 新增：带 temperature 和 top-k 的“抽签发言控制器”\ndef generate(\n    model, idx, max_new_tokens, context_size,\n    temperature=0.0, top_k=None\n):\n    for _ in range(max_new_tokens):\n        idx_cond = idx[:, -context_size:]\n        with torch.no_grad():\n            logits = model(idx_cond)[:, -1, :]  # 只取最后一个 token 的分数\n\n        # top-k：只允许分数前 k 名的候选参与抽签\n        if top_k is not None:\n            top_logits, _ = torch.topk(logits, top_k)\n            min_val = top_logits[:, -1]          # 第 k 名的分数线\n            logits = torch.where(\n                logits < min_val,\n                torch.tensor(float('-inf')).to(logits.device),\n                logits,\n            )\n\n        # temperature：>0 时按概率采样；=0 时退化为贪心\n        if temperature > 0.0:\n            probs = torch.softmax(logits / temperature, dim=-1)\n            idx_next = torch.multinomial(probs, num_samples=1)\n        else:\n            idx_next = torch.argmax(logits, dim=-1, keepdim=True)\n\n        idx = torch.cat((idx, idx_next), dim=1)\n    return idx\n```\n\n调用对比：\n\n```python\n# 固定 seed 后多次运行，下面输出会变化：top_k 限制候选池，temperature 控制随机程度\nout = generate(model, ids, max_new_tokens=20, context_size=256,\n               temperature=1.4, top_k=25)\nprint(token_ids_to_text(out, tokenizer))\n```\n\n### 4. 原书翻页指引\n\n对应原书 **5.3.1～5.3.3**。先看 5.3.1 的 temperature 公式，再直接跳到 5.3.3 的 `generate` 函数主体；5.3.2 重点只看 `torch.topk` 和 `torch.where` 那几行就够了。",
+      "1": "### 1. 这小步新增了什么（1-2句话）\n\n在“文字接龙工厂流水线”里，本步新增了一个**温度缩放旋钮（temperature scaling）**：它放在候选词原始分数 `logits` 出来之后、`softmax` 变成概率之前。  \n如果删掉它，后续生成时只能拿到固定形状的概率分布——高分词不够突出、低分词也不够有机会，**多样性没法调节**。\n\n> 这一步还不用碰真实模型，先用几个假分数把温度对概率的影响看清楚。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n**logits（原始分数）**：模型给每个候选词打的“接龙得分”，可能正、可能负，而且加起来不等于 1。  \n**softmax（归一化）**：把这组分数压缩成一组总和为 1 的概率。  \n**temperature（温度）**：一个旋钮。公式是 `logits / T` 再 softmax。\n\n- `T` 变小：分数差距被放大，高分词概率更极端 → 生成更确定，但容易重复。\n- `T` 变大：分数差距被缩小，概率更平均 → 生成更多样，但可能跑偏。\n\n#### 手算例子\n\n假设虚拟候选词分数：\n\n```text\nlogits = [2.0, 1.0, 0.1, 0.05]\n```\n\n| 温度 T | 先算 logits / T | softmax 后最大概率 | 效果 |\n|:---:|:---|:---:|:---|\n| 0.5 | [4.0, 2.0, 0.2, 0.1] | **约 0.849** | 高分词更突出 |\n| 1.0 | [2.0, 1.0, 0.1, 0.05] | **约 0.603** | 默认状态 |\n| 1.5 | [1.333, 0.667, 0.067, 0.033] | **约 0.484** | 概率更平均 |\n\n一句话直觉：**温度越小，模型越“固执”；温度越大，模型越“随便”。**\n\n---\n\n### 3. 本步增量代码（仅展示新增/修改的 10-30 行，带中文注释）\n\n前序的 `GPTModel`、`generate_text_simple` 已经可用，这里先不接真实模型，只验证温度工具：\n\n```python\nimport torch\n\ndef scaled_softmax(logits, temperature=1.0):\n    \"\"\"\n    温度缩放后的 softmax。\n    logits: 原始分数，形状为 (1, vocab_size) 或 (batch, vocab_size)\n    temperature: 温度旋钮；越小越尖锐，越大越平滑\n    \"\"\"\n    # 关键一步：先除以温度，再 softmax\n    return torch.softmax(logits / temperature, dim=-1)\n\n# 虚拟 logits，只为了看概率变化\nlogits = torch.tensor([[2.0, 1.0, 0.1, 0.05]])\n\nfor T in [0.1, 0.5, 1.0, 1.5]:\n    probs = scaled_softmax(logits, T)\n    # 打印最大概率和完整概率表\n    max_prob = probs.max().item()\n    print(f\"T={T}: max_prob={max_prob:.3f}, probs={probs.tolist()}\")\n```\n\n你会看到类似输出：\n\n```text\nT=0.1: max_prob=1.000, probs=[[0.99995, 0.00004, 0.0000, 0.0000]]\nT=0.5: max_prob=0.849, probs=[[0.849, 0.115, 0.019, 0.017]]\nT=1.0: max_prob=0.603, probs=[[0.603, 0.222, 0.090, 0.086]]\nT=1.5: max_prob=0.484, probs=[[0.484, 0.248, 0.136, 0.132]]\n```\n\n---\n\n### 4. 原书翻页指引\n\n对应原书 **5.3.1 Temperature scaling** 前半段。  \n建议先看 **softmax 公式和温度缩放示例**，尤其重点看“temperature 小于 1 会让分布更尖锐，大于 1 会让分布更平坦”这句解释。  \n暂时不用看后面的 Top-k 采样，那里会在下一步接入。",
+      "2": "### 1. 这小步新增了什么  \n在“文字接龙工厂流水线”里，本步新增了一个 **Top-k 准入过滤器**：每次选下一个词时，只允许分数最高的前 k 个候选词进入抽签箱，其余低分词直接给一个 `-inf` 分数，让它们在 softmax 后概率变成 0。  \n如果删掉它，模型偶尔会抽到长尾低分候选词，生成文本容易跑偏、出现不通顺或不常见的接龙。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子  \nTop-k 采样里的 **top-k（前 k 个最高分候选词）** 是先把候选名单截断到前 k 个最高分词。注意：这里的阈值是 **第 k 大的值**，不是第 k 小。\n\n假设虚拟 logits 是：\n\n```\n[2.0, 1.0, 0.1, 0.05]\n```\n\n取 `top_k=3`：\n\n1. 先找出前 3 个最高分：`2.0, 1.0, 0.1`。  \n   所以第 3 大的阈值是 `0.1`。\n2. 比较原 logits：`0.05 < 0.1`，于是 `0.05` 被判为长尾词，改成 `-inf`。\n3. 过滤后 logits 变成：`[2.0, 1.0, 0.1, -inf]`。\n4. 再算 softmax 概率：  \n   - `e^2.0 ≈ 7.389`  \n   - `e^1.0 ≈ 2.718`  \n   - `e^0.1 ≈ 1.105`  \n   - `e^-inf = 0`  \n   总和约 `11.212`，所以概率约等于：  \n   - `2.0` → `0.659`  \n   - `1.0` → `0.242`  \n   - `0.1` → `0.099`  \n   - `0.05` → `0.000`  \n\n直观对比：如果没有 top-k，原来 `0.05` 对应约 `8.6%` 的抽中概率；有了 top-k 后这个长尾词直接被禁止入选。  \n如果 `top_k=1`，就退化成贪心：只保留最高分，等价于永远选概率最大的词。\n\n---\n\n### 3. 本步增量代码  \n只新增 `top_k_filter` 和用虚拟 logits 测试的部分；前一步的 `scaled_softmax` 已验证完，这里不重复。\n\n```python\nimport torch\n\ndef top_k_filter(logits, top_k):\n    # 取前 top_k 个最高分；top_logits[:, -1] 是“第 k 大”的分数\n    top_logits, _ = torch.topk(logits, top_k)\n    min_val = top_logits[:, -1]\n\n    # 低于第 k 大分数的一律设为 -inf，softmax 后概率为 0\n    return torch.where(logits < min_val,\n                       torch.tensor(float('-inf')),\n                       logits)\n\n# 虚拟 logits 测试\nlogits = torch.tensor([[2.0, 1.0, 0.1, 0.05]])\n\nfiltered = top_k_filter(logits, top_k=3)\n\nprint(\"原始 logits:      \", logits)\nprint(\"过滤后 logits:    \", filtered)\nprint(\"保留掩码(1=保留): \", (filtered != float('-inf')).int())\nprint(\"过滤后 softmax 概率:\", torch.softmax(filtered, dim=-1))\n```\n\n输出会显示最后一个候选词的 logits 变成 `-inf`，softmax 概率为 `0.0000`。\n\n---\n\n### 4. 原书翻页指引  \n对应原书 **5.3.2 Top-k sampling 前半段**。先看讲“只保留前 k 个最高分候选词”的那几段，以及旁边展示 `top_k` 过滤逻辑的代码片段即可；重点搞懂“阈值是第 k 大值”和“`-inf` 让 softmax 概率归零”这两件事，后面的生成函数整合可以下一步再看。",
+      "3": "### 1. 这小步新增了什么  \n本步把前两步做好的两个零件（`top_k_filter` 截断长尾、`scaled_softmax` 温度缩放）接进逐 token 循环里，并把原来“永远选最高分”的贪心改成“按概率抽签”。新增了 `eos_id` 停止信号：抽到结束符就立刻停下，不再凑满 `max_new_tokens`。删掉它只能贪心输出，既不能控制多样性，也可能生成到固定长度才停。\n\n### 2. 通俗直觉 + 极小数字例子  \n`torch.multinomial` 就是“按概率掷骰子”：概率大的 token 被抽到的机会大，但不是 100%。  \n假设最后一步 logits 是 `[2.0, 1.0, 0.1]`，先 `top_k=2` 过滤，变成 `[2.0, 1.0, -inf]`；再 `temperature=0.5` 缩放后做 softmax，概率约 `[0.88, 0.12, 0.0]`。  \n- 旧的 `argmax` 一定选第 0 个 token；  \n- 新的 `multinomial` 有 12% 概率选第 1 个 token，这就是多样性来源。  \n如果第 1 个 token 恰好是 `eos_id=50256`，循环会直接 `break`，不会继续生成。\n\n### 3. 本步增量代码  \n假设前序 `top_k_filter`、`scaled_softmax` 已在 `generate.py` 中定义，`GPTModel` 已可导入。\n\n```python\nimport torch\n\ndef generate(model, idx, max_new_tokens, context_size,\n             temperature=0.0, top_k=None, eos_id=None):\n    # temperature=0.0 保留旧贪心；>0 才启用概率采样\n    for _ in range(max_new_tokens):\n        # 只取最后 context_size 个 token 作为输入，防止序列过长\n        idx_cond = idx[:, -context_size:]\n\n        with torch.no_grad():          # 推理时不计算梯度\n            logits = model(idx_cond)   # 前序 GPTModel 已实现\n\n        # 取最后一个时间步的 logits，形状 [batch, vocab_size]\n        logits = logits[:, -1, :]\n\n        # 1) 可选：截断到前 top_k 个高分 token\n        if top_k is not None:\n            logits = top_k_filter(logits, top_k)  # 前一步已实现\n\n        # 2) 可选：温度缩放 + 按概率抽签\n        if temperature > 0.0:\n            probs = scaled_softmax(logits, temperature)  # 前一步已实现\n            idx_next = torch.multinomial(probs, num_samples=1)  # 掷骰子\n        else:\n            # 退化为贪心：直接选最高分\n            idx_next = torch.argmax(logits, dim=-1, keepdim=True)\n\n        # 3) 遇到结束符立即停止\n        if eos_id is not None and idx_next.item() == eos_id:\n            break\n\n        # 拼接新 token\n        idx = torch.cat((idx, idx_next), dim=1)\n\n    return idx\n```\n\n调用前先 `model.eval()`；生成后可用 `token_ids_to_text` 转回文本（沿用前序 tokenizer 工具）。\n\n### 4. 原书翻页指引  \n先看原书 **5.3.3 对文本生成函数进行调整** 下的 **Listing 5.4**，重点看 `generate` 函数里 `top_k`、`temperature` 和 `eos_id` 三个分支；如果对 `multinomial` 有疑问，看这个 Listing 前面的解释段落即可。",
+      "4": "### 1. 这小步新增了什么（1-2句话）\n\n前一步已经在「文字接龙工厂流水线」里装好了“概率抽签机”（`generate` 里的 temperature + top-k 采样）。这步新增的是一个**旋钮测试台**：固定同一批输入，批量旋转 temperature 和 top-k 两个旋钮，自动记录输出文本的**重复比例**。删掉它，你只能靠感觉调参，无法直观看出“低 T 更重复、高 T 更多样”的规律。\n\n### 2. 通俗直觉 + 极小数字例子\n\n新增评价指标：**重复比例**（repeat ratio）——生成的一串 token 里，重复出现的严重程度。  \n计算方式：`重复比例 = 1 - 唯一token数 / 总token数`。\n\n极小手算例子：  \n假设模型生成 20 个 token，其中唯一 token 只有 8 个，  \n重复比例 = `1 - 8/20 = 0.60`，表示 60% 的 token 是重复的。  \n常见观察：\n\n| 参数 | 唯一 token 数（约） | 重复比例 |\n|---|---|---|\n| T=0.1, top_k=5 | 5~8 | 0.6~0.8 |\n| T=1.5, top_k=50 | 15~18 | 0.1~0.25 |\n\n为什么会这样？  \n- **低 T**：例如 logits 是 `[3.0, 1.0, 0.1]`，T=0.1 时 softmax 近似 `[1.00, 0.00, 0.00]`，几乎总抽第一名，文本就重复。  \n- **高 T**：同样 logits 在 T=1.5 时 softmax 变平，第二、第三名也有机会被抽到，多样性上升。  \n- **top_k 小**：只留前几名候选，能说的词少，输出保守但单调；**top_k 大**：候选名单长，更接近纯温度采样。\n\n### 3. 本步增量代码（仅新增部分，带中文注释）\n\n假设前序 `generate.py` 已经提供 `generate()`，`gpt_model.py` 已提供 `GPTModel`，这里只写对比实验脚本。\n\n```python\nimport torch\nfrom gpt_model import GPTModel, GPT_CONFIG_124M\nfrom generate import generate  # 前序已实现：temperature + top_k + multinomial\nfrom tokenizer_utils import text_to_token_ids, token_ids_to_text\n\ntorch.manual_seed(123)\nmodel = GPTModel(GPT_CONFIG_124M)\nmodel.eval()\n\nstart = \"Every effort moves you\"\n# 重点：只改这两个“旋钮”\nconfigs = [\n    {\"temperature\": 0.1, \"top_k\": 5},\n    {\"temperature\": 0.5, \"top_k\": 50},\n    {\"temperature\": 1.0, \"top_k\": 50},\n    {\"temperature\": 1.5, \"top_k\": 50},\n]\n\nfor cfg in configs:\n    torch.manual_seed(123)  # 每组参数用同一随机种子，排除抽签偶然性\n    ids = text_to_token_ids(start, tokenizer)\n    out = generate(\n        model=model, idx=ids,\n        max_new_tokens=30, context_size=256,\n        temperature=cfg[\"temperature\"], top_k=cfg[\"top_k\"]\n    )\n    text = token_ids_to_text(out, tokenizer)\n    unique = len(set(out.tolist()))\n    total = out.shape[0]\n    repeat_ratio = round(1 - unique / total, 3)\n\n    print(cfg, \"| unique:\", unique, \"/\", total,\n          \"| repeat:\", repeat_ratio, \"|\", text)\n```\n\n运行后可以把 `print` 内容重定向到 `results.txt`，或手动保存成文本，方便对比。\n\n### 4. 原书翻页指引\n\n对应原书 **5.3.3 对文本生成函数进行调整** 末尾的对比测试思路。先看 **Listing 5.4** 的 `generate` 函数，确认 `temperature` 和 `top_k` 如何传入；然后直接看 5.3.3 结尾处，那里讨论了不同参数组合对文本多样性的直观影响，正好配合这段实验脚本一起看。",
+      "5": "### 1. 这小步新增了什么（1-2句话）\n本步在“文字接龙工厂流水线”的“下一个词评委团”里新增两个极限开关验证：`temperature→0` 与 `top_k=1`。删掉它，你就无法确认随机采样器在参数拉到极端时能否等价回退到贪心解码，参数调节就缺了一个安全锚点。\n\n### 2. 通俗直觉 + 极小数字例子\n- **temperature→0** 相当于把评委打分差距无限放大：原本 `logits=[2.0, 1.0, 0.1]`，除以 `T=0.01` 后变成 `[200, 100, 10]`。softmax 后第一名几乎拿走全部概率，其他人概率趋近 0，结果近似 one-hot：约 `[1.0, 3.7e-44, ~0]`。\n- **top_k=1** 更直接：只允许得分最高的候选进入抽签箱，其他人直接 `-inf` 禁赛。同一个 `logits` 过滤后是 `[2.0, -inf, -inf]`，softmax 后就是 `[1, 0, 0]`。\n- 二者最后都等价于“每次只让第一名发言”，所以输出会与前面的 `generate_text_simple` 几乎一致。注意：如果最大 logits 并列，`top_k=1` 会保留并列者均分概率，未必等于 `argmax` 取第一个；但真实模型 logits 极少严格并列，通常可忽略。\n\n### 3. 本步增量代码（仅展示新增/修改的 10-30 行，带中文注释）\n```python\n# generate_experiments.py 追加：极端参数验证\nimport torch\nfrom gpt_model import GPTModel, generate_text_simple  # 前序已实现\nfrom generate import generate, top_k_filter          # 前步已实现 temperature/top_k/generate\nfrom tokenizer_utils import text_to_token_ids, token_ids_to_text\n\ntorch.manual_seed(123)\nmodel = GPTModel(GPT_CONFIG_124M)\nmodel.eval()\n\nstart = \"Every effort moves you\"\nids = text_to_token_ids(start, tokenizer)\n\ndef show_top5(probs, name):\n    top5 = torch.topk(probs, 5)\n    print(f\"{name} top5 probs:\", [f\"{v:.4f}\" for v in top5.values[0].tolist()])\n\n# 1) temperature→0：softmax 近似 one-hot\nout_t = generate(model, ids, max_new_tokens=20, context_size=256,\n                 temperature=0.01, top_k=None)\nprint(\"T=0.01:\", token_ids_to_text(out_t, tokenizer))\n\nwith torch.no_grad():\n    logits = model(ids)[:, -1, :]\n    show_top5(torch.softmax(logits / 0.01, dim=-1), \"T=0.01\")\n\n# 2) top_k=1：只保留最高 logits\nout_k1 = generate(model, ids, max_new_tokens=20, context_size=256,\n                  temperature=1.0, top_k=1)\nprint(\"top_k=1:\", token_ids_to_text(out_k1, tokenizer))\n\nwith torch.no_grad():\n    logits = model(ids)[:, -1, :]\n    show_top5(torch.softmax(top_k_filter(logits, top_k=1), dim=-1), \"top_k=1\")\n\n# 3) 与贪心基线对比\nout_greedy = generate_text_simple(model, ids, max_new_tokens=20, context_size=256)\nprint(\"greedy:\", token_ids_to_text(out_greedy, tokenizer))\nprint(\"T→0 == greedy:\", out_t == out_greedy)\nprint(\"top_k=1 == greedy:\", out_k1 == out_greedy)\n```\n\n### 4. 原书翻页指引\n对应原书 **5.3.1 Temperature scaling** 小节末尾关于“温度趋于 0 时分布趋近 one-hot”的极限解释；同时可扫一眼 **5.3.2 Top-k 采样**中 `top_k=1` 的退化情况。优先看 5.3.1 里 softmax 公式和“温度越小，高分词概率越大”那段。",
+      "6": "### 1. 这小步新增了什么\n\n在已有的 temperature（温度缩放，已实现）和 top-k（固定候选个数，已实现）基础上，本小步新增一个**核采样 top-p**（nucleus sampling，按累计概率动态截断候选集）可选项。如果删掉它，候选集大小固定不变，无法根据概率分布自动调整：分布集中时仍可能纳入无关低分词，分布分散时又可能因候选太少而重复。\n\n---\n\n### 2. 通俗直觉 + 极小数字例子\n\n**top-p 核心直觉**：先算出所有候选 token 的概率，从高到低累加，当累计概率第一次达到或超过阈值 p（比如 0.9）时，只保留这些高概率 token，其余全部屏蔽。候选集大小是动态的：概率集中时保留少数 token，分散时保留更多。\n\n**手算例子**  \n假设某一步 softmax 后只有 4 个候选 token，概率为：\n\n| token | 概率 |\n|-------|------|\n| A     | 0.50 |\n| B     | 0.30 |\n| C     | 0.15 |\n| D     | 0.05 |\n\n- `top_p = 0.9`：累计 `0.50 + 0.30 = 0.80`，再加 `0.15 = 0.95 ≥ 0.9`，所以保留 A、B、C，屏蔽 D。候选集大小 = 3。\n- 若概率变为 `[0.90, 0.05, 0.03, 0.02]`，`top_p = 0.9` 时累计 `0.90 ≥ 0.9`，只保留 A。候选集大小 = 1（几乎退化成贪心）。\n- 对比 top-k：若设 `top_k = 3`，第一种情况保留 A、B、C；第二种情况仍保留 A、B、C（即使 B、C 概率很低）。可见 top-p 更适应分布形状。\n\n---\n\n### 3. 本步增量代码（仅新增/修改部分）\n\n```python\n# generate.py 中新增 top_p_filter 工具函数\nimport torch\n\ndef top_p_filter(logits, top_p):\n    \"\"\"\n    按累计概率 top_p 截断候选集（核采样）\n    logits: (1, vocab_size) 未归一化 logits\n    top_p: 累计概率阈值，如 0.9\n    \"\"\"\n    # 按 logits 降序排序\n    sorted_logits, sorted_indices = torch.sort(logits, descending=True)\n    # 得到排序后的概率\n    probs = torch.softmax(sorted_logits, dim=-1)\n    cumsum = torch.cumsum(probs, dim=-1)\n\n    # 保留前 k 个 token，其中 k 是使累计概率 >= top_p 的最小数量\n    # 若一个 token 之前的累计概率已经 >= top_p，则它本身应被屏蔽\n    keep = (cumsum - probs) < top_p\n\n    # 将不需要的 logits 设为 -inf\n    sorted_logits[~keep] = float('-inf')\n\n    # 恢复原始索引顺序\n    filtered = torch.full_like(logits, float('-inf'))\n    filtered.scatter_(dim=-1, index=sorted_indices, src=sorted_logits)\n    return filtered\n```\n\n在 `generate` 函数中**只修改**采样前的那几行（原有 `top_k_filter` 等已存在，这里括号带过）：\n\n```python\n# 在逐 token 循环内，取当前 logits 后\nlogits = logits[:, -1, :]          # (1, vocab_size)\n\n# 可选：先 top-k 截断（前面已实现，跳过定义）\nif top_k > 0:\n    logits = top_k_filter(logits, top_k)\n\n# 新增：top-p 截断（在 temperature 之前）\nif top_p is not None:\n    logits = top_p_filter(logits, top_p)\n\n# 温度缩放\nif temperature > 0:\n    logits = logits / temperature\n\nprobs = torch.softmax(logits, dim=-1)\nnext_token = torch.multinomial(probs, num_samples=1)\n```\n\n---\n\n### 4. 原书翻页指引\n\n先看 **5.3.2 Top-k 采样** 末尾关于“截断只保留前 k 个”的段落，再翻到 **5.3.3 对文本生成函数进行调整** 中 `generate` 函数签名与采样循环，对比我们加上的 `top_p` 参数即可。原书对 top-p 未展开，只需理解它与 top-k 的差异：固定人数 vs 固定概率总量。"
     },
     "autopilotIdx": 0,
     "mode": "autopilot"

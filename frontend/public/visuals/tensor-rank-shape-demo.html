@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>张量的阶数与形状 · 交互演示</title>
+<!--
+  TopDown《从零构建一个大模型》第 2 小步 交互演示组件
+  纯 HTML + CSS + 原生 JS，无外部依赖，可直接嵌入或 iframe。
+-->
+<style>
+:root{
+  --bg:#f4f6f6;--paper:#fff;--line:#e5e9e8;--line-2:#d5dbda;
+  --ink:#151a19;--ink-2:#3c4746;--muted:#78837f;--faint:#a4aeaa;
+  --teal:#0f9d8f;--teal-d:#0a7c71;--teal-s:#e6f6f4;--teal-line:#a5ded8;
+  --violet:#5b5bd6;--violet-d:#4646b8;--violet-s:#eeeefc;
+  --amber:#a86a12;--amber-s:#fdf6e8;
+  --green:#17864b;--green-s:#e9f6ee;--green-d:#14663c;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-size:14px;line-height:1.6;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased}
+.page{max-width:1120px;margin:0 auto;padding:24px 24px 64px}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.crumb b{color:var(--ink-2);font-weight:550}
+.crumb .sep{opacity:.4}
+
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;
+  box-shadow:0 1px 2px rgba(16,24,24,.04),0 12px 28px -22px rgba(16,24,24,.4)}
+.viz{padding:20px 22px 18px}
+.viz-head{margin-bottom:14px}
+.kicker{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;
+  letter-spacing:.08em;color:var(--teal-d);text-transform:uppercase}
+.kicker .dot{width:6px;height:6px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 3px var(--teal-s)}
+h2{margin:6px 0 4px;font-size:19.5px;font-weight:650;letter-spacing:-.01em}
+.sub{margin:0;font-size:13px;color:var(--muted)}
+
+/* ---------- toolbar ---------- */
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0 16px;
+  padding-bottom:14px;border-bottom:1px dashed var(--line)}
+.seg{display:inline-flex;background:#eef1f0;border-radius:9px;padding:3px;gap:2px}
+.seg button{border:0;background:transparent;font:inherit;font-size:12.5px;font-weight:550;
+  color:var(--ink-2);padding:6px 12px;border-radius:7px;cursor:pointer;transition:.16s;white-space:nowrap}
+.seg button[aria-selected="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(16,24,24,.14)}
+.seg button:hover{color:var(--ink)}
+.seg button small{font-weight:500;opacity:.55;margin-left:3px;font-size:11px}
+.tbtn{font:inherit;font-size:12.5px;color:var(--ink-2);background:#fff;cursor:pointer;
+  border:1px solid var(--line-2);border-radius:8px;padding:6px 11px;display:inline-flex;
+  align-items:center;gap:6px;transition:.16s;white-space:nowrap}
+.tbtn:hover{border-color:#bcc6c4;background:#fafbfb}
+.tbtn[aria-pressed="true"]{background:var(--teal-s);border-color:#9fd8d2;color:var(--teal-d)}
+.tbtn.dark{background:var(--ink);border-color:var(--ink);color:#fff}
+.tbtn.dark:hover{background:#000;border-color:#000}
+.tbtn.ghost{border-style:dashed;color:var(--muted);background:transparent}
+.tbtn.ghost:hover{color:var(--teal-d);border-color:#9fd8d2;background:var(--teal-s)}
+.tbtn:disabled{opacity:.4;cursor:not-allowed}
+.tbtn:disabled:hover{background:#fff;border-color:var(--line-2)}
+.spacer{flex:1}
+
+/* ---------- dims ---------- */
+.dims{display:flex;flex-wrap:wrap;gap:10px 22px;padding:13px 15px;border:1px solid var(--line);
+  border-radius:12px;background:linear-gradient(180deg,#fbfdfd,#fff);align-items:center;min-height:64px}
+.dim{display:flex;align-items:center;gap:9px}
+.dim .tag{font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--teal-d);
+  background:var(--teal-s);border:1px solid var(--teal-line);padding:2px 6px;border-radius:5px}
+.dim .tag.mute{color:var(--faint);background:#f4f6f6;border-color:var(--line)}
+.dim input[type=range]{-webkit-appearance:none;appearance:none;width:96px;height:20px;background:transparent;cursor:pointer}
+.dim input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:3px;background:#e3eae8}
+.dim input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;margin-top:-5px;
+  border-radius:50%;background:var(--teal);border:2px solid #fff;box-shadow:0 1px 3px rgba(15,157,143,.5)}
+.dim input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:#e3eae8}
+.dim input[type=range]::-moz-range-thumb{width:13px;height:13px;border:2px solid #fff;border-radius:50%;
+  background:var(--teal);box-shadow:0 1px 3px rgba(15,157,143,.5)}
+.dim .val{font-family:var(--mono);font-size:12.5px;font-weight:650;color:var(--ink);
+  min-width:18px;text-align:center}
+.dims .empty{font-size:12px;color:var(--muted)}
+.dims .empty b{color:var(--ink-2);font-weight:600}
+
+/* ---------- stage ---------- */
+.stage{position:relative;margin-top:16px;border:1px solid var(--line);border-radius:12px;
+  background:radial-gradient(circle at 50% 0%,#fbfdfc,#fff 70%);min-height:300px;
+  display:grid;place-items:center;padding:18px 14px;overflow:hidden}
+.stage-hint{position:absolute;left:12px;bottom:9px;font-family:var(--mono);font-size:10.5px;
+  color:var(--faint);pointer-events:none}
+.count-chip{position:absolute;right:12px;top:10px;font-family:var(--mono);font-size:11px;
+  padding:3px 8px;border-radius:6px;background:var(--teal-s);border:1px solid var(--teal-line);
+  color:var(--teal-d);font-weight:600;opacity:0;transition:opacity .2s}
+.count-chip.on{opacity:1}
+
+/* 0D */
+.dot{width:58px;height:58px;border-radius:50%;background:radial-gradient(circle at 36% 32%,#5fd3c6,#0f9d8f 70%);
+  box-shadow:0 10px 24px -10px rgba(15,157,143,.9),0 0 0 0 rgba(15,157,143,.35);
+  animation:dotPulse 2.4s ease-out infinite;position:relative}
+@keyframes dotPulse{0%{box-shadow:0 10px 24px -10px rgba(15,157,143,.9),0 0 0 0 rgba(15,157,143,.35)}
+70%{box-shadow:0 10px 24px -10px rgba(15,157,143,.9),0 0 0 18px rgba(15,157,143,0)}
+100%{box-shadow:0 10px 24px -10px rgba(15,157,143,.9),0 0 0 0 rgba(15,157,143,0)}}
+.dot-wrap{display:flex;flex-direction:column;align-items:center;gap:12px}
+.dot-wrap .cap{font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+/* grid（1D / 2D） */
+.grid{display:grid;gap:7px;justify-content:center;align-content:center}
+.cell{width:var(--cell,40px);height:var(--cell,40px);border-radius:8px;display:grid;place-items:center;
+  font-family:var(--mono);font-size:12px;font-weight:600;color:#0a6b62;background:var(--teal-s);
+  border:1px solid #d3ece8;transition:background .18s,box-shadow .18s,transform .18s,border-color .18s}
+.cell.lit{background:var(--teal);border-color:var(--teal-d);color:#fff;
+  box-shadow:0 6px 16px -6px rgba(15,157,143,.85);transform:scale(1.06);z-index:2}
+.cell.ghost{background:#f7fafa;border-color:#e8efed;color:#cfd8d5}
+
+/* 轴标签 */
+.axis{position:relative}
+.axis .rowlabs,.axis .collabs{position:absolute;display:flex;gap:7px;font-family:var(--mono);
+  font-size:9.5px;color:var(--faint)}
+.axis .rowlabs{flex-direction:column;left:-20px;top:0}
+.axis .rowlabs span,.axis .collabs span{display:grid;place-items:center}
+.axis .collabs{top:-16px;left:0;flex-direction:row}
+
+/* 3D */
+.stage3d{perspective:1200px;perspective-origin:50% 45%;width:100%;height:100%;
+  min-height:280px;display:grid;place-items:center;cursor:grab;touch-action:none}
+.stage3d.dragging{cursor:grabbing}
+.scene{position:relative;transform-style:preserve-3d;transition:transform .35s ease}
+.stage3d.dragging .scene{transition:none}
+.scene.spin{transition:transform .12s linear}
+.layer{position:absolute;left:0;top:0;display:grid;gap:5px;transform-style:preserve-3d;
+  transition:opacity .2s}
+.layer .cell{width:var(--cell,30px);height:var(--cell,30px);border-radius:6px;font-size:10px;
+  background:rgba(15,157,143,.15);border-color:rgba(15,157,143,.45);color:#0a6b62;
+  box-shadow:0 2px 6px -4px rgba(15,110,100,.5)}
+.layer .cell.lit{background:var(--teal);border-color:var(--teal-d);color:#fff}
+.layer-legend{position:absolute;left:13px;top:11px;font-family:var(--mono);font-size:10.5px;
+  color:var(--muted);line-height:1.7;pointer-events:none}
+.layer-legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;
+  vertical-align:1px;border:1px solid rgba(15,157,143,.5);background:rgba(15,157,143,.22)}
+
+/* ---------- stats ---------- */
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.stat{flex:1 1 150px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:#fff}
+.stat .k{font-size:10.5px;color:var(--muted);font-family:var(--mono);letter-spacing:.02em}
+.stat .v{font-family:var(--mono);font-size:16px;font-weight:650;color:var(--ink);margin-top:1px;
+  letter-spacing:-.01em;word-break:break-all}
+.stat .v em{font-style:normal;color:var(--teal-d)}
+.stat.hl{border-color:var(--teal-line);background:linear-gradient(180deg,#f8fdfc,#fff)}
+
+/* ---------- lower ---------- */
+.lower{display:grid;grid-template-columns:1.02fr .98fr;gap:14px;margin-top:16px;align-items:start}
+.verdict{display:flex;gap:11px;align-items:flex-start;padding:12px 14px;border-radius:11px;
+  border:1px solid;font-size:13px;transition:.2s}
+.verdict[data-state="idle"]{background:#f7f9f9;border-color:var(--line);color:var(--ink-2)}
+.verdict[data-state="ok"]{background:var(--green-s);border-color:#c2e4cf;color:var(--green-d)}
+.verdict[data-state="info"]{background:var(--teal-s);border-color:var(--teal-line);color:var(--teal-d)}
+.v-ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+  font-size:12px;font-weight:700;margin-top:1px;background:currentColor}
+.verdict[data-state="ok"] .v-ic{color:var(--green)}
+.verdict[data-state="info"] .v-ic{color:var(--teal)}
+.verdict[data-state="idle"] .v-ic{color:#c3cdc9}
+.v-ic span{color:#fff}
+.v-title{font-weight:650;font-size:13.5px;letter-spacing:-.01em}
+.v-body{font-size:12.5px;line-height:1.68;margin-top:2px;opacity:.93}
+.v-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag-mono{font-family:var(--mono);font-size:10.8px;padding:3px 7px;border-radius:5px;
+  background:rgba(255,255,255,.74);border:1px solid rgba(0,0,0,.07)}
+
+.term{border-radius:11px;background:#0c1211;border:1px solid #1c2927;overflow:hidden}
+.term-head{display:flex;align-items:center;gap:6px;padding:7px 11px;background:#111917;
+  border-bottom:1px solid #1c2927;font-family:var(--mono);font-size:10.5px;color:#61746f}
+.term-head .d{width:7px;height:7px;border-radius:50%;background:#2b3b37}
+.term-head .t{margin-left:6px}
+.term-body{padding:9px 11px 11px;font-family:var(--mono);font-size:11.3px;line-height:1.78;
+  max-height:154px;overflow:auto;color:#a9bab5}
+.term-body::-webkit-scrollbar{width:8px}
+.term-body::-webkit-scrollbar-thumb{background:#22302d;border-radius:4px}
+.ln{white-space:pre-wrap;word-break:break-all}
+.prompt{color:#4ec9a8}
+.ln.out{color:#7d918c}.ln.okc{color:#5fd08a}.ln.warn{color:#e3a75c}
+
+.note{margin-top:15px;padding-top:13px;border-top:1px dashed var(--line);font-size:12.5px;
+  color:var(--muted);line-height:1.75}
+.note b{color:var(--ink-2);font-weight:600}
+.note code{font-family:var(--mono);font-size:11.5px;background:#f1f4f3;color:var(--ink-2);
+  padding:1.5px 5px;border-radius:4px;border:1px solid #e6ebe9;white-space:nowrap}
+
+@media (max-width:860px){
+  .lower{grid-template-columns:1fr}
+  .stage{min-height:260px}
+}
+@media (max-width:560px){
+  .page{padding:16px 12px 48px}
+  .viz{padding:16px 14px}
+  .dims{gap:8px 14px;padding:11px 12px}
+  .dim input[type=range]{width:74px}
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="crumb">
+    <span>学习计划</span><span class="sep">/</span>
+    <span>从零构建一个大模型</span><span class="sep">/</span>
+    <b>4. 张量：模型眼里的数字</b>
+  </div>
+
+  <section class="card viz">
+    <div class="viz-head">
+      <div class="kicker"><span class="dot"></span>交互演示 · 第 2 小步</div>
+      <h2>阶数就是「套了几层」</h2>
+      <p class="sub">从 0D 的一个点，一层层套到 3D 的立方体；改维度大小，点「数一数」把格子逐个点亮。</p>
+    </div>
+
+    <div class="toolbar">
+      <div class="seg" role="tablist" aria-label="阶数">
+        <button role="tab" data-order="0" aria-selected="false">0D<small>标量</small></button>
+        <button role="tab" data-order="1" aria-selected="false">1D<small>向量</small></button>
+        <button role="tab" data-order="2" aria-selected="false">2D<small>矩阵</small></button>
+        <button role="tab" data-order="3" aria-selected="false">3D<small>立方体</small></button>
+      </div>
+      <span class="spacer"></span>
+      <button class="tbtn" id="btnSpin" aria-pressed="false" disabled>旋转 3D 视角</button>
+      <button class="tbtn dark" id="btnCount">
+        <svg viewBox="0 0 16 16" width="11" height="11" fill="currentColor"><path d="M4 2.6l9 5.4-9 5.4z"/></svg>
+        数一数
+      </button>
+      <button class="tbtn ghost" id="btnReset">↺ 重来</button>
+    </div>
+
+    <div class="dims" id="dims"></div>
+
+    <div class="stage" id="stage">
+      <span class="count-chip" id="countChip">已数 0 / 0</span>
+      <span class="stage-hint" id="stageHint"></span>
+    </div>
+
+    <div class="stats">
+      <div class="stat" id="statShape"><div class="k">a.shape</div><div class="v" id="vShape">—</div></div>
+      <div class="stat" id="statDim"><div class="k">a.dim()</div><div class="v" id="vDim">—</div></div>
+      <div class="stat hl" id="statNum"><div class="k">a.numel()</div><div class="v" id="vNum">—</div></div>
+    </div>
+
+    <div class="lower">
+      <div class="verdict" data-state="idle" id="verdict">
+        <div class="v-ic"><span id="vIc">·</span></div>
+        <div style="flex:1">
+          <div class="v-title" id="vTitle">先选一个阶数</div>
+          <div class="v-body" id="vBody"></div>
+          <div class="v-tags" id="vTags"></div>
+        </div>
+      </div>
+
+      <div class="term">
+        <div class="term-head">
+          <span class="d"></span><span class="d"></span><span class="d"></span>
+          <span class="t">python — torch</span>
+        </div>
+        <div class="term-body" id="termBody"></div>
+      </div>
+    </div>
+
+    <p class="note">
+      <b>三个数别混：</b><code>shape</code> 是一个元组，<b>里面有几个数字就是几阶</b>（<code>(2,3)</code> 是 2 阶）；
+      <code>dim()</code> 返回的正是这个个数；<code>numel()</code> 是各维相乘，也就是「一共装了多少个数」。
+      0D 的 shape 是空元组 <code>()</code>，dim() 是 0，但它仍然装着 1 个数。
+    </p>
+  </section>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s,r){ return (r||document).querySelector(s); };
+  var $$ = function(s,r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); };
+  var esc = function(s){ return String(s).replace(/[&<>]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]; }); };
+  var sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
+
+  var MAXD = 6;
+  var S = {
+    order: 2,
+    dims: [2, 3, 4],
+    counting: false,
+    spinning: false,
+    rot: { x: -22, y: -34 },
+    cells: []
+  };
+  var LOG = [];
+  var rafId = null;
+
+  var ORD = {
+    0:{ name:'0D 标量', shape:'()', dim:0, cap:'一个数 · 没有维度' },
+    1:{ name:'1D 向量', shape:'({0},)', dim:1, cap:'一排数 · 1 个维度' },
+    2:{ name:'2D 矩阵', shape:'({0}, {1})', dim:2, cap:'一张表 · 2 个维度' },
+    3:{ name:'3D 立方体', shape:'({0}, {1}, {2})', dim:3, cap:'一摞表 · 3 个维度' }
+  };
+
+  /* ---------- utils ---------- */
+  function shapeVals(){ return S.dims.slice(0, S.order); }
+  function numel(){ return shapeVals().reduce(function(a,b){ return a*b; }, 1); }
+  function shapeStr(){
+    var v = shapeVals();
+    if(S.order === 0) return '()';
+    if(S.order === 1) return '(' + v[0] + ',)';
+    return '(' + v.join(', ') + ')';
+  }
+
+  /* ---------- terminal ---------- */
+  function tcmd(t){ LOG.push({t:'cmd',s:t}); }
+  function tout(t,c){ LOG.push({t:'out',s:t,c:c||'out'}); }
+  function renderTerm(){
+    var body = $('#termBody');
+    body.innerHTML = LOG.slice(-40).map(function(l){
+      if(l.t === 'cmd'){
+        return '<div class="ln"><span class="prompt">&gt;&gt;&gt; </span>' +
+               '<span style="color:#dbe7e3">' + esc(l.s) + '</span></div>';
+      }
+      return '<div class="ln ' + l.c + '">' + esc(l.s) + '</div>';
+    }).join('');
+    body.scrollTop = body.scrollHeight;
+  }
+
+  /* ---------- dims panel ---------- */
+  function renderDims(){
+    var host = $('#dims');
+    if(S.order === 0){
+      host.innerHTML = '<span class="empty">0D 没有维度可以调 —— <b>shape 是空元组 ()</b>，它只装着 1 个数。</span>';
+      return;
+    }
+    var html = '';
+    for(var i=0;i<S.order;i++){
+      html += '<div class="dim">' +
+        '<span class="tag">d' + i + '</span>' +
+        '<input type="range" min="1" max="' + MAXD + '" step="1" value="' + S.dims[i] +
+        '" data-i="' + i + '" aria-label="第 ' + i + ' 维大小">' +
+        '<span class="val" id="val' + i + '">' + S.dims[i] + '</span>' +
+      '</div>';
+    }
+    host.innerHTML = html;
+    $$('#dims input[type=range]').forEach(function(inp){
+      inp.addEventListener('input', function(){
+        var i = +inp.dataset.i;
+        S.dims[i] = +inp.value;
+        $('#val' + i).textContent = inp.value;
+        refresh(true);
+      });
+    });
+  }
+
+  /* ---------- stage ---------- */
+  function clearStage(){
+    var stage = $('#stage');
+    stage.innerHTML = '<span class="count-chip" id="countChip">已数 0 / 0</span>' +
+                      '<span class="stage-hint" id="stageHint"></span>';
+    stage.style.minHeight = '';
+    S.cells = [];
+  }
+
+  function buildStage(){
+    clearStage();
+    var stage = $('#stage');
+
+    if(S.order === 0){
+      stage.innerHTML +=
+        '<div class="dot-wrap">' +
+          '<div class="dot"></div>' +
+          '<span class="cap">1 个数 · 没有行列，也没有厚度</span>' +
+        '</div>';
+      $('#stageHint').textContent = '0D · shape = ()';
+      S.cells = [];
+      return;
+    }
+
+    if(S.order === 1 || S.order === 2){
+      var cols = S.order === 1 ? S.dims[0] : S.dims[1];
+      var rows = S.order === 1 ? 1 : S.dims[0];
+      var cell = cols >= 6 ? 34 : (cols === 5 ? 38 : (cols === 4 ? 42 : 46));
+      var gap = 7;
+      var wrap = document.createElement('div');
+      wrap.className = 'axis';
+      wrap.style.position = 'relative';
+      wrap.style.padding = '18px 0 0 18px';
+
+      var grid = document.createElement('div');
+      grid.className = 'grid';
+      grid.style.setProperty('--cols', cols);
+      grid.style.gridTemplateColumns = 'repeat(' + cols + ',' + cell + 'px)';
+      grid.style.setProperty('--cell', cell + 'px');
+
+      var html = '';
+      for(var r=0;r<rows;r++){
+        for(var c=0;c<cols;c++){
+          var label = S.order === 1 ? String(c) : (cell >= 42 ? '[' + r + ',' + c + ']' : '');
+          html += '<div class="cell" data-r="' + r + '" data-c="' + c + '">' + label + '</div>';
+        }
+      }
+      grid.innerHTML = html;
+      wrap.appendChild(grid);
+
+      // 行列标尺
+      if(S.order === 2){
+        var rowLabs = '<div class="rowlabs">';
+        for(var i=0;i<rows;i++) rowLabs += '<span style="height:' + cell + 'px;margin-bottom:' + gap + 'px">' + i + '</span>';
+        rowLabs += '</div>';
+        var colLabs = '<div class="collabs" style="left:0;">';
+        for(var j=0;j<cols;j++) colLabs += '<span style="width:' + cell + 'px;margin-right:' + gap + 'px">' + j + '</span>';
+        colLabs += '</div>';
+        wrap.innerHTML = wrap.innerHTML + rowLabs + colLabs;
+      }
+
+      stage.appendChild(wrap);
+      S.cells = $$('#stage .cell');
+      stage.style.minHeight = (S.order === 1 ? 176 : 250) + 'px';
+      $('#stageHint').textContent = S.order === 1
+        ? '1D · 只有一条轴，用下标 [i] 取数'
+        : '2D · 两条轴（行、列），用 [i, j] 取数';
+      return;
+    }
+
+    // 3D
+    var depth = S.dims[0], R = S.dims[1], C = S.dims[2];
+    var cell3 = (C >= 6 ? 26 : (C >= 5 ? 30 : 36)), gap3 = 6, gapZ = 58;
+    var w = C*cell3 + (C-1)*gap3;
+    var h = R*cell3 + (R-1)*gap3;
+
+    var s3 = document.createElement('div');
+    s3.className = 'stage3d';
+    s3.id = 'stage3d';
+    s3.style.minHeight = Math.max(290, h + (depth-1)*gapZ*0.75 + 110) + 'px';
+
+    var scene = document.createElement('div');
+    scene.className = 'scene';
+    scene.style.width = w + 'px';
+    scene.style.height = h + 'px';
+    scene.style.transform = 'rotateX(' + S.rot.x + 'deg) rotateY(' + S.rot.y + 'deg)';
+
+    for(var d=0; d<depth; d++){
+      var layer = document.createElement('div');
+      layer.className = 'layer';
+      layer.style.width = w + 'px';
+      layer.style.height = h + 'px';
+      layer.style.gridTemplateColumns = 'repeat(' + C + ',' + cell3 + 'px)';
+      layer.style.transform = 'translateZ(' + (d*gapZ) + 'px)';
+      layer.style.setProperty('--cell', cell3 + 'px');
+      layer.style.opacity = (0.55 + 0.45 * (d+1)/depth).toFixed(2);
+      var lh = '';
+      for(var a=0;a<R;a++){
+        for(var b=0;b<C;b++){
+          lh += '<div class="cell" data-d="' + d + '" data-r="' + a + '" data-c="' + b + '"></div>';
+        }
+      }
+      layer.innerHTML = lh;
+      scene.appendChild(layer);
+    }
+
+    s3.appendChild(scene);
+    stage.appendChild(s3);
+
+    // 不参与旋转的图例
+    var legend = document.createElement('div');
+    legend.className = 'layer-legend';
+    legend.innerHTML = '<i></i>层 0 → 层 ' + (depth-1) + '（d0 = ' + depth + '）<br>' +
+      '每层 ' + R + ' 行 × ' + C + ' 列（d1 = ' + R + ', d2 = ' + C + '）';
+    stage.appendChild(legend);
+    S.cells = $$('#stage .layer .cell');
+    $('#stageHint').textContent = '3D · 三条轴（层、行、列）· 拖动可旋转';
+    bind3D(s3);
+    render3DTransform();
+  }
+
+  function bind3D(s3){
+    var dragging = false, last = null;
+    s3.addEventListener('pointerdown', function(e){
+      dragging = true; last = {x:e.clientX, y:e.clientY};
+      s3.classList.add('dragging');
+      s3.setPointerCapture(e.pointerId);
+      if(S.spinning) toggleSpin(false);
+    });
+    s3.addEventListener('pointermove', function(e){
+      if(!dragging) return;
+      S.rot.y += (e.clientX - last.x) * 0.6;
+      S.rot.x -= (e.clientY - last.y) * 0.5;
+      S.rot.x = Math.max(-85, Math.min(85, S.rot.x));
+      last = {x:e.clientX, y:e.clientY};
+      render3DTransform();
+    });
+    ['pointerup','pointercancel','pointerleave'].forEach(function(ev){
+      s3.addEventListener(ev, function(){
+        dragging = false; s3.classList.remove('dragging');
+      });
+    });
+  }
+
+  function render3DTransform(){
+    var scene = $('#stage .scene');
+    if(scene) scene.style.transform = 'rotateX(' + S.rot.x + 'deg) rotateY(' + S.rot.y + 'deg)';
+  }
+
+  function toggleSpin(force){
+    S.spinning = (typeof force === 'boolean') ? force : !S.spinning;
+    $('#btnSpin').setAttribute('aria-pressed', String(S.spinning));
+    var scene = $('#stage .scene');
+    if(scene) scene.classList.toggle('spin', S.spinning);
+    if(rafId){ cancelAnimationFrame(rafId); rafId = null; }
+    if(!S.spinning) return;
+    (function loop(){
+      S.rot.y += 0.55;
+      render3DTransform();
+      rafId = requestAnimationFrame(loop);
+    })();
+  }
+
+  /* ---------- stats & verdict ---------- */
+  function renderStats(){
+    $('#vShape').innerHTML = '<em>' + esc(shapeStr()) + '</em>';
+    $('#vDim').textContent = S.order;
+    $('#vNum').textContent = numel();
+    $('#statNum').classList.toggle('hl', true);
+  }
+
+  function setVerdict(state, title, body, tags){
+    var v = $('#verdict');
+    v.dataset.state = state;
+    $('#vIc').textContent = state === 'ok' ? '✓' : (state === 'info' ? '·' : '·');
+    $('#vTitle').textContent = title;
+    $('#vBody').textContent = body || '';
+    $('#vTags').innerHTML = (tags||[]).map(function(t){
+      return '<span class="tag-mono">' + esc(t) + '</span>';
+    }).join('');
+  }
+
+  var TEXT = {
+    0:{ t:'0 阶：连形状都是空的', b:'它只装一个数，比如 3.14。shape 是空元组 ()，dim() 是 0 —— 但 numel() 仍然是 1，因为「里面还有个数」。' },
+    1:{ t:'1 阶：一排数，只有一个长度', b:'shape 是 (n,) 这种单元素元组（注意末尾的逗号），下标只需要一个数：[2] 就取到第三个。' },
+    2:{ t:'2 阶：一张表，行 × 列', b:'shape 是 (行, 列)。取一个数要两个下标 [i, j] —— 这就是矩阵，也是模型里最常见的权重形状。' },
+    3:{ t:'3 阶：一摞表，层 × 行 × 列', b:'shape 是 (层, 行, 列)。在模型里常见的用法是 (batch, 序列长度, 特征数) —— 一批句子，每句若干词，每个词一个向量。' }
+  };
+
+  function updateVerdict(){
+    var tx = TEXT[S.order];
+    setVerdict(S.order === 0 ? 'info' : 'ok', tx.t, tx.b, [
+      'a.shape = ' + shapeStr(),
+      'a.dim() = ' + S.order,
+      'a.numel() = ' + numel()
+    ]);
+  }
+
+  /* ---------- counting ---------- */
+  async function countUp(){
+    if(S.counting) return;
+    var total = numel();
+    if(S.order === 0){
+      // 0D 只有一个点，做一个闪一下
+      var dot = $('#stage .dot');
+      if(dot){
+        dot.style.transition = 'transform .25s';
+        dot.style.transform = 'scale(1.15)';
+        setTimeout(function(){ dot.style.transform = 'scale(1)'; }, 240);
+      }
+      tcmd('a.numel()');
+      tout('  1', 'okc');
+      tout('  只有一个数：shape = () 也装得下', 'warn');
+      renderTerm();
+      flashChip(1, 1);
+      updateVerdict();
+      return;
+    }
+
+    S.counting = true;
+    $('#btnCount').disabled = true;
+    S.cells.forEach(function(c){ c.classList.remove('lit'); });
+
+    var per = Math.max(9, Math.min(90, Math.round(900 / total)));
+    var chip = $('#countChip');
+    chip.classList.add('on');
+
+    tcmd('a.numel()');
+    tout('  一个一个数过去 …');
+
+    for(var i=0;i<total;i++){
+      S.cells[i].classList.add('lit');
+      chip.textContent = '已数 ' + (i+1) + ' / ' + total;
+      if(i % Math.max(1, Math.floor(total/6)) === 0 || i === total-1){
+        renderTerm();
+      }
+      await sleep(per);
+    }
+
+    tout('  ' + total, 'okc');
+    tout('  ' + shapeStr() + ' 一共装了 ' + total + ' 个数', 'okc');
+    renderTerm();
+
+    S.counting = false;
+    $('#btnCount').disabled = false;
+    chip.classList.remove('on');
+    setVerdict('ok', '数完了：' + total + ' 个数',
+      'shape 里每个数字相乘就是 numel() —— ' + shapeVals().join(' × ') + ' = ' + total +
+      '。这也是「阶数」之外的另一个常用指标：形状有多长看 dim()，装了多少看 numel()。',
+      ['shape ' + shapeStr(), 'dim() = ' + S.order, 'numel() = ' + total]);
+  }
+
+  function flashChip(a, b){
+    var chip = $('#countChip');
+    chip.textContent = '已数 ' + a + ' / ' + b;
+    chip.classList.add('on');
+    setTimeout(function(){ chip.classList.remove('on'); }, 1400);
+  }
+
+  /* ---------- refresh ---------- */
+  function refresh(fromSlider){
+    var wasSpin = S.spinning;
+    if(S.order !== 3 && S.spinning) toggleSpin(false);
+    buildStage();
+    renderStats();
+    updateVerdict();
+    $('#btnSpin').disabled = (S.order !== 3);
+    if(S.order === 3 && wasSpin) toggleSpin(true);
+    if(fromSlider){
+      tcmd('a = torch.zeros(' + shapeVals().join(', ') + ')');
+      tout('  ' + shapeStr() + ' · ' + numel() + ' 个数', 'okc');
+      renderTerm();
+    }
+  }
+
+  function selectOrder(o){
+    if(S.counting) return;
+    S.order = o;
+    $$('.seg button').forEach(function(b){
+      b.setAttribute('aria-selected', String(+b.dataset.order === o));
+    });
+    renderDims();
+    LOG = [];
+    tcmd('a = torch.zeros(' + (o === 0 ? '' : shapeVals().join(', ')) + ')');
+    tcmd('a.shape');
+    tout('  torch.Size(' + shapeStr() + ')', 'okc');
+    tcmd('a.dim()');
+    tout('  ' + o, 'okc');
+    refresh(false);
+    renderTerm();
+  }
+
+  /* ---------- boot ---------- */
+  selectOrder(2);
+
+  $('#btnCount').addEventListener('click', countUp);
+  $('#btnSpin').addEventListener('click', function(){ toggleSpin(); });
+  $('#btnReset').addEventListener('click', function(){
+    if(S.counting) return;
+    S.dims = [2,3,4]; S.rot = {x:-22,y:-34};
+    if(S.spinning) toggleSpin(false);
+    selectOrder(2);
+  });
+  $$('.seg button').forEach(function(b){
+    b.addEventListener('click', function(){ selectOrder(+b.dataset.order); });
+  });
+})();
+</script>
+</body>
+</html>

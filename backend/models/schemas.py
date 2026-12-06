@@ -97,6 +97,25 @@ class RelatedReading(BaseModel):
     extend: list[RelatedReadingItem]
 
 
+class VisualTodoItem(BaseModel):
+    id: str
+    title: str
+    type: str = "animation"  # animation | interactive | diagram
+    trigger_after_action: Optional[int] = None
+    what_to_show: str
+    interactive_controls: list[str] = []
+    why_it_helps: str = ""
+    status: str = "todo"
+    embed_url: Optional[str] = None
+
+
+class MicroExperiment(BaseModel):
+    title: str
+    change_what: str
+    expected_effect: str
+    why_it_matters: str
+
+
 class KnowledgePoints(BaseModel):
     must_know: list[KnowledgePoint]
     will_encounter: list[KnowledgePoint]
@@ -108,3 +127,5 @@ class StepDetailResponse(BaseModel):
     tabs: TabContent
     related_reading: RelatedReading
     knowledge_points: KnowledgePoints
+    visual_todos: list[VisualTodoItem] = []
+    micro_experiments: list[MicroExperiment] = []

@@ -53,6 +53,7 @@ export default function LearningPage() {
   const [activeGoal, setActiveGoal] = useState("");
   const [stepDetailCache, setStepDetailCache] = useState({});
   const [aiCache, setAiCache] = useState({});
+  const [completedSteps, setCompletedSteps] = useState({});
 
   // Right panel resizable
   const RIGHT_MIN = 260;
@@ -127,15 +128,16 @@ export default function LearningPage() {
         steps,
         stepDetailCache,
         aiCache,
+        completedSteps,
         currentStepId: currentStep?.step_id || null,
       },
     }));
-  }, [activePlanKey, activeBookId, activeGoal, steps, stepDetailCache, aiCache, currentStep]);
+  }, [activePlanKey, activeBookId, activeGoal, steps, stepDetailCache, aiCache, completedSteps, currentStep]);
 
   // Auto-save current plan on changes
   useEffect(() => {
     savePlanState();
-  }, [steps, stepDetailCache, aiCache, currentStep, savePlanState]);
+  }, [steps, stepDetailCache, aiCache, completedSteps, currentStep, savePlanState]);
 
   // Auto-fetch step detail if restored from cache but detail is missing
   useEffect(() => {
@@ -152,6 +154,7 @@ export default function LearningPage() {
     setSteps(plan.steps || []);
     setStepDetailCache(plan.stepDetailCache || {});
     setAiCache(plan.aiCache || {});
+    setCompletedSteps(plan.completedSteps || {});
 
     if (plan.currentStepId && plan.steps) {
       const step = plan.steps.find((s) => s.step_id === plan.currentStepId);
@@ -217,6 +220,7 @@ export default function LearningPage() {
       setActiveGoal(goal);
       setStepDetailCache({});
       setAiCache({});
+      setCompletedSteps({});
       setActivePlanKey(key);
       setStatusMsg("正在分析学习目标...");
 
@@ -238,6 +242,7 @@ export default function LearningPage() {
                 steps: newSteps,
                 stepDetailCache: {},
                 aiCache: {},
+                completedSteps: {},
                 currentStepId: null,
                 createdAt: Date.now(),
               },
@@ -257,6 +262,27 @@ export default function LearningPage() {
     [books, plans]
   );
 
+  const getPriorStepsFor = useCallback(
+    (stepId) => {
+      const idx = steps.findIndex((s) => s.step_id === stepId);
+      if (idx <= 0) return [];
+      return steps.slice(0, idx).map((s) => ({
+        step_id: s.step_id,
+        title: s.title,
+        deliverable: s.deliverable,
+        key_concepts: s.key_concepts || [],
+      }));
+    },
+    [steps]
+  );
+
+  const toggleStepCompleted = useCallback((stepId) => {
+    setCompletedSteps((prev) => ({
+      ...prev,
+      [stepId]: !prev[stepId],
+    }));
+  }, []);
+
   const handleStepSelect = useCallback(
     async (step) => {
       setCurrentStep(step);
@@ -271,6 +297,7 @@ export default function LearningPage() {
       setStatusMsg("正在编排步骤内容...");
 
       try {
+        const priorSteps = getPriorStepsFor(step.step_id);
         await getStepDetail(step, activeBookId, (event, data) => {
           if (event === "status") {
             setStatusMsg(typeof data === "string" ? data : data.toString());
@@ -292,7 +319,7 @@ export default function LearningPage() {
             message.error("加载步骤详情失败: " + (typeof data === "string" ? data : JSON.stringify(data)));
             setStatusMsg("");
           }
-        });
+        }, "normal", priorSteps);
       } catch (err) {
         message.error("加载步骤详情失败: " + err.message);
       } finally {
@@ -300,26 +327,34 @@ export default function LearningPage() {
         setStatusMsg("");
       }
     },
-    [activeBookId, stepDetailCache]
+    [activeBookId, stepDetailCache, getPriorStepsFor]
   );
 
-  // Regenerate step detail with more detail
+  // Regenerate step detail with incremental detail
   const handleRegenerateStep = useCallback(
     async () => {
       if (!currentStep || !activeBookId) return;
 
       setDetailLoading(true);
       setStepDetail(null);
-      setStatusMsg("正在重新生成更详细的内容...");
+      setStatusMsg("正在重新生成增量微课...");
 
-      // Clear old aiCache for this step (autopilot content will be stale)
+      // Clear stale autopilot cache while preserving user's checkpoint note & custom visual TODOs
       setAiCache((prev) => {
-        const next = { ...prev };
-        delete next[currentStep.step_id];
-        return next;
+        const existing = prev[currentStep.step_id] || {};
+        return {
+          ...prev,
+          [currentStep.step_id]: {
+            ...existing,
+            autopilot: {},
+            autopilotIdx: 0,
+            checkedSubSteps: {},
+          },
+        };
       });
 
       try {
+        const priorSteps = getPriorStepsFor(currentStep.step_id);
         await getStepDetail(currentStep, activeBookId, (event, data) => {
           if (event === "status") {
             setStatusMsg(typeof data === "string" ? data : data.toString());
@@ -339,7 +374,7 @@ export default function LearningPage() {
             message.error("重新生成失败: " + (typeof data === "string" ? data : JSON.stringify(data)));
             setStatusMsg("");
           }
-        }, "detailed");
+        }, "detailed", priorSteps);
       } catch (err) {
         message.error("重新生成失败: " + err.message);
       } finally {
@@ -347,7 +382,7 @@ export default function LearningPage() {
         setStatusMsg("");
       }
     },
-    [currentStep, activeBookId]
+    [currentStep, activeBookId, getPriorStepsFor]
   );
 
   // "I'm stuck" handler — with cache
@@ -416,6 +451,7 @@ export default function LearningPage() {
       setActiveGoal("");
       setStepDetailCache({});
       setAiCache({});
+      setCompletedSteps({});
     }
     message.success("已删除");
   };
@@ -521,6 +557,7 @@ export default function LearningPage() {
           <StepNavigation
             steps={steps}
             currentStepId={currentStep?.step_id}
+            completedSteps={completedSteps}
             onStepSelect={handleStepSelect}
             loading={stepsLoading}
           />
@@ -553,6 +590,9 @@ export default function LearningPage() {
               aiCache={currentAiCache}
               onAiCacheUpdate={(key, value) => updateAiCache(currentStepId, key, value)}
               onRegenerate={handleRegenerateStep}
+              priorSteps={getPriorStepsFor(currentStepId)}
+              isCompleted={Boolean(completedSteps[currentStepId])}
+              onToggleComplete={() => toggleStepCompleted(currentStepId)}
             />
           )}
         </div>
