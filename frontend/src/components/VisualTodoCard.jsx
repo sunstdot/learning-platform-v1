@@ -15,9 +15,9 @@ import {
 const { Text } = Typography;
 
 const TYPE_META = {
-  animation: { label: "教学动画 TODO", readyLabel: "交互动画", color: "orange" },
-  interactive: { label: "交互演示 TODO", readyLabel: "交互演示", color: "purple" },
-  diagram: { label: "原理图解 TODO", readyLabel: "原理图解", color: "cyan" },
+  animation: { label: "教学动画 TODO", readyLabel: "交互动画", pillClass: "td-pill td-pill--amber" },
+  interactive: { label: "交互演示 TODO", readyLabel: "交互演示", pillClass: "td-pill td-pill--purple" },
+  diagram: { label: "原理图解 TODO", readyLabel: "原理图解", pillClass: "td-pill td-pill--teal" },
 };
 
 function resolvePublicUrl(url, embed = false) {
@@ -93,17 +93,16 @@ export function VisualTodoItemCard({ item, isDone, onToggleDone }) {
     >
       <div className="visual-todo-card__header">
         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", flex: 1 }}>
-          <Tag
-            color={hasEmbed ? "teal" : resolvedDone ? "success" : meta.color}
-            icon={hasEmbed ? <PlaySquareOutlined /> : null}
-            style={{ margin: 0, fontSize: 11 }}
+          <span
+            className={hasEmbed ? "td-pill td-pill--teal" : resolvedDone ? "td-pill td-pill--success" : meta.pillClass}
           >
+            {hasEmbed && <PlaySquareOutlined style={{ fontSize: 10 }} />}
             {hasEmbed ? meta.readyLabel : resolvedDone ? "已补充可视化" : meta.label}
-          </Tag>
+          </span>
           {item.trigger_after_action && (
-            <Tag style={{ margin: 0, fontSize: 10.5 }}>
+            <span className="td-pill td-pill--mono">
               第 {item.trigger_after_action} 小步
-            </Tag>
+            </span>
           )}
           <Text strong style={{ fontSize: 13.5 }}>{item.title}</Text>
         </div>
@@ -222,7 +221,9 @@ export default function VisualTodoSection({
   return (
     <div className="micro-section">
       <div className="micro-section__header">
-        <VideoCameraAddOutlined className="micro-section__icon" style={{ color: "#f97316" }} />
+        <span className="micro-section__icon" style={{ color: "var(--td-warn)", background: "var(--td-warn-light)" }}>
+          <VideoCameraAddOutlined />
+        </span>
         <span>可视化教学（原理图解 & 待办 TODO）</span>
         <Button
           size="small"

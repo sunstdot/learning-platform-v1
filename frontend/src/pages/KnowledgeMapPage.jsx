@@ -97,42 +97,40 @@ export default function KnowledgeMapPage() {
 
   if (status === STATUS.LOADING) {
     return (
-      <div style={{ display: "flex", justifyContent: "center", padding: 80 }}>
+      <div className="km-page" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12 }}>
         <Spin size="large" />
-        <div style={{ color: "#999", marginTop: 12 }}>检查图谱状态...</div>
+        <div style={{ color: "var(--td-text-muted)", fontSize: 13 }}>正在检查知识图谱状态...</div>
       </div>
     );
   }
 
   if (status === STATUS.READY) {
     return (
-      <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
-        <div
-          style={{
-            padding: "12px 20px",
-            borderBottom: "1px solid #f0f0f0",
-            display: "flex",
-            alignItems: "center",
-            gap: 16,
-            background: "#fff",
-          }}
-        >
+      <div className="km-page" style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
+        <header className="km-page__header">
           <Link to="/">
             <Button icon={<ArrowLeftOutlined />} size="small">
               返回学习
             </Button>
           </Link>
-          <Title level={5} style={{ margin: 0 }}>
-            概念知识图谱
-          </Title>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className="td-kicker">
+              <span className="td-kicker__dot" />
+              KNOWLEDGE GRAPH
+            </span>
+            <Title level={5} style={{ margin: 0, fontFamily: "var(--font-heading)", fontSize: 15 }}>
+              概念知识图谱
+            </Title>
+          </div>
           <Button
             size="small"
-            icon={<CheckCircleOutlined style={{ color: "#52c41a" }} />}
+            icon={<CheckCircleOutlined style={{ color: "var(--td-success)" }} />}
             onClick={checkStatus}
+            style={{ marginLeft: "auto" }}
           >
             刷新图谱
           </Button>
-        </div>
+        </header>
         <div style={{ flex: 1, overflow: "hidden" }}>
           <KnowledgeGraph graph={graph} />
         </div>
@@ -141,121 +139,119 @@ export default function KnowledgeMapPage() {
   }
 
   return (
-    <div style={{ maxWidth: 700, margin: "60px auto", padding: "0 24px" }}>
-      <Link to="/">
-        <Button icon={<ArrowLeftOutlined />} style={{ marginBottom: 32 }}>
-          返回学习
-        </Button>
-      </Link>
-
-      <Title level={3}>生成概念知识图谱</Title>
-      <Paragraph type="secondary" style={{ marginBottom: 40 }}>
-        通过 Understand-Anything 分析书本内容，生成交互式知识图谱，帮助你理解整本书的概念体系。
-      </Paragraph>
-
-      <Steps
-        current={currentStep}
-        style={{ marginBottom: 40 }}
-        items={[
-          {
-            title: "导出 Wiki",
-            icon:
-              status === STATUS.EXPORTING ? (
-                <LoadingOutlined />
-              ) : (
-                <ExportOutlined />
-              ),
-            description: "将书本内容转为知识库格式",
-          },
-          {
-            title: "运行分析",
-            icon: <ThunderboltOutlined />,
-            description: "在终端执行一条命令",
-          },
-          {
-            title: "查看图谱",
-            icon: <BarChartOutlined />,
-            description: "交互式概念网络",
-          },
-        ]}
-      />
-
-      {(status === STATUS.NEED_EXPORT || status === STATUS.EXPORTING) && (
-        <div>
-          <Alert
-            type="info"
-            showIcon
-            description="第一步：导出书本内容为知识库格式 — 系统会把书的每个章节转成带概念链接的 Markdown 文件，这是 Understand-Anything 分析的输入。"
-            style={{ marginBottom: 24 }}
-          />
-          <Button
-            type="primary"
-            size="large"
-            icon={
-              status === STATUS.EXPORTING ? (
-                <LoadingOutlined />
-              ) : (
-                <ExportOutlined />
-              )
-            }
-            loading={status === STATUS.EXPORTING}
-            onClick={handleExport}
-            disabled={status === STATUS.EXPORTING}
-          >
-            {status === STATUS.EXPORTING ? "正在导出（需 1-2 分钟）..." : "开始导出 Wiki"}
+    <div className="km-page" style={{ padding: "48px 24px" }}>
+      <div className="km-page__setup">
+        <Link to="/">
+          <Button icon={<ArrowLeftOutlined />} size="small" style={{ marginBottom: 24 }}>
+            返回学习
           </Button>
-        </div>
-      )}
+        </Link>
 
-      {status === STATUS.NEED_UNDERSTAND && (
-        <div>
-          <Alert
-            type="success"
-            showIcon
-            description="Wiki 导出完成！现在在你的终端运行以下命令，让 Understand-Anything 分析书本的知识结构。"
-            style={{ marginBottom: 24 }}
-          />
-          <div
-            style={{
-              background: "#1e1e1e",
-              borderRadius: 8,
-              padding: "16px 20px",
-              marginBottom: 16,
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-            }}
-          >
-            <Text
-              style={{
-                flex: 1,
-                fontFamily: "monospace",
-                fontSize: 13,
-                color: "#d4d4d4",
-                wordBreak: "break-all",
-              }}
-            >
-              {cliCommand}
-            </Text>
+        <div className="td-kicker" style={{ marginBottom: 8 }}>
+          <span className="td-kicker__dot" />
+          KNOWLEDGE ARCHITECTURE
+        </div>
+        <Title level={3} style={{ fontFamily: "var(--font-heading)", marginTop: 0, marginBottom: 8 }}>
+          生成概念知识图谱
+        </Title>
+        <Paragraph style={{ color: "var(--td-text-muted)", marginBottom: 32, fontSize: 13.5 }}>
+          通过 Understand-Anything 分析书本内容，生成交互式知识图谱，帮助你俯瞰整本书的概念依赖体系。
+        </Paragraph>
+
+        <Steps
+          current={currentStep}
+          style={{ marginBottom: 32 }}
+          items={[
+            {
+              title: "导出 Wiki",
+              icon:
+                status === STATUS.EXPORTING ? (
+                  <LoadingOutlined />
+                ) : (
+                  <ExportOutlined />
+                ),
+              description: "将书本内容转为知识库格式",
+            },
+            {
+              title: "运行分析",
+              icon: <ThunderboltOutlined />,
+              description: "在终端执行一条命令",
+            },
+            {
+              title: "查看图谱",
+              icon: <BarChartOutlined />,
+              description: "交互式概念网络",
+            },
+          ]}
+        />
+
+        {(status === STATUS.NEED_EXPORT || status === STATUS.EXPORTING) && (
+          <div>
+            <Alert
+              type="info"
+              showIcon
+              description="第一步：导出书本内容为知识库格式 — 系统会把书的每个章节转成带概念链接的 Markdown 文件，这是 Understand-Anything 分析的输入。"
+              style={{ marginBottom: 20, borderRadius: "var(--td-radius)" }}
+            />
             <Button
-              icon={<CopyOutlined />}
-              onClick={copyCommand}
-              style={{ flexShrink: 0, color: "#888" }}
-              type="text"
+              type="primary"
+              size="large"
+              icon={
+                status === STATUS.EXPORTING ? (
+                  <LoadingOutlined />
+                ) : (
+                  <ExportOutlined />
+                )
+              }
+              loading={status === STATUS.EXPORTING}
+              onClick={handleExport}
+              disabled={status === STATUS.EXPORTING}
             >
-              复制
+              {status === STATUS.EXPORTING ? "正在导出（需 1-2 分钟）..." : "开始导出 Wiki"}
             </Button>
           </div>
-          <Alert
-            type="warning"
-            description="需要 Claude Code CLI（claude 命令），分析过程约 3-5 分钟。完成后点击下方按钮。"
-            style={{ marginBottom: 24 }}
-          />
-          <Button type="primary" onClick={checkStatus}>
-            我已运行完毕，刷新状态
-          </Button>
-        </div>
-      )}
+        )}
+
+        {status === STATUS.NEED_UNDERSTAND && (
+          <div>
+            <Alert
+              type="success"
+              showIcon
+              description="Wiki 导出完成！现在在你的终端运行以下命令，让 Understand-Anything 分析书本的知识结构。"
+              style={{ marginBottom: 20, borderRadius: "var(--td-radius)" }}
+            />
+            <div className="km-cli-box">
+              <Text
+                style={{
+                  flex: 1,
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 12.5,
+                  color: "#e5e9f0",
+                  wordBreak: "break-all",
+                }}
+              >
+                {cliCommand}
+              </Text>
+              <Button
+                icon={<CopyOutlined />}
+                onClick={copyCommand}
+                style={{ flexShrink: 0, color: "#94a3b8" }}
+                type="text"
+              >
+                复制
+              </Button>
+            </div>
+            <Alert
+              type="warning"
+              description="需要 Claude Code CLI（claude 命令），分析过程约 3-5 分钟。完成后点击下方按钮。"
+              style={{ marginBottom: 20, borderRadius: "var(--td-radius)" }}
+            />
+            <Button type="primary" onClick={checkStatus}>
+              我已运行完毕，刷新状态
+            </Button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

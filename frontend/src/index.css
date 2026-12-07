@@ -6,8 +6,11 @@
 }
 
 body {
-  font-family: 'Nunito Sans', system-ui, -apple-system, sans-serif;
+  font-family: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  color: #141817;
+  background: #f6f7f6;
 }

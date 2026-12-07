@@ -17,6 +17,7 @@ import {
   ReloadOutlined,
 } from "@ant-design/icons";
 import { webSearch } from "../api/client";
+import MarkdownContent from "./MarkdownContent";
 
 const { Title, Text } = Typography;
 
@@ -45,11 +46,20 @@ const TYPE_LABELS = {
   book: "书籍",
 };
 
+const TYPE_PILLS = {
+  paper: "td-pill td-pill--purple",
+  blog: "td-pill td-pill--teal",
+  video: "td-pill td-pill--danger",
+  course: "td-pill td-pill--amber",
+  book: "td-pill",
+};
+
 // --- Expert Card ---
 function ExpertCard({ expert }) {
   const [expanded, setExpanded] = useState(false);
   const links = expert.links || {};
   const hasLinks = Object.keys(links).length > 0;
+  const initial = (expert.name || "").trim().slice(0, 1).toUpperCase();
 
   return (
     <div className="radar-card radar-card--expert">
@@ -59,14 +69,14 @@ function ExpertCard({ expert }) {
         style={{ cursor: "pointer" }}
       >
         <div className="expert-avatar">
-          <UserOutlined />
+          {initial || <UserOutlined />}
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <Text strong style={{ fontSize: 13.5 }}>{expert.name}</Text>
-            {expanded ? <CaretDownOutlined style={{ fontSize: 10, color: "var(--td-text-muted)" }} /> : <CaretRightOutlined style={{ fontSize: 10, color: "var(--td-text-muted)" }} />}
+            <Text strong style={{ fontSize: 13 }}>{expert.name}</Text>
+            {expanded ? <CaretDownOutlined style={{ fontSize: 10, color: "var(--td-text-faint)" }} /> : <CaretRightOutlined style={{ fontSize: 10, color: "var(--td-text-faint)" }} />}
           </div>
-          <div style={{ fontSize: 11.5, color: "var(--td-text-muted)", marginTop: 1 }}>
+          <div style={{ fontSize: 11.5, color: "var(--td-text-muted)", marginTop: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {expert.title}
           </div>
         </div>
@@ -122,37 +132,43 @@ function ReadingCard({ item }) {
   const typeIcon = TYPE_ICONS[item.type] || <LinkOutlined />;
   const typeColor = TYPE_COLORS[item.type] || "var(--td-text-muted)";
   const typeLabel = TYPE_LABELS[item.type] || item.type;
+  const typePill = TYPE_PILLS[item.type] || "td-pill";
 
   return (
     <div className="radar-card radar-card--reading">
       <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-        <span style={{ color: typeColor, fontSize: 14, marginTop: 2, flexShrink: 0 }}>
+        <span style={{ color: typeColor, fontSize: 13.5, marginTop: 2, flexShrink: 0 }}>
           {typeIcon}
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            {item.url ? (
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="reading-title-link"
-              >
-                {item.title}
-              </a>
-            ) : (
-              <Text strong style={{ fontSize: 12.5 }}>{item.title}</Text>
-            )}
-            <Tag color={typeColor} style={{ fontSize: 10, lineHeight: "16px", padding: "0 4px", margin: 0 }}>
+          {item.url ? (
+            <a
+              href={item.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="reading-title-link"
+              style={{ display: "block" }}
+            >
+              {item.title}
+            </a>
+          ) : (
+            <Text strong style={{ fontSize: 12.5, display: "block", lineHeight: 1.4 }}>{item.title}</Text>
+          )}
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+            <span className={typePill} style={{ fontSize: 10, padding: "0 6px" }}>
               {typeLabel}
-            </Tag>
+            </span>
+            {(item.author || item.year) && (
+              <span style={{ fontSize: 11, color: "var(--td-text-muted)" }}>
+                {item.author}{item.year ? ` (${item.year})` : ""}
+              </span>
+            )}
           </div>
-          <div style={{ fontSize: 11, color: "var(--td-text-muted)", marginTop: 2 }}>
-            {item.author}{item.year ? ` (${item.year})` : ""}
-          </div>
-          <div style={{ fontSize: 12, color: "var(--td-text-secondary)", marginTop: 3 }}>
-            {item.why}
-          </div>
+          {item.why && (
+            <div className="md-inline" style={{ fontSize: 12, color: "var(--td-text-secondary)", marginTop: 4, lineHeight: 1.5 }}>
+              <MarkdownContent content={item.why} />
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -170,11 +186,11 @@ function ConceptCard({ concept }) {
         <Text strong style={{ fontSize: 12.5 }}>{concept.term}</Text>
       </div>
       {expanded && (
-        <div style={{ fontSize: 12.5, color: "var(--td-text-secondary)", marginTop: 6, paddingLeft: 16, lineHeight: 1.7 }}>
-          {concept.explanation}
+        <div className="md-inline" style={{ fontSize: 12.5, color: "var(--td-text-secondary)", marginTop: 6, paddingLeft: 16, lineHeight: 1.7 }}>
+          <MarkdownContent content={concept.explanation} />
           {concept.why_needed && (
             <div style={{ fontSize: 11.5, color: "var(--td-text-muted)", marginTop: 4 }}>
-              {concept.why_needed}
+              <MarkdownContent content={concept.why_needed} />
             </div>
           )}
         </div>
@@ -217,7 +233,6 @@ function SearchResults({ results, loading }) {
 export default function KnowledgePanel({
   learningRadar,
   loading,
-  stepTitle,
   onStuck,
   onRegenerate,
   radarCache,
@@ -281,7 +296,7 @@ export default function KnowledgePanel({
       {/* Search bar */}
       <div className="radar-search">
         <Input
-          placeholder={`搜索最新资料：${stepTitle || ""}...`}
+          placeholder="搜索最新论文、博客或资料..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           onPressEnter={handleSearch}
@@ -339,20 +354,20 @@ export default function KnowledgePanel({
         </div>
       )}
 
-      {/* Stuck button */}
-      <div style={{ marginTop: 20 }}>
-        <Button
-          type="default"
-          danger
-          icon={<WarningOutlined />}
-          onClick={onStuck}
-          block
-          size="large"
-          className="stuck-button"
-        >
-          我卡住了
-        </Button>
-      </div>
+      {/* Stuck mentor card */}
+      <button type="button" className="stuck-mentor-card" onClick={onStuck}>
+        <div className="stuck-mentor-card__icon">
+          <WarningOutlined />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: "var(--td-text)" }}>
+            这一步卡住了？
+          </div>
+          <div style={{ fontSize: 11.5, color: "var(--td-text-muted)", marginTop: 1 }}>
+            让 AI 导师用大白话带你一步步疏通
+          </div>
+        </div>
+      </button>
     </div>
   );
 }

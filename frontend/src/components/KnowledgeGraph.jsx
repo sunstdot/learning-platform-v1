@@ -9,43 +9,37 @@ import {
   useEdgesState,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { Tag, Typography } from "antd";
+import { Typography } from "antd";
 
 const { Text } = Typography;
 
-const NODE_COLORS = {
-  article: "#e6f4ff",
-  topic: "#f6ffed",
-  source: "#fff7e6",
-  concept: "#f9f0ff",
-  file: "#e6f4ff",
-};
-
-const NODE_BORDER = {
-  article: "#91caff",
-  topic: "#95de64",
-  source: "#ffc069",
-  concept: "#d3adf7",
-  file: "#91caff",
+const NODE_ACCENTS = {
+  article: "#0f766e",
+  topic: "#15803d",
+  source: "#b45309",
+  concept: "#6d28d9",
+  file: "#0f766e",
 };
 
 function ArticleNode({ data }) {
+  const accent = NODE_ACCENTS[data.type] || "#6b7572";
   return (
     <div
       style={{
-        background: NODE_COLORS[data.type] || "#f5f5f5",
-        border: `1.5px solid ${NODE_BORDER[data.type] || "#d9d9d9"}`,
-        borderRadius: 8,
-        padding: "10px 14px",
-        minWidth: 160,
-        maxWidth: 220,
-        boxShadow: "0 1px 4px rgba(0,0,0,0.08)",
+        background: "var(--td-surface)",
+        border: "1px solid var(--td-border)",
+        borderTop: `3px solid ${accent}`,
+        borderRadius: 10,
+        padding: "11px 14px",
+        minWidth: 170,
+        maxWidth: 230,
+        boxShadow: "var(--td-shadow-sm)",
         cursor: "pointer",
       }}
     >
       <Text
         strong
-        style={{ fontSize: 12.5, display: "block", marginBottom: 4, lineHeight: 1.4 }}
+        style={{ fontSize: 12.5, display: "block", marginBottom: 4, lineHeight: 1.4, color: "var(--td-text)" }}
       >
         {data.label}
       </Text>
@@ -53,10 +47,10 @@ function ArticleNode({ data }) {
         <Text
           style={{
             fontSize: 11,
-            color: "#666",
+            color: "var(--td-text-muted)",
             display: "block",
             lineHeight: 1.5,
-            marginBottom: 6,
+            marginBottom: 7,
           }}
         >
           {data.summary.slice(0, 80)}
@@ -64,11 +58,11 @@ function ArticleNode({ data }) {
         </Text>
       )}
       {data.tags?.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 3 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
           {data.tags.slice(0, 3).map((t) => (
-            <Tag key={t} style={{ fontSize: 10, margin: 0, padding: "0 4px" }}>
+            <span key={t} className="td-pill" style={{ fontSize: 10, padding: "0 6px" }}>
               {t}
-            </Tag>
+            </span>
           ))}
         </div>
       )}
@@ -150,10 +144,10 @@ export default function KnowledgeGraph({ graph }) {
     >
       <Controls />
       <MiniMap
-        nodeColor={(n) => NODE_COLORS[n.data?.type] || "#eee"}
-        style={{ background: "#fafafa" }}
+        nodeColor={(n) => NODE_ACCENTS[n.data?.type] || "#96a09d"}
+        style={{ background: "var(--td-surface-alt)", border: "1px solid var(--td-border)", borderRadius: 8 }}
       />
-      <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#e0e0e0" />
+      <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#d5dbd8" />
     </ReactFlow>
   );
 }

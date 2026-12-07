@@ -1,14 +1,14 @@
 import React, { useState } from "react";
-import { Typography, Tag, Button } from "antd";
+import { Typography, Button } from "antd";
 import { BookOutlined, CaretRightOutlined, CaretDownOutlined, FileTextOutlined } from "@ant-design/icons";
 import MarkdownContent from "./MarkdownContent";
 
 const { Text } = Typography;
 
 const sectionConfig = {
-  must_read: { label: "动手前先翻原书（必读）", color: "red" },
-  optional: { label: "辅助理解（选读）", color: "blue" },
-  extend: { label: "延伸阅读", color: "default" },
+  must_read: { label: "动手前先翻原书（必读）", pillClass: "td-pill td-pill--danger" },
+  optional: { label: "辅助理解（选读）", pillClass: "td-pill td-pill--teal" },
+  extend: { label: "延伸阅读", pillClass: "td-pill" },
 };
 
 function ReadingSection({ sectionKey, items }) {
@@ -18,7 +18,7 @@ function ReadingSection({ sectionKey, items }) {
   return (
     <div style={{ marginBottom: 10 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-        <Tag color={config.color} style={{ margin: 0, fontSize: 11 }}>{config.label}</Tag>
+        <span className={config.pillClass}>{config.label}</span>
       </div>
       {items.map((item, i) => (
         <div key={i} className="reading-guide-item">
@@ -57,12 +57,14 @@ export default function RelatedReading({ relatedReading, chapterRefs = [], bookE
     <div className="micro-section micro-section--book">
       <div
         className="micro-section__header"
-        style={{ cursor: "pointer" }}
+        style={{ cursor: "pointer", marginBottom: collapsed ? 0 : 12 }}
         onClick={() => setCollapsed((v) => !v)}
       >
-        <BookOutlined className="micro-section__icon" style={{ color: "var(--td-primary)" }} />
+        <span className="micro-section__icon" style={{ color: "var(--td-primary)", background: "var(--td-primary-soft)" }}>
+          <BookOutlined />
+        </span>
         <span>原书阅读坐标（结合教材学习）</span>
-        <span style={{ marginLeft: "auto", fontSize: 11, color: "var(--td-text-muted)", display: "flex", alignItems: "center", gap: 4 }}>
+        <span style={{ marginLeft: "auto", fontSize: 11.5, color: "var(--td-text-muted)", display: "flex", alignItems: "center", gap: 4, fontWeight: 500 }}>
           {collapsed ? "展开" : "收起"}
           {collapsed ? <CaretRightOutlined /> : <CaretDownOutlined />}
         </span>
@@ -72,13 +74,13 @@ export default function RelatedReading({ relatedReading, chapterRefs = [], bookE
         <div>
           {chapterRefs && chapterRefs.length > 0 && (
             <div className="book-refs-strip">
-              <Text strong style={{ fontSize: 12, color: "var(--td-text-muted)", marginRight: 6 }}>
+              <Text strong style={{ fontSize: 12, color: "var(--td-primary-hover)", marginRight: 4 }}>
                 本步对应原书：
               </Text>
               {chapterRefs.map((ref, idx) => (
-                <Tag key={idx} color="teal" style={{ fontSize: 11.5, margin: 0 }}>
+                <span key={idx} className="td-pill td-pill--teal">
                   {ref}
-                </Tag>
+                </span>
               ))}
             </div>
           )}

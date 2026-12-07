@@ -1,13 +1,14 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { Link } from "react-router-dom";
-import { Layout, Typography, Button, message, Empty, Modal } from "antd";
+import { Layout, Typography, Button, message, Modal, Spin } from "antd";
 import {
   PlusOutlined,
-  BookOutlined,
   HistoryOutlined,
   DeleteOutlined,
-  FolderOutlined,
+  CompassOutlined,
   BarChartOutlined,
+  RadarChartOutlined,
+  ArrowRightOutlined,
 } from "@ant-design/icons";
 import { fetchBooks, generateSteps, getStepDetail, chatWithModel, saveCacheToFile, loadCacheFromFile, regenerateRadar } from "../api/client";
 import BookUpload from "../components/BookUpload";
@@ -17,7 +18,6 @@ import StepActionPanel from "../components/StepActionPanel";
 import KnowledgePanel from "../components/KnowledgePanel";
 import MarkdownContent from "../components/MarkdownContent";
 
-const { Text } = Typography;
 
 // --- debounce helper ---
 let _saveTimer = null;
@@ -469,115 +469,147 @@ export default function LearningPage() {
       {/* Header */}
       <header className="td-header">
         <div className="td-logo">
-          <div className="td-logo-icon">
-            <BookOutlined />
+          <div className="td-logo-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none">
+              <path d="M3 5.5L10 2.5L17 5.5L10 8.5L3 5.5Z" fill="currentColor" fillOpacity="0.95" />
+              <path d="M3 10L10 13L17 10" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" strokeOpacity="0.88" />
+              <path d="M5 14.2L10 16.5L15 14.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" strokeOpacity="0.65" />
+            </svg>
           </div>
-          <span className="td-logo-text">TopDown</span>
+          <div className="td-logo-brand">
+            <span className="td-logo-text">TopDown</span>
+            <span className="td-logo-badge">Studio</span>
+          </div>
         </div>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <GoalInput
             books={books}
             onStepsGenerated={handleGenerateSteps}
             loading={stepsLoading}
           />
         </div>
-        {activeBookId && (
-          <Link to={`/knowledge-map/${activeBookId}`}>
-            <Button icon={<BarChartOutlined />} size="small">
-              概念图谱
-            </Button>
-          </Link>
-        )}
-        <Button
-          className="upload-btn"
-          icon={<PlusOutlined />}
-          onClick={() => setShowUpload(true)}
-        >
-          上传书籍
-        </Button>
+        <div className="header-actions">
+          {activeBookId && (
+            <Link to={`/knowledge-map/${activeBookId}`}>
+              <Button icon={<BarChartOutlined />} size="small">
+                概念图谱
+              </Button>
+            </Link>
+          )}
+          <Button
+            className="upload-btn"
+            icon={<PlusOutlined />}
+            size="small"
+            onClick={() => setShowUpload(true)}
+          >
+            上传书籍
+          </Button>
+        </div>
       </header>
 
       <div className="three-panel">
         {/* Left: Steps */}
-        <div className="left-panel" style={{ padding: "18px 0" }}>
-          {/* History plans switcher */}
-          {planEntries.length > 0 && (
-            <div style={{ padding: "0 14px 12px", borderBottom: "1px solid var(--td-border-light)", marginBottom: 12 }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-                <span className="step-nav-title" style={{ padding: 0, marginBottom: 0 }}>
-                  <HistoryOutlined style={{ marginRight: 4 }} /> 学习计划
-                </span>
-                <Text style={{ fontSize: 11, color: "var(--td-text-muted)" }}>
-                  {planEntries.length} 个
-                </Text>
+        <aside className="left-panel">
+          <div className="left-panel__scroll">
+            {/* History plans switcher */}
+            {planEntries.length > 0 && (
+              <div className="sidebar-section">
+                <div className="sidebar-section__head">
+                  <span className="step-nav-title" style={{ padding: 0 }}>
+                    <HistoryOutlined style={{ marginRight: 5 }} /> 学习计划
+                  </span>
+                  <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--td-text-faint)" }}>
+                    {planEntries.length}
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                  {planEntries.map(([key, plan]) => {
+                    const isPlanActive = key === activePlanKey;
+                    return (
+                      <div
+                        key={key}
+                        onClick={() => restorePlan(plan, key)}
+                        className={`plan-item ${isPlanActive ? "plan-item--active" : ""}`}
+                      >
+                        <span
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: "50%",
+                            background: isPlanActive ? "var(--td-primary)" : "var(--td-border-strong)",
+                            flexShrink: 0,
+                          }}
+                        />
+                        <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {plan.goal}
+                        </div>
+                        <DeleteOutlined
+                          className="plan-item__delete"
+                          onClick={(e) => { e.stopPropagation(); handleDeletePlan(key); }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                {planEntries.map(([key, plan]) => (
-                  <div
-                    key={key}
-                    onClick={() => restorePlan(plan, key)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 8,
-                      padding: "6px 10px",
-                      borderRadius: "var(--td-radius-sm)",
-                      cursor: "pointer",
-                      fontSize: 12,
-                      background: key === activePlanKey ? "var(--td-primary-bg)" : "transparent",
-                      border: key === activePlanKey ? "1px solid var(--td-primary-border)" : "1px solid transparent",
-                      transition: "all 0.15s",
-                    }}
-                  >
-                    <FolderOutlined style={{
-                      color: key === activePlanKey ? "var(--td-primary)" : "var(--td-text-muted)",
-                      flexShrink: 0,
-                    }} />
-                    <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      <span style={{ fontWeight: key === activePlanKey ? 600 : 400 }}>
-                        {plan.goal}
-                      </span>
-                    </div>
-                    <DeleteOutlined
-                      onClick={(e) => { e.stopPropagation(); handleDeletePlan(key); }}
-                      style={{ color: "var(--td-text-muted)", fontSize: 11, flexShrink: 0, opacity: 0.6 }}
-                    />
-                  </div>
-                ))}
+            )}
+
+            <div className="step-nav-title">
+              <span>行动步骤</span>
+              {steps.length > 0 && (
+                <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--td-text-faint)" }}>
+                  {steps.length} STEPS
+                </span>
+              )}
+            </div>
+            {activeGoal && steps.length > 0 && (
+              <div className="step-nav-goal">{activeGoal}</div>
+            )}
+            <StepNavigation
+              steps={steps}
+              currentStepId={currentStep?.step_id}
+              completedSteps={completedSteps}
+              onStepSelect={handleStepSelect}
+              loading={stepsLoading}
+            />
+          </div>
+        </aside>
+
+        {/* Center: Step Action Panel */}
+        <main className="center-panel">
+          {statusMsg && (
+            <div style={{ padding: "16px 28px 0" }}>
+              <div style={{ maxWidth: 1140, margin: "0 auto" }}>
+                <div className="status-msg">{statusMsg}</div>
               </div>
             </div>
           )}
 
-          <div className="step-nav-title">
-            行动步骤 {steps.length > 0 && `(${steps.length})`}
-          </div>
-          {activeGoal && steps.length > 0 && (
-            <div className="step-nav-goal">{activeGoal}</div>
-          )}
-          <StepNavigation
-            steps={steps}
-            currentStepId={currentStep?.step_id}
-            completedSteps={completedSteps}
-            onStepSelect={handleStepSelect}
-            loading={stepsLoading}
-          />
-        </div>
-
-        {/* Center: Step Action Panel */}
-        <div className="center-panel">
-          {statusMsg && (
-            <div style={{ padding: "14px 36px 0" }} className="status-msg">{statusMsg}</div>
-          )}
-
           {!currentStep && !stepsLoading && (
-            <div className="empty-state">
-              <Empty
-                description={
-                  steps.length === 0
-                    ? "输入你想做的事情，AI 帮你规划学习路径"
-                    : "点击左侧步骤查看详情"
-                }
-              />
+            <div style={{ padding: "0 24px" }}>
+              <div className="td-empty-hero">
+                <div className="td-empty-hero__icon">
+                  <CompassOutlined />
+                </div>
+                <div className="td-empty-hero__title">
+                  {steps.length === 0 ? "以终为始，拆解你的下一项硬核技能" : "选择左侧步骤，开始沉浸学习"}
+                </div>
+                <div className="td-empty-hero__desc">
+                  {steps.length === 0
+                    ? "在顶部栏选择一本技术教材并输入你想完成的项目目标，TopDown 会为你生成可落地的增量式微课路径。"
+                    : "每一步都包含原书阅读坐标、知识点依赖图、增量实操指引与即时 AI 反馈。"}
+                </div>
+                {steps.length > 0 && (
+                  <Button
+                    type="primary"
+                    icon={<ArrowRightOutlined />}
+                    style={{ marginTop: 18 }}
+                    onClick={() => handleStepSelect(steps[0])}
+                  >
+                    进入第 1 步：{steps[0].title}
+                  </Button>
+                )}
+              </div>
             </div>
           )}
 
@@ -595,14 +627,14 @@ export default function LearningPage() {
               onToggleComplete={() => toggleStepCompleted(currentStepId)}
             />
           )}
-        </div>
+        </main>
 
         {/* Right: Knowledge Tools */}
         <div
           className="resize-handle-right"
           onMouseDown={startDragRight}
         />
-        <div className="right-panel" style={{ padding: 18, width: rightWidth, minWidth: rightWidth }}>
+        <aside className="right-panel" style={{ width: rightWidth, minWidth: rightWidth }}>
           {currentStep ? (
             <KnowledgePanel
               key={currentStepId}
@@ -618,26 +650,47 @@ export default function LearningPage() {
               }}
             />
           ) : (
-            <div style={{ textAlign: "center", paddingTop: 40 }}>
-              <Typography.Text style={{ color: "var(--td-text-muted)" }}>
-                选择步骤后查看学习雷达
-              </Typography.Text>
+            <div style={{ textAlign: "center", padding: "56px 16px" }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: "var(--td-surface-alt)",
+                  border: "1px solid var(--td-border)",
+                  color: "var(--td-text-muted)",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  margin: "0 auto 12px",
+                  fontSize: 16,
+                }}
+              >
+                <RadarChartOutlined />
+              </div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--td-text-secondary)", marginBottom: 4 }}>
+                学习雷达
+              </div>
+              <div style={{ fontSize: 12, color: "var(--td-text-muted)", lineHeight: 1.55 }}>
+                选定行动步骤后，这里会为你呈现领域专家、延伸文献与核心概念速查
+              </div>
             </div>
           )}
-        </div>
+        </aside>
       </div>
 
       {/* "I'm stuck" Modal */}
       <Modal
-        title="AI 来帮你"
+        title="AI 导师来帮你疏通卡点"
         open={stuckLoading || stuckAnswer !== null}
         onCancel={() => { setStuckAnswer(null); setStuckLoading(false); }}
         footer={null}
-        width={620}
+        width={640}
       >
         {stuckLoading ? (
-          <div style={{ textAlign: "center", padding: 40 }}>
-            <Typography.Text style={{ color: "var(--td-text-muted)" }}>正在分析你的问题...</Typography.Text>
+          <div style={{ textAlign: "center", padding: 48, display: "flex", flexDirection: "column", alignItems: "center", gap: 12 }}>
+            <Spin />
+            <Typography.Text style={{ color: "var(--td-text-muted)", fontSize: 13 }}>正在用最通俗的直觉拆解你的问题...</Typography.Text>
           </div>
         ) : (
           <MarkdownContent content={stuckAnswer} />

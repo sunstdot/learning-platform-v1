@@ -7,6 +7,7 @@ import {
   RobotOutlined,
   CheckCircleOutlined,
   SendOutlined,
+  ArrowLeftOutlined,
   ArrowRightOutlined,
   BulbOutlined,
   ExperimentOutlined,
@@ -31,26 +32,28 @@ function BackgroundSection({ background }) {
   return (
     <div className="micro-section micro-section--bg">
       <div className="micro-section__header">
-        <BulbOutlined className="micro-section__icon" style={{ color: "#f59e0b" }} />
+        <span className="micro-section__icon" style={{ color: "var(--td-accent)", background: "var(--td-accent-light)" }}>
+          <BulbOutlined />
+        </span>
         <span>为什么要学这个？</span>
       </div>
-      <div className="micro-section__body">
+      <div className="bg-grid">
         {background.problem && (
           <div className="bg-item">
-            <Text strong style={{ fontSize: 12.5, color: "var(--td-primary)" }}>要解决的问题</Text>
-            <div style={{ marginTop: 4 }}>{background.problem}</div>
+            <span className="bg-item__label" style={{ color: "var(--td-primary)" }}>要解决的问题</span>
+            <div>{background.problem}</div>
           </div>
         )}
         {background.difficulty_without && (
           <div className="bg-item">
-            <Text strong style={{ fontSize: 12.5, color: "#ef4444" }}>没有它会怎样</Text>
-            <div style={{ marginTop: 4 }}>{background.difficulty_without}</div>
+            <span className="bg-item__label" style={{ color: "var(--td-danger)" }}>没有它会怎样</span>
+            <div>{background.difficulty_without}</div>
           </div>
         )}
         {background.analogy && (
           <div className="bg-item bg-item--analogy">
-            <Text strong style={{ fontSize: 12.5, color: "var(--td-purple)" }}>直觉类比</Text>
-            <div style={{ marginTop: 4 }}>{background.analogy}</div>
+            <span className="bg-item__label" style={{ color: "var(--td-purple)" }}>直觉类比</span>
+            <div>{background.analogy}</div>
           </div>
         )}
       </div>
@@ -67,11 +70,11 @@ function KnowledgeMapSection({ knowledgeMap, priorSteps = [], highlightedId = nu
 
   const activeExpandedId = expandedId ?? highlightedId;
 
-  const masteryColors = {
-    "了解": "default",
-    "理解": "processing",
-    "能实现": "success",
-    "能优化": "warning",
+  const masteryPills = {
+    "了解": "td-pill",
+    "理解": "td-pill td-pill--teal",
+    "能实现": "td-pill td-pill--success",
+    "能优化": "td-pill td-pill--amber",
   };
 
   const recentPrior = priorSteps.slice(-2);
@@ -79,24 +82,28 @@ function KnowledgeMapSection({ knowledgeMap, priorSteps = [], highlightedId = nu
   return (
     <div className="micro-section" id="knowledge-map-section">
       <div className="micro-section__header">
-        <NodeIndexOutlined className="micro-section__icon" style={{ color: "var(--td-purple)" }} />
+        <span className="micro-section__icon" style={{ color: "var(--td-purple)", background: "var(--td-purple-light)" }}>
+          <NodeIndexOutlined />
+        </span>
         <span>本步知识导航（按依赖顺序）</span>
-        <Text style={{ fontSize: 11, color: "var(--td-text-muted)", marginLeft: "auto" }}>
-          点击节点查看「大白话 + 对应原书」
+        <Text style={{ fontSize: 11.5, color: "var(--td-text-muted)", marginLeft: "auto", fontWeight: 400 }}>
+          点击节点查看「大白话 + 原书定位」
         </Text>
       </div>
 
       {/* 前置 -> 本步核心 流向提示 */}
       {recentPrior.length > 0 && (
         <div className="km-flow-banner">
-          <span className="km-flow-banner__label">已学前置：</span>
+          <span className="km-flow-banner__label">已学前置</span>
           {recentPrior.map((p) => (
-            <Tag key={p.step_id} style={{ fontSize: 11, margin: 0 }}>
-              {p.step_id?.replace("step_", "Step ")} {p.title}
-            </Tag>
+            <span key={p.step_id} className="td-pill">
+              {p.step_id?.replace("step_", "Step ")} · {p.title}
+            </span>
           ))}
-          <ArrowRightOutlined style={{ fontSize: 11, color: "var(--td-text-muted)" }} />
-          <span className="km-flow-banner__label" style={{ color: "var(--td-purple)" }}>本步解锁 {knowledgeMap.length} 个核心点</span>
+          <ArrowRightOutlined style={{ fontSize: 10.5, color: "var(--td-text-faint)" }} />
+          <span className="td-pill td-pill--purple">
+            本步解锁 {knowledgeMap.length} 个核心点
+          </span>
         </div>
       )}
 
@@ -110,33 +117,37 @@ function KnowledgeMapSection({ knowledgeMap, priorSteps = [], highlightedId = nu
                 <span className="km-card__id">{k.id}</span>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <Text strong style={{ fontSize: 13 }}>{k.name}</Text>
+                    <Text strong style={{ fontSize: 13.5 }}>{k.name}</Text>
                     {k.book_ref && (
-                      <Tag color="teal" icon={<BookOutlined />} style={{ fontSize: 10.5, margin: 0 }}>
-                        {k.book_ref}
-                      </Tag>
+                      <span className="td-pill td-pill--teal">
+                        <BookOutlined style={{ fontSize: 10 }} /> {k.book_ref}
+                      </span>
                     )}
                   </div>
-                  <div style={{ display: "flex", gap: 4, marginTop: 3, flexWrap: "wrap", alignItems: "center" }}>
-                    <Tag color={masteryColors[k.mastery] || "default"} style={{ fontSize: 10, margin: 0 }}>
-                      {k.mastery}
-                    </Tag>
+                  <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
+                    {k.mastery && (
+                      <span className={masteryPills[k.mastery] || "td-pill"} style={{ fontSize: 10.5, padding: "1px 7px" }}>
+                        {k.mastery}
+                      </span>
+                    )}
                     {k.time_minutes && (
-                      <span style={{ fontSize: 10.5, color: "var(--td-text-muted)" }}>~{k.time_minutes}min</span>
+                      <span style={{ fontFamily: "var(--font-mono)", fontSize: 10.5, color: "var(--td-text-muted)" }}>
+                        ~{k.time_minutes}m
+                      </span>
                     )}
                     {k.depends_on && k.depends_on.length > 0 && (
-                      <span style={{ fontSize: 10.5, color: "var(--td-text-muted)" }}>
+                      <span style={{ fontSize: 11, color: "var(--td-text-muted)" }}>
                         前置: {k.depends_on.join(", ")}
                       </span>
                     )}
                   </div>
                   {!isExpanded && k.quick_explain && (
-                    <div style={{ fontSize: 12, color: "var(--td-text-muted)", marginTop: 4, lineHeight: 1.5 }}>
-                      {k.quick_explain}
+                    <div className="md-inline" style={{ fontSize: 12.5, color: "var(--td-text-muted)", marginTop: 5, lineHeight: 1.55 }}>
+                      <MarkdownContent content={k.quick_explain} />
                     </div>
                   )}
                 </div>
-                <CaretRightOutlined style={{ color: "var(--td-text-muted)", fontSize: 11, transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.2s" }} />
+                <CaretRightOutlined style={{ color: "var(--td-text-faint)", fontSize: 11, marginTop: 4, transform: isExpanded ? "rotate(90deg)" : "none", transition: "transform 0.2s" }} />
               </div>
 
               {isExpanded && (
@@ -340,19 +351,20 @@ ${action}${bookTip}`,
         {/* Clickable Knowledge capsules */}
         {step.related_knowledge && step.related_knowledge.length > 0 && (
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10, alignItems: "center" }}>
-            <span style={{ fontSize: 11, color: "var(--td-text-muted)" }}>点击概念胶囊速查：</span>
+            <span style={{ fontSize: 11, color: "var(--td-text-muted)" }}>概念胶囊：</span>
             {step.related_knowledge.map((kid) => {
               const km = kmById[kid];
               const isOpen = openConceptId === kid;
               return (
-                <Tag
+                <button
+                  type="button"
                   key={kid}
-                  style={{ fontSize: 11, margin: 0, cursor: "pointer" }}
-                  color={isOpen ? "purple" : "geekblue"}
+                  className={`td-pill ${isOpen ? "td-pill--purple" : "td-pill--teal"}`}
+                  style={{ cursor: "pointer", transition: "all 0.15s" }}
                   onClick={() => setOpenConceptId(isOpen ? null : kid)}
                 >
                   {km ? `${km.name}${km.book_ref ? ` · ${km.book_ref}` : ""}` : kid}
-                </Tag>
+                </button>
               );
             })}
           </div>
@@ -361,14 +373,14 @@ ${action}${bookTip}`,
         {/* Expanded inline concept capsule */}
         {activeConcept && (
           <div className="ap-concept-capsule">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 4, gap: 8 }}>
               <Text strong style={{ fontSize: 13, color: "var(--td-purple)" }}>
                 {activeConcept.id}: {activeConcept.name}
               </Text>
               {activeConcept.book_ref && (
-                <Tag color="teal" icon={<BookOutlined />} style={{ margin: 0, fontSize: 11 }}>
-                  {activeConcept.book_ref}
-                </Tag>
+                <span className="td-pill td-pill--teal">
+                  <BookOutlined style={{ fontSize: 10 }} /> {activeConcept.book_ref}
+                </span>
               )}
             </div>
             {activeConcept.why_now && (
@@ -420,8 +432,8 @@ ${action}${bookTip}`,
           )}
           {aiContent[safeIdx] && loadingIdx !== safeIdx && (
             <div className="ap-ai-box">
-              <div className="ap-ai-box__label" style={{ justifyContent: "space-between" }}>
-                <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
+              <div className="ap-ai-box__label">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap" }}>
                   <RobotOutlined style={{ color: "var(--td-primary)" }} /> AI 讲解
                 </span>
                 <Button
@@ -447,7 +459,7 @@ ${action}${bookTip}`,
         <Button
           onClick={() => goTo(Math.max(0, safeIdx - 1))}
           disabled={safeIdx === 0}
-          icon={<CaretRightOutlined style={{ transform: "rotate(180deg)" }} />}
+          icon={<ArrowLeftOutlined />}
         >
           上一步
         </Button>
@@ -482,33 +494,46 @@ function PracticeSection({ practice }) {
   };
   const levelColors = {
     "复现": "var(--td-primary)",
-    "探索": "#3b82f6",
-    "巩固": "#f59e0b",
+    "探索": "#0284c7",
+    "巩固": "var(--td-accent)",
     "检验": "var(--td-purple)",
-    "创新": "#ef4444",
+    "创新": "var(--td-danger)",
+  };
+  const levelPills = {
+    "复现": "td-pill td-pill--teal",
+    "探索": "td-pill",
+    "巩固": "td-pill td-pill--amber",
+    "检验": "td-pill td-pill--purple",
+    "创新": "td-pill td-pill--danger",
   };
 
   return (
     <div className="micro-section">
       <div className="micro-section__header">
-        <ExperimentOutlined className="micro-section__icon" style={{ color: "var(--td-primary)" }} />
+        <span className="micro-section__icon" style={{ color: "var(--td-primary)", background: "var(--td-primary-soft)" }}>
+          <ExperimentOutlined />
+        </span>
         <span>动手实践</span>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {practice.map((p, i) => (
           <div key={i} className="practice-card">
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <div className="practice-level" style={{ background: levelColors[p.level] || "var(--td-primary)" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+              <div className="practice-level" style={{ background: levelColors[p.level] || "var(--td-primary)", marginTop: 1 }}>
                 {levelIcons[p.level] || i + 1}
               </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <Tag color={levelColors[p.level]} style={{ fontSize: 10, margin: 0 }}>{p.level}</Tag>
-                  <Text style={{ fontSize: 13 }}>{p.task}</Text>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 7, flexWrap: "wrap" }}>
+                  <span className={levelPills[p.level] || "td-pill"} style={{ fontSize: 10.5, padding: "0 7px", flexShrink: 0 }}>
+                    {p.level}
+                  </span>
+                  <div className="md-inline" style={{ fontSize: 13, fontWeight: 500, flex: 1, minWidth: 0 }}>
+                    <MarkdownContent content={p.task} />
+                  </div>
                 </div>
                 {p.hint && (
-                  <div style={{ fontSize: 12, color: "var(--td-text-muted)", marginTop: 3, paddingLeft: 0 }}>
-                    {p.hint}
+                  <div className="md-inline" style={{ fontSize: 12, color: "var(--td-text-muted)", marginTop: 4, lineHeight: 1.55 }}>
+                    <MarkdownContent content={p.hint} />
                   </div>
                 )}
               </div>
@@ -526,9 +551,6 @@ function SelfTestSection({ selfTest }) {
 
   if (!selfTest) return null;
 
-  // LLM-generated data can occasionally emit a single object (or an indexed
-  // map) where a list is expected. Coerce defensively so a malformed step
-  // can't crash the whole panel.
   const toArray = (v) => {
     if (Array.isArray(v)) return v;
     if (v && typeof v === "object") return v.question ? [v] : Object.values(v);
@@ -543,26 +565,36 @@ function SelfTestSection({ selfTest }) {
 
   if (allQuestions.length === 0) return null;
 
-  const typeColors = { "概念": "processing", "代码": "purple", "开放": "warning" };
+  const typePills = {
+    "概念": "td-pill td-pill--teal",
+    "代码": "td-pill td-pill--purple",
+    "开放": "td-pill td-pill--amber",
+  };
 
   return (
     <div className="micro-section">
       <div className="micro-section__header">
-        <TrophyOutlined className="micro-section__icon" style={{ color: "#f59e0b" }} />
+        <span className="micro-section__icon" style={{ color: "var(--td-accent)", background: "var(--td-accent-light)" }}>
+          <TrophyOutlined />
+        </span>
         <span>自测检验</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {allQuestions.map((q) => (
           <div key={q.key} className="selftest-card">
-            <div style={{ display: "flex", alignItems: "flex-start", gap: 6 }}>
-              <Tag color={typeColors[q.type] || "default"} style={{ fontSize: 10, margin: 0, flexShrink: 0 }}>{q.type}</Tag>
-              <Text style={{ fontSize: 13, flex: 1 }}>{q.question}</Text>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+              <span className={typePills[q.type] || "td-pill"} style={{ fontSize: 10.5, padding: "0 7px", flexShrink: 0, marginTop: 3 }}>
+                {q.type}
+              </span>
+              <div className="md-inline" style={{ fontSize: 13, flex: 1, minWidth: 0, lineHeight: 1.65 }}>
+                <MarkdownContent content={q.question} />
+              </div>
             </div>
             {!revealed[q.key] ? (
               <Button size="small" type="link" onClick={() => setRevealed((prev) => ({ ...prev, [q.key]: true }))}
-                style={{ padding: 0, marginTop: 6 }}
+                style={{ padding: 0, marginTop: 6, height: "auto" }}
               >
-                查看答案
+                查看参考解析
               </Button>
             ) : (
               <div className="selftest-answer">
@@ -586,32 +618,38 @@ function DebugGuideSection({ debugGuide }) {
   return (
     <div className="micro-section">
       <div className="micro-section__header">
-        <BugOutlined className="micro-section__icon" style={{ color: "#ef4444" }} />
+        <span className="micro-section__icon" style={{ color: "var(--td-danger)", background: "var(--td-danger-light)" }}>
+          <BugOutlined />
+        </span>
         <span>调试指南</span>
       </div>
       {bugs.length > 0 && (
-        <div style={{ marginBottom: 12 }}>
+        <div style={{ marginBottom: checklist.length > 0 ? 14 : 0, display: "flex", flexDirection: "column", gap: 8 }}>
           {bugs.map((b, i) => (
-            <div key={i} className="debug-card">
-              <div style={{ fontSize: 12.5 }}>
-                <Text strong style={{ color: "#ef4444" }}>症状：</Text>{b.symptom}
+            <div key={i} className="debug-card" style={{ marginBottom: 0 }}>
+              <div className="md-inline" style={{ fontSize: 12.5 }}>
+                <Text strong style={{ color: "var(--td-danger)", marginRight: 4 }}>症状：</Text>
+                <MarkdownContent content={b.symptom} />
               </div>
-              <div style={{ fontSize: 12.5, marginTop: 3 }}>
-                <Text strong style={{ color: "var(--td-text)" }}>原因：</Text>{b.cause}
+              <div className="md-inline" style={{ fontSize: 12.5, marginTop: 4 }}>
+                <Text strong style={{ color: "var(--td-text)", marginRight: 4 }}>原因：</Text>
+                <MarkdownContent content={b.cause} />
               </div>
-              <div style={{ fontSize: 12.5, marginTop: 3 }}>
-                <Text strong style={{ color: "var(--td-success)" }}>修复：</Text>{b.fix}
+              <div className="md-inline" style={{ fontSize: 12.5, marginTop: 4 }}>
+                <Text strong style={{ color: "var(--td-success)", marginRight: 4 }}>修复：</Text>
+                <MarkdownContent content={b.fix} />
               </div>
             </div>
           ))}
         </div>
       )}
       {checklist.length > 0 && (
-        <div>
-          <Text strong style={{ fontSize: 12.5, display: "block", marginBottom: 6 }}>检查清单</Text>
+        <div style={{ paddingTop: 10, borderTop: "1px dashed var(--td-border)" }}>
+          <Text strong style={{ fontSize: 12.5, display: "block", marginBottom: 6 }}>验收检查清单</Text>
           {checklist.map((c, i) => (
-            <div key={i} style={{ fontSize: 12.5, color: "var(--td-text-secondary)", paddingLeft: 8, marginBottom: 3 }}>
-              {c}
+            <div key={i} style={{ fontSize: 12.5, color: "var(--td-text-secondary)", paddingLeft: 6, marginBottom: 4, display: "flex", gap: 6 }}>
+              <span style={{ color: "var(--td-primary)" }}>•</span>
+              <span>{c}</span>
             </div>
           ))}
         </div>
@@ -626,14 +664,16 @@ function MicroExperimentSection({ experiments = [] }) {
   return (
     <div className="micro-section">
       <div className="micro-section__header">
-        <ThunderboltOutlined className="micro-section__icon" style={{ color: "#f59e0b" }} />
+        <span className="micro-section__icon" style={{ color: "var(--td-accent)", background: "var(--td-accent-light)" }}>
+          <ThunderboltOutlined />
+        </span>
         <span>10分钟「改一行看变化」破坏性小实验</span>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {experiments.map((exp, i) => (
           <div key={i} className="micro-exp-card">
-            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{exp.title}</div>
-            <div style={{ fontSize: 12.5, color: "var(--td-text-secondary)", lineHeight: 1.6 }}>
+            <div style={{ fontWeight: 600, fontSize: 13.5, marginBottom: 6, color: "var(--td-text)" }}>{exp.title}</div>
+            <div style={{ fontSize: 12.5, color: "var(--td-text-secondary)", lineHeight: 1.65 }}>
               <div><Text strong>改动：</Text>{exp.change_what}</div>
               <div><Text strong>现象：</Text>{exp.expected_effect}</div>
               <div><Text strong style={{ color: "var(--td-primary-hover)" }}>揭示原理：</Text>{exp.why_it_matters}</div>
@@ -863,17 +903,48 @@ export default function StepActionPanel({
             bookExcerpts={bookExcerpts}
           />
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 24 }}>
-            <Button type="primary" size="large" icon={<PlayCircleOutlined />}
-              onClick={() => switchMode("learning")} disabled={detailLoading} block className="action-card-primary"
+          <div className="mode-grid">
+            <button
+              type="button"
+              className="mode-card mode-card--primary"
+              onClick={() => switchMode("learning")}
+              disabled={detailLoading}
             >
-              开始自主学习
-            </Button>
-            <Button size="large" icon={<RocketOutlined />}
-              onClick={() => switchMode("autopilot")} disabled={detailLoading} block className="action-card-autopilot"
+              <div className="mode-card__head">
+                <span className="mode-card__icon mode-card__icon--teal">
+                  <PlayCircleOutlined />
+                </span>
+                <span className="td-pill">全景清单</span>
+              </div>
+              <div className="mode-card__title">自主学习模式</div>
+              <div className="mode-card__desc">
+                一次展开所有操作步骤、知识图谱与实践任务，按自己的节奏自由推进与勾选。
+              </div>
+              <div className="mode-card__cta">
+                进入自主学习 <ArrowRightOutlined style={{ fontSize: 11 }} />
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="mode-card mode-card--autopilot"
+              onClick={() => switchMode("autopilot")}
+              disabled={detailLoading}
             >
-              带我做完这个步骤（Auto Pilot）
-            </Button>
+              <div className="mode-card__head">
+                <span className="mode-card__icon mode-card__icon--purple">
+                  <RocketOutlined />
+                </span>
+                <span className="td-pill td-pill--purple">推荐 · 增量微课</span>
+              </div>
+              <div className="mode-card__title">Auto Pilot 带做</div>
+              <div className="mode-card__desc">
+                分步卡片式聚焦当前一小步，支持即时 AI 增量讲解、概念胶囊速查与断点记忆。
+              </div>
+              <div className="mode-card__cta">
+                启动 Auto Pilot <ArrowRightOutlined style={{ fontSize: 11 }} />
+              </div>
+            </button>
           </div>
         </div>
       );
@@ -883,12 +954,17 @@ export default function StepActionPanel({
     if (mode === "autopilot") {
       return (
         <div className="fade-in">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+          <div className="mode-bar">
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <RocketOutlined style={{ color: "var(--td-purple)", fontSize: 18 }} />
+              <span className="micro-section__icon" style={{ color: "var(--td-purple)", background: "var(--td-purple-light)" }}>
+                <RocketOutlined />
+              </span>
               <Title level={5} className="autopilot-header" style={{ margin: 0 }}>Auto Pilot 增量微课</Title>
             </div>
-            <Button size="small" onClick={() => switchMode("learning")}>切换到自主学习</Button>
+            <div style={{ display: "flex", gap: 6 }}>
+              <Button size="small" onClick={() => switchMode("learning")}>切换到自主学习</Button>
+              <Button size="small" type="text" onClick={() => switchMode("idle")}>概览</Button>
+            </div>
           </div>
 
           <CheckpointBar
@@ -914,7 +990,9 @@ export default function StepActionPanel({
 
           <div className="micro-section">
             <div className="micro-section__header">
-              <RocketOutlined className="micro-section__icon" style={{ color: "var(--td-purple)" }} />
+              <span className="micro-section__icon" style={{ color: "var(--td-purple)", background: "var(--td-purple-light)" }}>
+                <RocketOutlined />
+              </span>
               <span>逐步操作（只聚焦本步新增）</span>
             </div>
             <AutoPilot
@@ -968,16 +1046,18 @@ export default function StepActionPanel({
     // --- LEARNING ---
     return (
       <div className="fade-in">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-          <div className="section-label">
-            <PlayCircleOutlined className="section-label__icon" />
-            自主学习
+        <div className="mode-bar">
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span className="micro-section__icon" style={{ color: "var(--td-primary)", background: "var(--td-primary-soft)" }}>
+              <PlayCircleOutlined />
+            </span>
+            <span className="autopilot-header">自主学习模式</span>
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
-            <Button size="small" type="link" onClick={() => switchMode("autopilot")} icon={<RocketOutlined />}>
+          <div style={{ display: "flex", gap: 6 }}>
+            <Button size="small" onClick={() => switchMode("autopilot")} icon={<RocketOutlined />}>
               Auto Pilot
             </Button>
-            <Button size="small" type="link" onClick={() => switchMode("idle")}>返回</Button>
+            <Button size="small" type="text" onClick={() => switchMode("idle")}>概览</Button>
           </div>
         </div>
 
@@ -1004,47 +1084,51 @@ export default function StepActionPanel({
         {actionSteps && actionSteps.length > 0 && (
           <div className="micro-section">
             <div className="micro-section__header">
-              <PlayCircleOutlined className="micro-section__icon" style={{ color: "var(--td-primary)" }} />
+              <span className="micro-section__icon" style={{ color: "var(--td-primary)", background: "var(--td-primary-soft)" }}>
+                <PlayCircleOutlined />
+              </span>
               <span>操作步骤</span>
             </div>
-            {actionSteps.map((step, i) => {
-              const inlineEmbeds = [...(visualTodos || []), ...(customVisualTodos || [])].filter(
-                (v) => Number(v.trigger_after_action) === i + 1 && v.embed_url
-              );
-              return (
-                <div key={i} className="content-card" style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 6 }}>
-                  <div className="num-circle num-circle--path" style={{ marginTop: 2 }}>{i + 1}</div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                      <Text strong>{step.action}</Text>
-                      <Checkbox checked={Boolean(checkedSubSteps[i])} onChange={() => toggleSubStep(i)} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {actionSteps.map((step, i) => {
+                const inlineEmbeds = [...(visualTodos || []), ...(customVisualTodos || [])].filter(
+                  (v) => Number(v.trigger_after_action) === i + 1 && v.embed_url
+                );
+                return (
+                  <div key={i} className="content-card" style={{ display: "flex", alignItems: "flex-start", gap: 11 }}>
+                    <div className="num-circle num-circle--path" style={{ marginTop: 2 }}>{i + 1}</div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <Text strong style={{ fontSize: 13.5 }}>{step.action}</Text>
+                        <Checkbox checked={Boolean(checkedSubSteps[i])} onChange={() => toggleSubStep(i)} />
+                      </div>
+                      {step.book_tip && (
+                        <div style={{ fontSize: 12, color: "var(--td-primary-hover)", marginTop: 3 }}>
+                          <BookOutlined style={{ marginRight: 4 }} />{step.book_tip}
+                        </div>
+                      )}
+                      {step.detail && (
+                        <div style={{ color: "var(--td-text-secondary)", fontSize: 13, marginTop: 4, lineHeight: 1.65 }}>
+                          <MarkdownContent content={step.detail} />
+                        </div>
+                      )}
+                      {inlineEmbeds.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+                          {inlineEmbeds.map((v) => (
+                            <VisualTodoItemCard
+                              key={v.id || v.title}
+                              item={v}
+                              isDone={Boolean(visualStatus[v.id] ?? (v.status === "done" || v.status === "ready"))}
+                              onToggleDone={toggleVisualStatus}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    {step.book_tip && (
-                      <div style={{ fontSize: 12, color: "var(--td-primary-hover)", marginTop: 2 }}>
-                        <BookOutlined style={{ marginRight: 4 }} />{step.book_tip}
-                      </div>
-                    )}
-                    {step.detail && (
-                      <div style={{ color: "var(--td-text-secondary)", fontSize: 13, marginTop: 2, lineHeight: 1.6 }}>
-                        <MarkdownContent content={step.detail} />
-                      </div>
-                    )}
-                    {inlineEmbeds.length > 0 && (
-                      <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-                        {inlineEmbeds.map((v) => (
-                          <VisualTodoItemCard
-                            key={v.id || v.title}
-                            item={v}
-                            isDone={Boolean(visualStatus[v.id] ?? (v.status === "done" || v.status === "ready"))}
-                            onToggleDone={toggleVisualStatus}
-                          />
-                        ))}
-                      </div>
-                    )}
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -1073,80 +1157,103 @@ export default function StepActionPanel({
     );
   };
 
+  const stepNumStr = String(currentStep.step_id?.replace("step_", "") || "").padStart(2, "0");
+
   return (
     <div className="step-panel-container">
       <div className="step-panel-content">
-        {/* Step header */}
-        <div style={{ marginBottom: 20 }}>
-          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
-            <Title level={4} className="step-header__title" style={{ marginBottom: 2, flex: 1 }}>
-              Step {currentStep.step_id?.replace("step_", "")}: {currentStep.title}
+        <div className="step-panel-inner">
+          {/* Step hero header */}
+          <div className="step-hero">
+            <div className="step-hero__top">
+              <div className="td-kicker">
+                <span className="td-kicker__dot" />
+                <span>STEP {stepNumStr}</span>
+                {currentStep.type && <span>· {currentStep.type.toUpperCase()}</span>}
+                {currentStep.estimated_minutes && <span>· ~{currentStep.estimated_minutes} MIN</span>}
+              </div>
+              {stepDetail && !detailLoading && (
+                <Button size="small" icon={<ReloadOutlined />} onClick={onRegenerate} className="regenerate-btn">
+                  重新生成（更详细）
+                </Button>
+              )}
+            </div>
+
+            <Title level={4} className="step-header__title">
+              {currentStep.title}
             </Title>
-            {stepDetail && !detailLoading && (
-              <Button size="small" icon={<ReloadOutlined />} onClick={onRegenerate} className="regenerate-btn">
-                重新生成（更详细）
-              </Button>
+
+            {currentStep.objective && (
+              <div className="step-header__objective">{currentStep.objective}</div>
             )}
-          </div>
-          {currentStep.objective && (
-            <div className="step-header__objective">{currentStep.objective}</div>
-          )}
-          {currentStep.deliverable && (
-            <div style={{ fontSize: 12.5, color: "var(--td-text-secondary)", marginTop: 6 }}>
-              <span style={{ fontWeight: 600, color: "var(--td-primary)" }}>交付物：</span>{currentStep.deliverable}
-            </div>
-          )}
-          {currentStep.key_concepts && currentStep.key_concepts.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
-              {currentStep.key_concepts.map((c, i) => (
-                <Tag key={i} color="var(--td-primary)" style={{ fontSize: 11, margin: 0 }}>{c}</Tag>
-              ))}
-            </div>
-          )}
-        </div>
 
-        {renderModeContent()}
-
-        {/* Chat messages */}
-        {mode !== "idle" && (
-          <div style={{ marginTop: 28, borderTop: "1px solid var(--td-border-light)", paddingTop: 20 }}>
-            {chatMessages.length > 0 && (
-              <div style={{ marginBottom: 14 }}>
-                <div className="section-label" style={{ marginBottom: 12 }}>
-                  <RobotOutlined className="section-label__icon" />
-                  AI 对话
-                </div>
-                {chatMessages.map((msg, i) => (
-                  <div key={i} className={`chat-msg ${msg.role === "user" ? "chat-msg--user" : "chat-msg--assistant"}`}>
-                    {msg.role === "user" ? (
-                      <div style={{ lineHeight: 1.6 }}>{msg.content}</div>
-                    ) : (
-                      <MarkdownContent content={msg.content} />
-                    )}
+            {(currentStep.deliverable || (currentStep.key_concepts && currentStep.key_concepts.length > 0)) && (
+              <div className="step-hero__meta">
+                {currentStep.deliverable && (
+                  <div className="step-hero__deliverable">
+                    <span className="step-hero__deliverable-label">交付物</span>
+                    <span>{currentStep.deliverable}</span>
                   </div>
-                ))}
-                {chatLoading && (
-                  <div style={{ padding: 8 }}>
-                    <Spin size="small" /> <Text style={{ color: "var(--td-text-muted)" }}>思考中...</Text>
+                )}
+                {currentStep.key_concepts && currentStep.key_concepts.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
+                    {currentStep.key_concepts.map((c, i) => (
+                      <span key={i} className="td-pill td-pill--teal">{c}</span>
+                    ))}
                   </div>
                 )}
               </div>
             )}
           </div>
-        )}
+
+          {renderModeContent()}
+
+          {/* Chat messages */}
+          {mode !== "idle" && chatMessages.length > 0 && (
+            <div className="chat-thread">
+              <div className="micro-section__header" style={{ marginBottom: 12 }}>
+                <span className="micro-section__icon" style={{ color: "var(--td-primary)", background: "var(--td-primary-soft)" }}>
+                  <RobotOutlined />
+                </span>
+                <span>AI 随堂问答</span>
+              </div>
+              {chatMessages.map((msg, i) => (
+                <div key={i} className={`chat-msg ${msg.role === "user" ? "chat-msg--user" : "chat-msg--assistant"}`}>
+                  {msg.role === "user" ? (
+                    <div style={{ lineHeight: 1.65, fontSize: 13.5, fontWeight: 500 }}>{msg.content}</div>
+                  ) : (
+                    <MarkdownContent content={msg.content} />
+                  )}
+                </div>
+              ))}
+              {chatLoading && (
+                <div style={{ padding: "8px 4px", display: "flex", alignItems: "center", gap: 8 }}>
+                  <Spin size="small" /> <Text style={{ color: "var(--td-text-muted)", fontSize: 12.5 }}>正在整理回答...</Text>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Fixed chat input */}
+      {/* Floating glass chat input */}
       {mode !== "idle" && (
-        <div className="chat-input-fixed">
-          <RobotOutlined style={{ color: "var(--td-primary)", fontSize: 16, flexShrink: 0 }} />
-          <Input placeholder="有什么不明白的？直接问 AI..."
-            value={chatInput} onChange={(e) => setChatInput(e.target.value)}
-            onPressEnter={handleChatSend} disabled={chatLoading} style={{ flex: 1 }}
-          />
-          <Button type="primary" icon={<SendOutlined />} onClick={handleChatSend} loading={chatLoading}>
-            发送
-          </Button>
+        <div className="chat-dock">
+          <div className="chat-input-fixed">
+            <RobotOutlined style={{ color: "var(--td-primary)", fontSize: 16, flexShrink: 0 }} />
+            <Input
+              placeholder="对这一步有疑问？直接向 AI 导师提问..."
+              value={chatInput}
+              onChange={(e) => setChatInput(e.target.value)}
+              onPressEnter={handleChatSend}
+              disabled={chatLoading}
+              style={{ flex: 1 }}
+              variant="borderless"
+            />
+            <Button type="primary" icon={<SendOutlined />} onClick={handleChatSend} loading={chatLoading}>
+              发送
+            </Button>
+          </div>
         </div>
       )}
     </div>
